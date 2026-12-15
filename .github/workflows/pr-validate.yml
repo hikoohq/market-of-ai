@@ -44,7 +44,7 @@ jobs:
       base: ${{ steps.pr.outputs.base }}
     steps:
       - id: pr
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const {owner, repo} = context.repo;
@@ -99,7 +99,7 @@ jobs:
       marked: ${{ steps.pending.outputs.marked }}
     steps:
       - id: pending
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           NUMBER: ${{ needs.prepare.outputs.number }}
           HEAD_SHA: ${{ needs.prepare.outputs.head }}
@@ -151,7 +151,7 @@ jobs:
           persist-credentials: false
       - name: Pin two-parent merge preview and read current GitHub reviews
         id: reviews
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           NUMBER: ${{ needs.prepare.outputs.number }}
           BASE: ${{ needs.prepare.outputs.base }}
@@ -391,7 +391,7 @@ jobs:
           ref: ${{ needs.prepare.outputs.base }}
           path: rules
           persist-credentials: false
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v9
         env:
           NUMBER: ${{ needs.prepare.outputs.number }}
           HEAD_SHA: ${{ needs.prepare.outputs.head }}
