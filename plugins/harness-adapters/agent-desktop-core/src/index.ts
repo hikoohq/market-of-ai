@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -90,9 +90,19 @@ async function exists(path: string) {
   return Boolean(await lstat(path).catch(() => undefined));
 }
 
+async function readPlistString(appPath: string, key: string): Promise<string | null> {
+  const plistPath = join(appPath, "Contents", "Info.plist");
+  if (process.platform === "darwin") {
+    const result = await runProcess("/usr/bin/defaults", ["read", plistPath, key], { timeoutMs: 3_000 });
+    if (result.code === 0) return result.stdout.trim() || null;
+  }
+  const xml = await readFile(plistPath, "utf8").catch(() => "");
+  const match = new RegExp(`<key>\\s*${key}\\s*</key>\\s*<string>([^<]*)</string>`).exec(xml);
+  return match?.[1]?.trim() || null;
+}
+
 async function appVersion(appPath: string) {
-  const result = await runProcess("/usr/bin/defaults", ["read", join(appPath, "Contents", "Info.plist"), "CFBundleShortVersionString"], { timeoutMs: 3_000 });
-  return result.code === 0 ? result.stdout.trim() || null : null;
+  return readPlistString(appPath, "CFBundleShortVersionString");
 }
 
 function skillPrompt(options: HarnessSessionOptions) {
@@ -451,8 +461,7 @@ export class AgentDesktopAdapter implements HarnessAdapter {
   }
 
   private async readBundleId(path: string) {
-    const result = await runProcess("/usr/bin/defaults", ["read", join(path, "Contents", "Info.plist"), "CFBundleIdentifier"], { timeoutMs: 3_000 });
-    return result.code === 0 ? result.stdout.trim() : "";
+    return (await readPlistString(path, "CFBundleIdentifier")) ?? "";
   }
 
   private async matchesBundle(path: string) {
