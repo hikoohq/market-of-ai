@@ -49,8 +49,9 @@ function readWindow(raw: unknown, fallback: string): QuotaWindow[] {
   const used = number(row.usedPercent ?? row.used_percent);
   const resetsAt = resetTime(row.resetsAt ?? row.resets_at);
   if (used === undefined && !resetsAt) return [];
+  const key = windowKey(number(row.windowDurationMins ?? row.window_minutes), fallback);
   return [{
-    key: windowKey(number(row.windowDurationMins ?? row.window_minutes), fallback),
+    key, label: `${key} Window`,
     ...(used !== undefined && { usedPercent: Math.min(100, Math.max(0, used)) }),
     ...(resetsAt && { resetsAt }),
   }];

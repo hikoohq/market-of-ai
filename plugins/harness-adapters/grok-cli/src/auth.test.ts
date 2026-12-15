@@ -23,6 +23,9 @@ require("node:fs").writeFileSync(${JSON.stringify(browserLog)}, process.argv[2] 
   await chmod(fakeBrowser, 0o755);
 
   const fakeGrok = join(root, "fake-grok");
+  const usageFile = join(root, "usage.json");
+  const planUsage = { usedPercent: 42.5, usedCents: 425, limitCents: 1000, period: "monthly", resetsAtMs: 1800000000000 };
+  await writeFile(usageFile, JSON.stringify({ planName: "SuperGrok", planUsage }));
   await writeFile(
     fakeGrok,
     `#!/usr/bin/env node
@@ -49,10 +52,7 @@ if (args[0] === "login" && args.includes("--device-auth")) {
   fs.rmSync(authFile, { force: true });
   process.exit(0);
 } else if (args[0] === "usage" && args.includes("--json")) {
-  process.stdout.write(JSON.stringify({
-    planName: "SuperGrok",
-    planUsage: { usedPercent: 42.5, usedCents: 425, limitCents: 1000, period: "monthly", resetsAtMs: 1800000000000 },
-  }));
+  process.stdout.write(fs.readFileSync(${JSON.stringify(usageFile)}));
   process.exit(0);
 } else {
   process.exit(1);
@@ -107,7 +107,12 @@ if (args[0] === "login" && args.includes("--device-auth")) {
   assert.equal(quota?.limit, 10);
   assert.equal(quota?.unit, "usd");
   assert.equal(quota?.windows?.[0]?.key, "30d");
+  assert.equal(quota?.windows?.[0]?.label, "Monthly");
   assert.equal(quota?.windows?.[0]?.usedPercent, 42.5);
+  await writeFile(usageFile, JSON.stringify({ planName: "SuperGrok", planUsage: { ...planUsage, usedPercent: 50, usedCents: 500 } }));
+  const refreshed = await adapter.readQuotaOffline({ entryPath: fakeGrok, environment: loc.environment, manual: true });
+  assert.equal(refreshed?.remaining, 5);
+  assert.equal(refreshed?.cooldownUntil, undefined);
 
   await adapter.authLogout({ installation, environment: loc.environment });
   assert.deepEqual(await adapter.loginStatus({ installation, environment: loc.environment }), { state: "logged-out" });

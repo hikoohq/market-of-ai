@@ -58,8 +58,10 @@ read((msg) => {
     ["full-access", "new", outer, { omitTools: true }, undefined, "never"],
   ] as const) {
     const contextWindowTokens = permissionMode === "read-only" ? 1_000_000 : undefined;
+    const model = contextWindowTokens ? "fixture-model" : undefined;
+    const reasoningEffort = contextWindowTokens ? "high" : undefined;
     const session = await adapter.openSession({ ...base, action, permissionMode, nativeSessionId: "thread",
-      environment: { configDir: cwd, env }, contextWindowTokens, ...restriction });
+      environment: { configDir: cwd, env }, model, reasoningEffort, contextWindowTokens, ...restriction });
     try {
       if (action === "resume") await session.send("observe permissions");
       const { params, args } = JSON.parse(await readFile(observed, "utf8"));
@@ -68,6 +70,9 @@ read((msg) => {
       assert.deepEqual([params.config?.model_context_window, params.config?.model_auto_compact_token_limit],
         contextWindowTokens ? [1_000_000, 900_000] : [undefined, undefined]);
       assert.equal(args.includes("model_context_window=1000000"), Boolean(contextWindowTokens));
+      assert.equal(params.model, model);
+      assert.equal(args.find((arg: string) => arg.startsWith("model_reasoning_effort=")),
+        reasoningEffort ? 'model_reasoning_effort="high"' : undefined);
     } finally { await session.close(); }
   }
   for (const permissionMode of ["read-only", "edits", "full-access"] as const) {

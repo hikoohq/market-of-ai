@@ -33,7 +33,9 @@ test("Claude usage refresh reads cache without spawning until explicitly authori
   assert.equal((await readClaudeOfflineQuota(passive))?.windows?.[0]?.usedPercent, 25);
   await assert.rejects(readFile(stamp), { code: "ENOENT" });
   const active = { ...passive, manual: true };
-  assert.equal((await readClaudeOfflineQuota(active))?.windows?.[0]?.usedPercent, 50);
+  assert.deepEqual((await readClaudeOfflineQuota(active))?.windows, [{ key: "5h", label: "5h Window", usedPercent: 50 }]);
+  await rm(stamp);
+  assert.equal((await readClaudeOfflineQuota(active))?.cooldownUntil, undefined);
   assert.deepEqual(JSON.parse(await readFile(stamp, "utf8")), ["-p", "/usage", "--output-format", "json", "--tools", "", "--strict-mcp-config"]);
 });
 

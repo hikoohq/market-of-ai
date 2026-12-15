@@ -81,7 +81,13 @@ function agyEnv(environment?: HarnessListModelsOptions["environment"]) {
   return buildIsolatedEnv(process.env, { ...environment?.env, HOME: home });
 }
 
-const quotaBuckets = new Set(["gemini-5h", "gemini-weekly", "gemini-argon-wtu-weekly", "3p-5h", "3p-weekly"]);
+const quotaBucketLabels = new Map([
+  ["gemini-5h", "Gemini 5h"],
+  ["gemini-weekly", "Gemini Weekly"],
+  ["gemini-argon-wtu-weekly", "Gemini Argon Weekly"],
+  ["3p-5h", "3P Models 5h"],
+  ["3p-weekly", "3P Models Weekly"],
+]);
 
 function parseAgyQuota(stdout: string, checkedAt: string) {
   let reply;
@@ -95,10 +101,11 @@ function parseAgyQuota(stdout: string, checkedAt: string) {
     if (!Array.isArray(rows)) continue;
     for (const value of rows) {
       const row = asRecord(value), key = asString(row?.id), remaining = row?.remaining_fraction;
-      if (!key || !quotaBuckets.has(key) || typeof remaining !== "number" ||
+      const label = key && quotaBucketLabels.get(key);
+      if (!key || !label || typeof remaining !== "number" ||
           !Number.isFinite(remaining) || remaining < 0 || remaining > 1) continue;
       const reset = Date.parse(asString(row?.reset_time) ?? "");
-      windows.set(key, { key, usedPercent: (1 - remaining) * 100,
+      windows.set(key, { key, label, usedPercent: (1 - remaining) * 100,
         ...(Number.isFinite(reset) && { resetsAt: new Date(reset).toISOString() }) });
     }
   }

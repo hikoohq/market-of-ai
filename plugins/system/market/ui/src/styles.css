@@ -17,6 +17,7 @@
 @import "@hikoo-core/ai-weaver-ui/styles/harness-panel.css";
 @import "@hikoo-core/ai-weaver-ui/styles/harness-matrix.css";
 @import "@hikoo-core/ai-weaver-ui/styles/harness-accounts.css";
+@import "@hikoo-core/ai-weaver-ui/styles/quota-components.css";
 @import "@hikoo-core/ai-weaver-ui/styles/identity-workbench.css";
 @import "@hikoo-core/ai-weaver-ui/styles/terminal.css";
 @import "@hikoo-core/ai-weaver-ui/styles/progressive-guide.css";

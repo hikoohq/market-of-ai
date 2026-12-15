@@ -308,6 +308,7 @@ export class CodexAdapter implements HarnessAdapter {
   async prepareLaunch(options: HarnessSessionOptions, mcp = buildCodexMcp(options.mcpServers)): Promise<HarnessLaunchPlan> {
     const args = ["app-server"];
     appendCodexContextWindowArgs(args, options.contextWindowTokens);
+    if (options.reasoningEffort) args.push("-c", "model_reasoning_effort=" + JSON.stringify(options.reasoningEffort));
     // Codex cannot apply its own Seatbelt inside the workspace Seatbelt launcher.
     if (hasOuterWriteBoundary(options.environment?.env) && !options.assessmentWorkspace && !options.omitTools)
       args.push("-c", 'sandbox_mode="danger-full-access"');

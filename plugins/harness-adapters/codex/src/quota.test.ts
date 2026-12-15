@@ -15,8 +15,8 @@ test("Codex parses native windows without treating zero optional credits as a su
   const camel = parseCodexRateLimits({ rateLimits });
   const snake = parseCodexRateLimits({ rate_limits: { primary: { used_percent: 40, resets_at: 1_900_000_000_000 },
     secondary: { used_percent: 90, window_minutes: 10080 }, credits: { has_credits: true, balance: "4" } } });
-  assert.deepEqual([camel?.state, camel?.remaining, camel?.windows?.[0].key], ["ok", undefined, "5h"]);
-  assert.deepEqual([snake?.state, snake?.remaining, snake?.windows?.[1].key], ["low", 4, "7d"]);
+  assert.deepEqual([camel?.state, camel?.remaining, camel?.windows?.[0].label], ["ok", undefined, "5h Window"]);
+  assert.deepEqual([snake?.state, snake?.remaining, snake?.windows?.[1].label], ["low", 4, "7d Window"]);
   assert.equal(camel?.resetsAt, "2030-03-17T17:46:40.000Z");
   assert.equal(parseCodexRateLimits({ credits: rateLimits.credits })?.state, "exhausted");
   const foreign = { ...rateLimits, limitId: "codex_other" };
@@ -108,6 +108,58 @@ read(msg => {
     assert.deepEqual(seen.map(quota => quota.source), modelEndpoint ? [] : ["adapter-query", "harness-event"]);
   }
   assert.equal(await readFile(starts, "utf8"), "start\nstart\n");
+});
+
+test("Codex reports active quota rejections only for a rate limit on the same account", async t => {
+  const root = await temporary(t), auth = join(root, "auth.json");
+  await writeFile(auth, JSON.stringify({ account_id: "fixture-account-a" }));
+  const entryPath = await appServer(root, `
+const errors = [
+  { message: "Upstream rejected the query", data: { status: 429 } },
+  { message: "Upstream rejected the query", data: { statusCode: 429 } },
+  { message: "Too Many Requests" },
+  { message: "rate limit" },
+  { message: "Rate limit exceeded" },
+  { message: "Could not read rate limits" },
+  { message: "Too Many Requests" },
+];
+let first = true;
+read(msg => {
+  if (msg.method === "thread/start") reply(msg, { thread: { id: "native" } });
+  if (msg.method !== "account/rateLimits/read") return;
+  if (first) {
+    first = false;
+    return reply(msg, { rateLimits: { primary: { usedPercent: 20, windowDurationMins: 300 } } });
+  }
+  const error = errors.shift();
+  if (!errors.length) fs.writeFileSync(${JSON.stringify(auth)}, JSON.stringify({ account_id: "fixture-account-b" }));
+  send({ id: msg.id, error: { code: -32000, ...error } });
+});`);
+  const adapter = new CodexAdapter(), environment = { configDir: root };
+  const session = await adapter.openSession({ entryPath, cwd: root, action: "new", environment });
+  t.after(() => session.close());
+  const seen: HarnessQuotaUpdate[] = [];
+  session.onQuota?.(quota => seen.push(quota));
+  const first = await session.readQuota?.();
+  assert.equal(first?.windows?.[0].usedPercent, 20);
+  const fingerprint = first?.accountFingerprint;
+  assert.ok(fingerprint);
+  for (const signal of ["status", "statusCode", "Too Many Requests", "rate limit", "Rate limit exceeded"]) {
+    const before = seen.length;
+    const quota = await session.readQuota?.();
+    assert.ok(quota, signal);
+    assert.deepEqual(quota, { state: "exhausted", source: "runtime-error", checkedAt: quota.checkedAt,
+      message: "Rate limited", accountFingerprint: fingerprint });
+    assert.ok(Number.isFinite(Date.parse(quota.checkedAt)));
+    assert.equal(seen.length, before + 1);
+    assert.deepEqual(seen.at(-1), quota);
+  }
+  const emitted = seen.slice();
+  assert.equal(await session.readQuota?.(), null);
+  assert.equal(await session.readQuota?.(), null);
+  const next = await adapter.readAccountFingerprint({ environment });
+  assert.ok(next && next !== fingerprint);
+  assert.deepEqual(seen, emitted);
 });
 
 test("Codex fingerprints a linked login and rejects old connection and rollout quota after relogin", async t => {

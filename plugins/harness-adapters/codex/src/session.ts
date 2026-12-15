@@ -49,6 +49,15 @@ const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const nonNeg = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : undefined;
 
+function quotaReadRejection(error: unknown): HarnessQuotaUpdate | null {
+  const response = asRecord(error);
+  const hasStatus = [response, asRecord(response?.details)].some(row => row?.status === 429 || row?.statusCode === 429);
+  const message = asString(response?.message) ?? "";
+  const rateLimited = /^429(?=$|\s*[:{])|^rate limit$|\b(?:too many requests|rate[ _-]limit(?:ed|[ _-](?:exceeded|reached|error))|(?:HTTP(?:\/[\d.]+)?|status(?: code)?|(?:API )?error)[: ]+429)\b/i;
+  if (!hasStatus && !rateLimited.test(message)) return null;
+  return { state: "exhausted", source: "runtime-error", checkedAt: new Date().toISOString(), message: "Rate limited" };
+}
+
 async function localImageInputs(attachments: HarnessImageAttachment[]) {
   const images = await Promise.all(attachments.map(async ({ path }) => {
     const info = await lstat(path).catch(() => undefined);
@@ -409,10 +418,12 @@ export class CodexAppServerSession implements HarnessSession {
     const conn = this.conn;
     if (this.closed || this.isGateway || !conn || conn.peer.isClosed || conn.child.exitCode !== null) return null;
     if (!await this.matchesConnAccount(conn)) return null;
-    const raw = await conn.peer.call("account/rateLimits/read", {}).catch(() => null);
-    const quota = parseCodexRateLimits(raw, undefined, "adapter-query");
+    const quota = await conn.peer.call("account/rateLimits/read", {}).then(
+      raw => parseCodexRateLimits(raw, undefined, "adapter-query"), quotaReadRejection,
+    );
     const tagged = quota && await this.tagConnQuota(conn, quota);
-    if (tagged) this.emitQuota(tagged);
+    if (!tagged || conn.peer.isClosed || conn.child.exitCode !== null) return null;
+    this.emitQuota(tagged);
     return tagged;
   }
 

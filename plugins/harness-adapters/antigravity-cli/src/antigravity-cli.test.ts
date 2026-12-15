@@ -24,8 +24,14 @@ test("agy usage refresh runs only on explicit request and projects independent s
   t.after(() => rm(root, { recursive: true, force: true }));
   const executable = join(root, "agy-fixture.mjs");
   const stamp = join(root, "args.json");
-  const groups = [{ buckets: [{ id: "gemini-5h", remaining_fraction: 0.75 }, { id: "3p-weekly", remaining_fraction: 0.125 },
-    { id: "unknown", remaining_fraction: 0.1 }] }];
+  const groups = [{ buckets: [
+    { id: "gemini-5h", remaining_fraction: 0.75 },
+    { id: "gemini-weekly", remaining_fraction: 0.5 },
+    { id: "gemini-argon-wtu-weekly", remaining_fraction: 0.375 },
+    { id: "3p-5h", remaining_fraction: 0.25 },
+    { id: "3p-weekly", remaining_fraction: 0.125 },
+    { id: "unknown", remaining_fraction: 0.1 },
+  ] }];
   await writeFile(executable, [
     "#!" + process.execPath,
     'import * as fs from "node:fs";',
@@ -38,7 +44,15 @@ test("agy usage refresh runs only on explicit request and projects independent s
   await assert.rejects(readFile(stamp), { code: "ENOENT" });
   const active = { ...passive, manual: true };
   const quota = await adapter.readQuotaOffline(active);
-  assert.deepEqual(quota?.windows?.map(window => [window.key, window.usedPercent]), [["gemini-5h", 25], ["3p-weekly", 87.5]]);
+  assert.deepEqual(quota?.windows?.map(({ key, label, usedPercent }) => [key, label, usedPercent]), [
+    ["gemini-5h", "Gemini 5h", 25],
+    ["gemini-weekly", "Gemini Weekly", 50],
+    ["gemini-argon-wtu-weekly", "Gemini Argon Weekly", 62.5],
+    ["3p-5h", "3P Models 5h", 75],
+    ["3p-weekly", "3P Models Weekly", 87.5],
+  ]);
+  await rm(stamp);
+  assert.equal((await adapter.readQuotaOffline(active))?.cooldownUntil, undefined);
   assert.deepEqual(JSON.parse(await readFile(stamp, "utf8")), { args: ["usage", "--json"], home: root });
 });
 

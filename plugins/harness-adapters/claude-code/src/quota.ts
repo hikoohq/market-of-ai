@@ -12,8 +12,11 @@ const DURATION_MS = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1_000 };
 const RATE_LIMIT_STATUS = /^(?:API Error:\s*429\b|(?:API Error:\s*)?(?:(?:HTTP(?:\/[\d.]+)?|status(?: code)?)[ :]+429\b|Request rejected\s*\(429\))|429(?=$|\s*[:{]|\s+too many requests\b))/i;
 const RATE_LIMIT_TEXT = /^(?:API Error:\s*)?(?:rate_limit(?:_error)?\b|rate limit (?:exceeded|reached)\b|too many requests\b|(?:you(?:'ve| have)\s+)?hit your limit\b)/i;
 
-const windowKeys = new Map([
-  ["five_hour", "5h"], ["seven_day", "7d"], ["seven_day_opus", "7d-opus"], ["seven_day_sonnet", "7d-sonnet"],
+const quotaWindows = new Map([
+  ["five_hour", { key: "5h", label: "5h Window" }],
+  ["seven_day", { key: "7d", label: "7d Window" }],
+  ["seven_day_opus", { key: "7d-opus", label: "Opus Weekly" }],
+  ["seven_day_sonnet", { key: "7d-sonnet", label: "Sonnet Weekly" }],
 ]);
 
 function number(value: unknown): number | undefined {
@@ -80,18 +83,19 @@ export class ClaudeQuotaTracker {
     const status = statusOf(info?.status ?? msg.status);
     const eventReset = resetTime(info?.resetsAt ?? info?.resets_at ?? msg.resetsAt ?? msg.resets_at);
     const fallbackReset = new Date(nowMs + DEFAULT_COOLDOWN_MS).toISOString();
-    const entries: [string, unknown][] = Object.entries(limits ?? {}).flatMap(([kind, raw]) => {
-      const key = windowKeys.get(kind);
-      return key ? [[key, raw]] : [];
+    const entries: [Pick<QuotaWindow, "key" | "label">, unknown][] = Object.entries(limits ?? {}).flatMap(([kind, raw]) => {
+      const window = quotaWindows.get(kind);
+      return window ? [[window, raw]] : [];
     });
     if (info) {
-      const key = typeof info.rateLimitType === "string" ? windowKeys.get(info.rateLimitType) : undefined;
-      if (key) entries.push([key, info]);
-      else if (!entries.length && percent(info) !== undefined) entries.push(["rate-limit", info]);
+      const window = typeof info.rateLimitType === "string" ? quotaWindows.get(info.rateLimitType) : undefined;
+      if (window) entries.push([window, info]);
+      else if (!entries.length && percent(info) !== undefined) entries.push([{ key: "rate-limit", label: "Current Rate Limit" }, info]);
     }
     const unassignedStatus = entries.length ? undefined : status;
     let rejected = unassignedStatus === "rejected", found = status !== undefined;
-    for (const [key, raw] of entries) {
+    for (const [window, raw] of entries) {
+      const { key } = window;
       const row = asRecord(raw) ?? { utilization: raw };
       const nextStatus = statusOf(row.status) ?? status;
       rejected ||= nextStatus === "rejected";
@@ -103,7 +107,7 @@ export class ClaudeQuotaTracker {
       found = true;
       if (key !== "rate-limit") this.windows.delete("rate-limit");
       this.windows.set(key, { status: nextStatus,
-        window: { key, ...(usedPercent !== undefined && { usedPercent }), ...(resetsAt && { resetsAt }) } });
+        window: { ...window, ...(usedPercent !== undefined && { usedPercent }), ...(resetsAt && { resetsAt }) } });
     }
     if (!found) return null;
     const windows: QuotaWindow[] = [], exhausted: QuotaWindow[] = [], low: QuotaWindow[] = [];
