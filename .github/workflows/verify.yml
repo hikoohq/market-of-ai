@@ -27,7 +27,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: repo
 
@@ -38,7 +38,7 @@ jobs:
           REF=$(tr -d '[:space:]' < repo/vortex.ref)
           echo "ref=${REF:-main}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ github.repository_owner }}/vortex-of-ai
           ref: ${{ steps.vortex.outputs.ref }}
