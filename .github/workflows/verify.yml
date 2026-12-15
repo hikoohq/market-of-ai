@@ -20,6 +20,9 @@ on:
       - ".github/workflows/verify.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -43,7 +46,7 @@ jobs:
           token: ${{ secrets.VORTEX_READ_TOKEN || github.token }}
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 10.31.0
 
