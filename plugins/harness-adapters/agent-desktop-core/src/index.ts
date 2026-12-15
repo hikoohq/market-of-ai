@@ -247,7 +247,7 @@ export class AgentDesktopAdapter implements HarnessAdapter {
       openDesktop: process.platform === "darwin",
       openDesktopPlatforms: ["darwin"],
       openDesktopDirectory: defaults.openDesktopDirectory === true,
-      recoveryActions: Object.freeze(["reopen-desktop"] as const),
+      recoveryActions: Object.freeze(process.platform === "darwin" ? ["reopen-desktop"] as const : []),
       supportedModelProtocols: protocols,
       toolFreeSessions: false,
       assessmentWorkspace: false,
