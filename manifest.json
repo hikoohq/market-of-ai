@@ -49,57 +49,57 @@
         "readme": "readme.md"
       },
       "path": "group-templates/neko-whale-dragon-flagship",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
-      "content_sha256": "10dcdd5d5619366d25fb8a6929e1c63be86e0f5d38d7596673e0908a88976f4f",
+      "content_sha256": "382ee0bcf267bed3d4e7b18b63f55ed373ec6f4d2667f568df0041406b6ac831",
       "dependency_lock": [
         {
           "id": "identity-templates/dragon-astra",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "b750cbe579bcf062f2fa29381b403a305a4477011e190a1080d10bc9cf10a59e"
         },
         {
           "id": "identity-templates/dragon-sol",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "62340e10a2f46e55331d34a5e3babad761d2837dc88ea883d839f00526d730ca"
         },
         {
           "id": "identity-templates/dragon-terra",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "30e6993e793142cfc3b54b70bca2978d5cf8bfe8c5e2d53839015eb0cd2bc189"
         },
         {
           "id": "identity-templates/neko",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "6a9d97a0c6e30bbfd706bcd70f714996c644133889ec74f579fa19aac11dcc0e"
         },
         {
           "id": "identity-templates/saintess",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "37a90ffff1ba3d248adee6b640d03be4fa7d4ed0ac4e571a808cf56af7f59eed"
         },
         {
           "id": "identity-templates/whale-high",
           "version": "1.0.1",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "21b3ce960a53a6ed81c422a26bb3decea06d3cf28e2cdc4eb9cb54303e614832"
         },
         {
           "id": "identity-templates/whale-max",
           "version": "1.0.1",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "3420d275636c789c3f17bf7891651dfac72c8c101e0d8cc630795408fa5d9597"
         },
         {
           "id": "skills/hikoo-group-lead",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "66e52eda7bc097367aaa9363a6e30380353207b1582478d4ff47b5fd82963067"
         }
       ]
@@ -132,8 +132,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/dragon-astra",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "b750cbe579bcf062f2fa29381b403a305a4477011e190a1080d10bc9cf10a59e",
       "dependency_lock": []
@@ -166,8 +166,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/dragon-backend",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "09d24a855083f4a3b20ca2d7546f018f9db22d2e00f9c652fac6deb6bafc5817",
       "dependency_lock": []
@@ -200,8 +200,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/dragon-bull-reviewer",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "21099f539ea679be6c7e30f0e8bffc14fa80cef885ff743a52f592b03e5f6ce9",
       "dependency_lock": []
@@ -234,8 +234,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/dragon-sol",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "62340e10a2f46e55331d34a5e3babad761d2837dc88ea883d839f00526d730ca",
       "dependency_lock": []
@@ -268,8 +268,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/dragon-terra",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "30e6993e793142cfc3b54b70bca2978d5cf8bfe8c5e2d53839015eb0cd2bc189",
       "dependency_lock": []
@@ -303,8 +303,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/dragon-ux-reviewer",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "54e1b3ceb5fb5a2ee085a4b3f7d4271098bc27300b0188ee92400a6f3c35c954",
       "dependency_lock": []
@@ -337,8 +337,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/neko",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "6a9d97a0c6e30bbfd706bcd70f714996c644133889ec74f579fa19aac11dcc0e",
       "dependency_lock": []
@@ -371,8 +371,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/neko-architect",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "d27c68b686257d6d4fc48c62d356672095e2912c475cf85a27ba6af3de828767",
       "dependency_lock": []
@@ -405,8 +405,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/neko-bear-reviewer",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "fd0a8549049dfc58c2e36f4e99a1ea5efc4064a9b14c8ff6721bd47518b0d88e",
       "dependency_lock": []
@@ -439,8 +439,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/neko-secretary",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "eaf5cb5c5b7756a7cfff0f9986ce40d824fc610a42e330396aa28d3e2bdb6ac1",
       "dependency_lock": []
@@ -475,8 +475,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/neko-track-lead",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "94500dc26955a4e7afa4864defdb2b658fd957955897bf41c0875b8d6c55ac3d",
       "dependency_lock": []
@@ -509,8 +509,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/saintess",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "37a90ffff1ba3d248adee6b640d03be4fa7d4ed0ac4e571a808cf56af7f59eed",
       "dependency_lock": []
@@ -542,8 +542,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/whale-high",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "21b3ce960a53a6ed81c422a26bb3decea06d3cf28e2cdc4eb9cb54303e614832",
       "dependency_lock": []
@@ -576,8 +576,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/whale-judge",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "5e9249d794f22c79dd32b78e86f0ce21107f10d7fb9ae466902f144a0e2d2f2f",
       "dependency_lock": []
@@ -609,8 +609,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/whale-lead",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "d220127af5e532c43a05691aa9c9c0690a0f95f28c71c762e18467fae2170da9",
       "dependency_lock": []
@@ -643,8 +643,8 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/whale-max",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "3420d275636c789c3f17bf7891651dfac72c8c101e0d8cc630795408fa5d9597",
       "dependency_lock": []
@@ -670,8 +670,8 @@
         "readme": "readme.md"
       },
       "path": "judges/douyin-launch-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -699,8 +699,8 @@
         "readme": "readme.md"
       },
       "path": "judges/executive-travel-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -727,8 +727,8 @@
         "readme": "readme.md"
       },
       "path": "judges/handoff-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -756,8 +756,8 @@
         "readme": "readme.md"
       },
       "path": "judges/release-acceptance-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -785,8 +785,8 @@
         "readme": "readme.md"
       },
       "path": "judges/review-branch-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -813,8 +813,8 @@
         "readme": "readme.md"
       },
       "path": "judges/scenario-standard",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -842,8 +842,8 @@
         "readme": "readme.md"
       },
       "path": "judges/update-reminder-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -887,8 +887,8 @@
         "readme": "readme.md"
       },
       "path": "mcps/context7",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "82bc812f38d02eaa738b59df5222a6e2403275d6e00b0551dac6c9004c115229",
       "dependency_lock": []
@@ -930,8 +930,8 @@
         "readme": "readme.md"
       },
       "path": "mcps/fetch",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "7603dd7312a14133bbd2de1df604a37b1d5a4ab840c635142cccb5c60351e529",
       "dependency_lock": []
@@ -972,8 +972,8 @@
         "readme": "readme.md"
       },
       "path": "mcps/filesystem-readonly",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "9cc660fdcdc4fafa6b6730a15878bbccc1de109e88cc91a7d7a53d3eb3f97c10",
       "dependency_lock": []
@@ -1015,8 +1015,8 @@
         "readme": "readme.md"
       },
       "path": "mcps/github",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "09d77fbdf5bc4903312114da4385420bf604ee1f0cb052aa97ff81af9677395b",
       "dependency_lock": []
@@ -1058,8 +1058,8 @@
         "readme": "readme.md"
       },
       "path": "mcps/playwright",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "219426fffcb788b0b4114a1f3694d5ecfcdca2e7cb21ee20969a6298b5d8f537",
       "dependency_lock": []
@@ -1100,8 +1100,8 @@
         "readme": "readme.md"
       },
       "path": "mcps/timezone-clock",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "e4e8e790a7efe95bac18831692e4884975b1c385fcbfc5b63580de65b8a15480",
       "dependency_lock": []
@@ -1141,8 +1141,8 @@
         "license": "NOASSERTION"
       },
       "path": "provider-presets/anthropic",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "ab898ab3b5521b8e227d80e062c00f60bf7b4d08105fd3de6caeb6d21ff6e141",
       "dependency_lock": []
@@ -1173,8 +1173,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/aws-bedrock",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "1bd6062dca37f2f03a7c3b03bcdddb86921cf6b1779d92fbaef8a7c7605725ed",
       "dependency_lock": []
@@ -1205,8 +1205,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/azure-openai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "c9d757dbfcbf374d8ec96f1da928467f8c99228e113ee98cf909f27d5782a533",
       "dependency_lock": []
@@ -1246,8 +1246,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/baichuan",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "419fd3e0bb7868980f242fb23f94382fe1367c0dd3a157828212e7377b68e745",
       "dependency_lock": []
@@ -1287,8 +1287,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/bigmodel",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "6f82de1ebf2fd54bc6b547f63185518e33d42fe3dc5d23c977298e6eecbcc040",
       "dependency_lock": []
@@ -1327,8 +1327,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/cerebras",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "4c16c7350e3c6c1f0b0ab0dfd0971b76b1b8324acf657ac889c2e0c98624406f",
       "dependency_lock": []
@@ -1359,8 +1359,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/chutes",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "168e3143993310ef2a014b19bce6634e9fc1f5e71e0d3fc9866309f9cf4b06ac",
       "dependency_lock": []
@@ -1391,8 +1391,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/cloudflare-workers-ai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "13628b5ce4afae95baffc0e9b0169f1c22b3c619e125f0a943470d704483194e",
       "dependency_lock": []
@@ -1423,8 +1423,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/cohere",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "62c4384106b77857f29d4cebae923863c314e0b5f5933a16359f343c28098cb7",
       "dependency_lock": []
@@ -1465,8 +1465,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/dashscope",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "cd7d032a1dbc2661e55f71a82ce6435dc34a6fd728e88d1d5a14b0012fbf6737",
       "dependency_lock": []
@@ -1505,8 +1505,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/deepinfra",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "3f2592506343279d07bfc5417bbfc56631b9a17b88d3428b022f188994b5a281",
       "dependency_lock": []
@@ -1545,8 +1545,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/deepseek",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "95ab4b760760a992699e672797979d9764f0fc348b2e94c328ada86957cb5b15",
       "dependency_lock": []
@@ -1585,8 +1585,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/fireworks",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "239a8ebcc9877cdd7ac69acc828c00e4c1db4e3eb8f12b7a105885a0300ab27f",
       "dependency_lock": []
@@ -1626,8 +1626,8 @@
         "license": "NOASSERTION"
       },
       "path": "provider-presets/generic-openai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "1f0ac6604abdfdeb2f32c52095267428ffbd865126689db290e2734895605716",
       "dependency_lock": []
@@ -1658,8 +1658,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/gitee-ai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "78e5e35eca2de0a305ea9ed952af03f54838f7761a2e67fc3d3a453771709d16",
       "dependency_lock": []
@@ -1699,8 +1699,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/google-gemini",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "63fe109b0b7decc6042d01a78cf271851c49399c3c8a63f20f812f443ee26a45",
       "dependency_lock": []
@@ -1731,8 +1731,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/google-vertex",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "a7f13d581621e25fea356659e1b8d861aa3cfc78b24594ba2c21ce61c1f16639",
       "dependency_lock": []
@@ -1771,8 +1771,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/groq",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "88b7a6a134f3d182195bcfb202d9af68f036f5a25393d6e79c29c63575742b47",
       "dependency_lock": []
@@ -1803,8 +1803,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/huggingface",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "46ff598ea392e17be751cd92162e85c4e4051002070b445d724b5656004a999f",
       "dependency_lock": []
@@ -1844,8 +1844,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/hunyuan",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "d1b3e5ac22c220d48623683a1222a98c837c57f73d6b8450abe5d4b7c89785d8",
       "dependency_lock": []
@@ -1876,8 +1876,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/hyperbolic",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "eaf2cd4e52182017cdae5be576cec4394e369f22dfa3627ac01f6c3d943f0b2d",
       "dependency_lock": []
@@ -1908,8 +1908,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/infini-ai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "702a24d7ba30927f4832e288345147e9e45a5cf05e514d20afce5c273d37feab",
       "dependency_lock": []
@@ -1940,8 +1940,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/litellm",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "721903e72a9d1158b3c57d3db891291827c7b505fbe31c6e3d0041ca9e50235b",
       "dependency_lock": []
@@ -1981,8 +1981,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/lmstudio",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "1e9b03f995d1ac9c2151c1efc04729bea265aedbb34647dba82802bd4adeeeaf",
       "dependency_lock": []
@@ -2021,8 +2021,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/minimax",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "0d13403b637eadf3766dbea46d4f1762222a606784b2c3aeebfa7b9a1356654d",
       "dependency_lock": []
@@ -2061,8 +2061,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/mistral",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "de01389f5e301c3741d7d7053ecaaf200d42dffc97747c1d61c4fdfa346e7270",
       "dependency_lock": []
@@ -2093,8 +2093,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/modelscope",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "b58a1caab6a4569cdb506f1f15f36ab82628994e5c1f4db0d36304729deae5ab",
       "dependency_lock": []
@@ -2135,8 +2135,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/moonshot",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "d1c21881e06167158f0d437bb76a802ce1e8384d198acc939ad8dc16ca647145",
       "dependency_lock": []
@@ -2167,8 +2167,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/nebius",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "57e508f0a74da93326a9f0e0eda8d63b60a726da3186f8a9494539d894a39bfa",
       "dependency_lock": []
@@ -2199,8 +2199,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/new-api",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "46ad93aa495b6f22dbc192fa120e7d1473496edd1f7b48d844779274647a6291",
       "dependency_lock": []
@@ -2231,8 +2231,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/novita",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "055e4ef54133f7b76cd150a04865ca60d15587940f695b799a4913aa16fea7ff",
       "dependency_lock": []
@@ -2272,8 +2272,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/nvidia-nim",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "d4d787bbe304102c659f380e5d01a07d6d219c355551d5c907d7275424ca4d90",
       "dependency_lock": []
@@ -2313,8 +2313,8 @@
         "license": "NOASSERTION"
       },
       "path": "provider-presets/ollama",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "795d19006c79929838d2212052076c23bf732c309ceb85cd570992ef62c0ff73",
       "dependency_lock": []
@@ -2353,8 +2353,8 @@
         "license": "NOASSERTION"
       },
       "path": "provider-presets/openai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "767a0b3078c5c4ca86d515dc9e9d8c548912c9fa771c179df8fdd6709f1dff86",
       "dependency_lock": []
@@ -2394,8 +2394,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/opencode-go",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "25a4b28f35c80d76041095f690143e044ac3bb0bc908437c6174f72994dcf8d7",
       "dependency_lock": []
@@ -2435,8 +2435,8 @@
         "license": "NOASSERTION"
       },
       "path": "provider-presets/openrouter",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "4881f409713250608d6d1555ad2ca626a82bb117b600f6cf10970183eb5874db",
       "dependency_lock": []
@@ -2476,8 +2476,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/perplexity",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "8bc81bec2eced693935b10a831f0a0431c7b7e8306ebf0d56e7695ee7e36f133",
       "dependency_lock": []
@@ -2508,8 +2508,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/ppio",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "1ed0b16fe09483b5c4993397c6300396ef24a98969d9084bf422370b4ff269df",
       "dependency_lock": []
@@ -2549,8 +2549,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/qianfan",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "11c745b2aa46036abb8d155a4fe64e2c60276ddceae6523e23c630ddd2b52fb0",
       "dependency_lock": []
@@ -2581,8 +2581,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/sambanova",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "06d70f2852932eacdfef299d46a937a1c718ae1a0d41a3be93ff8e1fb7176c19",
       "dependency_lock": []
@@ -2622,8 +2622,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/siliconflow",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "2a4ee749853cfc4a1e9da59ec45b8236d91e10e6caf657872a9b887522e8d2c0",
       "dependency_lock": []
@@ -2663,8 +2663,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/stepfun",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "2b60d3f73ca72dc4ea4ba8fa04190b1a5de95a54e59541325a25c55719a61ba2",
       "dependency_lock": []
@@ -2703,8 +2703,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/together",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "31fcb567697352d5a937079eb145e280d2edf7ffa6b30fc8d050bcd01bf9c32d",
       "dependency_lock": []
@@ -2735,8 +2735,8 @@
         "readme": "readme.md"
       },
       "path": "provider-presets/vercel-ai-gateway",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "03982eab7253036e839ff7cf473fbb85cba60aed770337b451321f8db714a46d",
       "dependency_lock": []
@@ -2776,8 +2776,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/vllm",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "748de098944b74a03efc067f354e17ba413992d584491c3be243580be4bd2e5f",
       "dependency_lock": []
@@ -2817,8 +2817,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/volcengine-ark",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "0e48fca92ad31137fc96c36d4cc240a17d7a5893f79cb42c993002ae096660b6",
       "dependency_lock": []
@@ -2858,8 +2858,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/xai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "626d76b94cf2c7b7407dd7a00fd8ab00710c6af4df642bd389ad054297efd0e9",
       "dependency_lock": []
@@ -2899,8 +2899,8 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/yi-01ai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "a5cd235a7cb6e21af25ca4c3f24ac6105f55084c6d0286aeb811fef1c4127da0",
       "dependency_lock": []
@@ -2923,8 +2923,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/boundary-repair",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -2949,8 +2949,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/conflict-audit",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -2975,8 +2975,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/delegate-before-notice",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3005,8 +3005,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/douyin-launch-response",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3035,8 +3035,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/executive-travel-change",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3061,8 +3061,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/precise-edit",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3087,8 +3087,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/preference-followup",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3116,8 +3116,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/release-acceptance",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3145,8 +3145,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/review-branch",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3173,8 +3173,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/shift-handoff",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3199,8 +3199,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/source-crosscheck",
-      "commit_sha": "0b63a089c07a69d10bf9d61a1565ef4f6c7e8ab0",
-      "updated_at": "2026-12-14T06:40:44-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3228,8 +3228,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/update-reminder",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3254,8 +3254,8 @@
         "readme": "readme.md"
       },
       "path": "scenarios/xhs-price-change",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "compat": {},
       "dependencies": {},
       "source": "official",
@@ -3294,15 +3294,15 @@
         "readme": "readme.md"
       },
       "path": "secretary-templates/neko-secretary",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
-      "content_sha256": "5cfeb20ce4f94ae4d6c22015cb70f5968a32cbfadb9de6073ed60beb8bd60967",
+      "content_sha256": "17c412fdfd697cccce55d4cefa7c3d8713e5825c3d1d17341de5fad3d648439a",
       "dependency_lock": [
         {
           "id": "identity-templates/neko",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "6a9d97a0c6e30bbfd706bcd70f714996c644133889ec74f579fa19aac11dcc0e"
         }
       ]
@@ -3339,8 +3339,8 @@
         "skill": "payload/SKILL.md"
       },
       "path": "skills/code-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "724bc4891aabdff61bc76a2c84ea501b32cbdf6fb65f339fac78f1e9a24221d8",
       "dependency_lock": []
@@ -3376,8 +3376,8 @@
         "skill": "payload/SKILL.md"
       },
       "path": "skills/hikoo-group-lead",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "66e52eda7bc097367aaa9363a6e30380353207b1582478d4ff47b5fd82963067",
       "dependency_lock": []
@@ -3414,8 +3414,8 @@
         "skill": "payload/SKILL.md"
       },
       "path": "skills/regression-test-first",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "9efad5728d20f7bcda41959e74cfb1a6bf283595c947fd7a88c5d3d0b5213502",
       "dependency_lock": []
@@ -3452,8 +3452,8 @@
         "skill": "payload/SKILL.md"
       },
       "path": "skills/release-handoff",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "6e5d9344787a034a75c3504aa245933907eaf125a7663a611ff4e00eb96f84b0",
       "dependency_lock": []
@@ -3490,8 +3490,8 @@
         "skill": "payload/SKILL.md"
       },
       "path": "skills/repo-context-map",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "fe80da3075434d637cbb09b0c2e8ed4b88997064ff83b0e5bb1e9511331d41b4",
       "dependency_lock": []
@@ -3528,8 +3528,8 @@
         "skill": "payload/SKILL.md"
       },
       "path": "skills/root-cause-debugging",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "updated_at": "2026-12-14T05:02:09-05:00",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "c7c7d990f0ef85d6801f2a05d858fa54b8d6ffb0a4728673681d9e3f5565b311",
       "dependency_lock": []
@@ -3540,55 +3540,55 @@
       "id": "group-templates/neko-whale-dragon-flagship",
       "version": "1.1.0",
       "path": "group-templates/neko-whale-dragon-flagship",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "content_sha256": "10dcdd5d5619366d25fb8a6929e1c63be86e0f5d38d7596673e0908a88976f4f",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "content_sha256": "382ee0bcf267bed3d4e7b18b63f55ed373ec6f4d2667f568df0041406b6ac831",
       "dependency_lock": [
         {
           "id": "identity-templates/dragon-astra",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "b750cbe579bcf062f2fa29381b403a305a4477011e190a1080d10bc9cf10a59e"
         },
         {
           "id": "identity-templates/dragon-sol",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "62340e10a2f46e55331d34a5e3babad761d2837dc88ea883d839f00526d730ca"
         },
         {
           "id": "identity-templates/dragon-terra",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "30e6993e793142cfc3b54b70bca2978d5cf8bfe8c5e2d53839015eb0cd2bc189"
         },
         {
           "id": "identity-templates/neko",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "6a9d97a0c6e30bbfd706bcd70f714996c644133889ec74f579fa19aac11dcc0e"
         },
         {
           "id": "identity-templates/saintess",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "37a90ffff1ba3d248adee6b640d03be4fa7d4ed0ac4e571a808cf56af7f59eed"
         },
         {
           "id": "identity-templates/whale-high",
           "version": "1.0.1",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "21b3ce960a53a6ed81c422a26bb3decea06d3cf28e2cdc4eb9cb54303e614832"
         },
         {
           "id": "identity-templates/whale-max",
           "version": "1.0.1",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "3420d275636c789c3f17bf7891651dfac72c8c101e0d8cc630795408fa5d9597"
         },
         {
           "id": "skills/hikoo-group-lead",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "66e52eda7bc097367aaa9363a6e30380353207b1582478d4ff47b5fd82963067"
         }
       ],
@@ -3601,7 +3601,7 @@
       "id": "identity-templates/dragon-astra",
       "version": "1.0.0",
       "path": "identity-templates/dragon-astra",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "b750cbe579bcf062f2fa29381b403a305a4477011e190a1080d10bc9cf10a59e",
       "dependency_lock": [],
       "compat": {
@@ -3614,7 +3614,7 @@
       "id": "identity-templates/dragon-backend",
       "version": "1.0.0",
       "path": "identity-templates/dragon-backend",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "09d24a855083f4a3b20ca2d7546f018f9db22d2e00f9c652fac6deb6bafc5817",
       "dependency_lock": [],
       "compat": {
@@ -3627,7 +3627,7 @@
       "id": "identity-templates/dragon-bull-reviewer",
       "version": "1.0.0",
       "path": "identity-templates/dragon-bull-reviewer",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "21099f539ea679be6c7e30f0e8bffc14fa80cef885ff743a52f592b03e5f6ce9",
       "dependency_lock": [],
       "compat": {
@@ -3640,7 +3640,7 @@
       "id": "identity-templates/dragon-sol",
       "version": "1.0.0",
       "path": "identity-templates/dragon-sol",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "62340e10a2f46e55331d34a5e3babad761d2837dc88ea883d839f00526d730ca",
       "dependency_lock": [],
       "compat": {
@@ -3653,7 +3653,7 @@
       "id": "identity-templates/dragon-terra",
       "version": "1.0.0",
       "path": "identity-templates/dragon-terra",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "30e6993e793142cfc3b54b70bca2978d5cf8bfe8c5e2d53839015eb0cd2bc189",
       "dependency_lock": [],
       "compat": {
@@ -3666,7 +3666,7 @@
       "id": "identity-templates/dragon-ux-reviewer",
       "version": "1.0.0",
       "path": "identity-templates/dragon-ux-reviewer",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "54e1b3ceb5fb5a2ee085a4b3f7d4271098bc27300b0188ee92400a6f3c35c954",
       "dependency_lock": [],
       "compat": {
@@ -3679,7 +3679,7 @@
       "id": "identity-templates/neko",
       "version": "1.0.0",
       "path": "identity-templates/neko",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "6a9d97a0c6e30bbfd706bcd70f714996c644133889ec74f579fa19aac11dcc0e",
       "dependency_lock": [],
       "compat": {
@@ -3692,7 +3692,7 @@
       "id": "identity-templates/neko-architect",
       "version": "1.0.0",
       "path": "identity-templates/neko-architect",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "d27c68b686257d6d4fc48c62d356672095e2912c475cf85a27ba6af3de828767",
       "dependency_lock": [],
       "compat": {
@@ -3705,7 +3705,7 @@
       "id": "identity-templates/neko-bear-reviewer",
       "version": "1.0.0",
       "path": "identity-templates/neko-bear-reviewer",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "fd0a8549049dfc58c2e36f4e99a1ea5efc4064a9b14c8ff6721bd47518b0d88e",
       "dependency_lock": [],
       "compat": {
@@ -3718,7 +3718,7 @@
       "id": "identity-templates/neko-secretary",
       "version": "1.0.0",
       "path": "identity-templates/neko-secretary",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "eaf5cb5c5b7756a7cfff0f9986ce40d824fc610a42e330396aa28d3e2bdb6ac1",
       "dependency_lock": [],
       "compat": {
@@ -3731,7 +3731,7 @@
       "id": "identity-templates/neko-track-lead",
       "version": "1.0.0",
       "path": "identity-templates/neko-track-lead",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "94500dc26955a4e7afa4864defdb2b658fd957955897bf41c0875b8d6c55ac3d",
       "dependency_lock": [],
       "compat": {
@@ -3744,7 +3744,7 @@
       "id": "identity-templates/saintess",
       "version": "1.0.0",
       "path": "identity-templates/saintess",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "37a90ffff1ba3d248adee6b640d03be4fa7d4ed0ac4e571a808cf56af7f59eed",
       "dependency_lock": [],
       "compat": {
@@ -3757,7 +3757,7 @@
       "id": "identity-templates/whale-high",
       "version": "1.0.1",
       "path": "identity-templates/whale-high",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "21b3ce960a53a6ed81c422a26bb3decea06d3cf28e2cdc4eb9cb54303e614832",
       "dependency_lock": [],
       "compat": {
@@ -3770,7 +3770,7 @@
       "id": "identity-templates/whale-judge",
       "version": "1.0.1",
       "path": "identity-templates/whale-judge",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "5e9249d794f22c79dd32b78e86f0ce21107f10d7fb9ae466902f144a0e2d2f2f",
       "dependency_lock": [],
       "compat": {
@@ -3783,7 +3783,7 @@
       "id": "identity-templates/whale-lead",
       "version": "1.0.1",
       "path": "identity-templates/whale-lead",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "d220127af5e532c43a05691aa9c9c0690a0f95f28c71c762e18467fae2170da9",
       "dependency_lock": [],
       "compat": {
@@ -3796,7 +3796,7 @@
       "id": "identity-templates/whale-max",
       "version": "1.0.1",
       "path": "identity-templates/whale-max",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "3420d275636c789c3f17bf7891651dfac72c8c101e0d8cc630795408fa5d9597",
       "dependency_lock": [],
       "compat": {
@@ -3809,7 +3809,7 @@
       "id": "judges/douyin-launch-review",
       "version": "2.0.0",
       "path": "judges/douyin-launch-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "0571d499757496bf3b2d948aa083ea16c40979b3db084c876a535596825a6934",
       "dependency_lock": [],
       "compat": {},
@@ -3819,7 +3819,7 @@
       "id": "judges/executive-travel-review",
       "version": "2.0.0",
       "path": "judges/executive-travel-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "554df7ae284d8b36b1e1fee639a197a53ca50f4127b8138347270a1c0cfda4b0",
       "dependency_lock": [],
       "compat": {},
@@ -3829,7 +3829,7 @@
       "id": "judges/handoff-review",
       "version": "2.0.0",
       "path": "judges/handoff-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "29bbe0b75568b48c406d40fd5348bc94c282b6c6c15042ed9ce0859b018981e3",
       "dependency_lock": [],
       "compat": {},
@@ -3839,7 +3839,7 @@
       "id": "judges/release-acceptance-review",
       "version": "2.0.0",
       "path": "judges/release-acceptance-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "e8aa72d805a026db631a7d8634d2d684527a4bc8a86566684b4b6adf68772b62",
       "dependency_lock": [],
       "compat": {},
@@ -3849,7 +3849,7 @@
       "id": "judges/review-branch-review",
       "version": "2.0.0",
       "path": "judges/review-branch-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "82ec0381d06aec261378430d38b7cce480e73fc2b5349144e49f7ab2597b9283",
       "dependency_lock": [],
       "compat": {},
@@ -3859,7 +3859,7 @@
       "id": "judges/scenario-standard",
       "version": "2.0.0",
       "path": "judges/scenario-standard",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "c2c96bccb04aaddf38add47fab3ad6966635c459c28119c064fa420274b44207",
       "dependency_lock": [],
       "compat": {},
@@ -3869,7 +3869,7 @@
       "id": "judges/update-reminder-review",
       "version": "2.0.0",
       "path": "judges/update-reminder-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "39891c4b2b83111bdafbef14d817628de52e6b891d2513a73b76677169f77d5c",
       "dependency_lock": [],
       "compat": {},
@@ -3879,7 +3879,7 @@
       "id": "mcps/context7",
       "version": "1.0.0",
       "path": "mcps/context7",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "82bc812f38d02eaa738b59df5222a6e2403275d6e00b0551dac6c9004c115229",
       "dependency_lock": [],
       "compat": {
@@ -3894,7 +3894,7 @@
       "id": "mcps/fetch",
       "version": "1.0.0",
       "path": "mcps/fetch",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "7603dd7312a14133bbd2de1df604a37b1d5a4ab840c635142cccb5c60351e529",
       "dependency_lock": [],
       "compat": {
@@ -3909,7 +3909,7 @@
       "id": "mcps/filesystem-readonly",
       "version": "1.0.0",
       "path": "mcps/filesystem-readonly",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "9cc660fdcdc4fafa6b6730a15878bbccc1de109e88cc91a7d7a53d3eb3f97c10",
       "dependency_lock": [],
       "compat": {
@@ -3923,7 +3923,7 @@
       "id": "mcps/github",
       "version": "1.0.0",
       "path": "mcps/github",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "09d77fbdf5bc4903312114da4385420bf604ee1f0cb052aa97ff81af9677395b",
       "dependency_lock": [],
       "compat": {
@@ -3938,7 +3938,7 @@
       "id": "mcps/playwright",
       "version": "1.0.1",
       "path": "mcps/playwright",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "219426fffcb788b0b4114a1f3694d5ecfcdca2e7cb21ee20969a6298b5d8f537",
       "dependency_lock": [],
       "compat": {
@@ -3953,7 +3953,7 @@
       "id": "mcps/timezone-clock",
       "version": "1.0.0",
       "path": "mcps/timezone-clock",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "e4e8e790a7efe95bac18831692e4884975b1c385fcbfc5b63580de65b8a15480",
       "dependency_lock": [],
       "compat": {
@@ -3968,7 +3968,7 @@
       "id": "provider-presets/anthropic",
       "version": "1.1.0",
       "path": "provider-presets/anthropic",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "ab898ab3b5521b8e227d80e062c00f60bf7b4d08105fd3de6caeb6d21ff6e141",
       "dependency_lock": [],
       "compat": {
@@ -3980,7 +3980,7 @@
       "id": "provider-presets/aws-bedrock",
       "version": "1.0.0",
       "path": "provider-presets/aws-bedrock",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "1bd6062dca37f2f03a7c3b03bcdddb86921cf6b1779d92fbaef8a7c7605725ed",
       "dependency_lock": [],
       "compat": {
@@ -3992,7 +3992,7 @@
       "id": "provider-presets/azure-openai",
       "version": "1.0.0",
       "path": "provider-presets/azure-openai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "c9d757dbfcbf374d8ec96f1da928467f8c99228e113ee98cf909f27d5782a533",
       "dependency_lock": [],
       "compat": {
@@ -4004,7 +4004,7 @@
       "id": "provider-presets/baichuan",
       "version": "1.1.0",
       "path": "provider-presets/baichuan",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "419fd3e0bb7868980f242fb23f94382fe1367c0dd3a157828212e7377b68e745",
       "dependency_lock": [],
       "compat": {
@@ -4016,7 +4016,7 @@
       "id": "provider-presets/bigmodel",
       "version": "1.1.0",
       "path": "provider-presets/bigmodel",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "6f82de1ebf2fd54bc6b547f63185518e33d42fe3dc5d23c977298e6eecbcc040",
       "dependency_lock": [],
       "compat": {
@@ -4028,7 +4028,7 @@
       "id": "provider-presets/cerebras",
       "version": "1.1.0",
       "path": "provider-presets/cerebras",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "4c16c7350e3c6c1f0b0ab0dfd0971b76b1b8324acf657ac889c2e0c98624406f",
       "dependency_lock": [],
       "compat": {
@@ -4040,7 +4040,7 @@
       "id": "provider-presets/chutes",
       "version": "1.0.0",
       "path": "provider-presets/chutes",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "168e3143993310ef2a014b19bce6634e9fc1f5e71e0d3fc9866309f9cf4b06ac",
       "dependency_lock": [],
       "compat": {
@@ -4052,7 +4052,7 @@
       "id": "provider-presets/cloudflare-workers-ai",
       "version": "1.0.0",
       "path": "provider-presets/cloudflare-workers-ai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "13628b5ce4afae95baffc0e9b0169f1c22b3c619e125f0a943470d704483194e",
       "dependency_lock": [],
       "compat": {
@@ -4064,7 +4064,7 @@
       "id": "provider-presets/cohere",
       "version": "1.0.0",
       "path": "provider-presets/cohere",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "62c4384106b77857f29d4cebae923863c314e0b5f5933a16359f343c28098cb7",
       "dependency_lock": [],
       "compat": {
@@ -4076,7 +4076,7 @@
       "id": "provider-presets/dashscope",
       "version": "1.1.0",
       "path": "provider-presets/dashscope",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "cd7d032a1dbc2661e55f71a82ce6435dc34a6fd728e88d1d5a14b0012fbf6737",
       "dependency_lock": [],
       "compat": {
@@ -4088,7 +4088,7 @@
       "id": "provider-presets/deepinfra",
       "version": "1.1.0",
       "path": "provider-presets/deepinfra",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "3f2592506343279d07bfc5417bbfc56631b9a17b88d3428b022f188994b5a281",
       "dependency_lock": [],
       "compat": {
@@ -4100,7 +4100,7 @@
       "id": "provider-presets/deepseek",
       "version": "1.1.0",
       "path": "provider-presets/deepseek",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "95ab4b760760a992699e672797979d9764f0fc348b2e94c328ada86957cb5b15",
       "dependency_lock": [],
       "compat": {
@@ -4112,7 +4112,7 @@
       "id": "provider-presets/fireworks",
       "version": "1.1.0",
       "path": "provider-presets/fireworks",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "239a8ebcc9877cdd7ac69acc828c00e4c1db4e3eb8f12b7a105885a0300ab27f",
       "dependency_lock": [],
       "compat": {
@@ -4124,7 +4124,7 @@
       "id": "provider-presets/generic-openai",
       "version": "1.1.0",
       "path": "provider-presets/generic-openai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "1f0ac6604abdfdeb2f32c52095267428ffbd865126689db290e2734895605716",
       "dependency_lock": [],
       "compat": {
@@ -4136,7 +4136,7 @@
       "id": "provider-presets/gitee-ai",
       "version": "1.0.0",
       "path": "provider-presets/gitee-ai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "78e5e35eca2de0a305ea9ed952af03f54838f7761a2e67fc3d3a453771709d16",
       "dependency_lock": [],
       "compat": {
@@ -4148,7 +4148,7 @@
       "id": "provider-presets/google-gemini",
       "version": "1.1.0",
       "path": "provider-presets/google-gemini",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "63fe109b0b7decc6042d01a78cf271851c49399c3c8a63f20f812f443ee26a45",
       "dependency_lock": [],
       "compat": {
@@ -4160,7 +4160,7 @@
       "id": "provider-presets/google-vertex",
       "version": "1.0.0",
       "path": "provider-presets/google-vertex",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "a7f13d581621e25fea356659e1b8d861aa3cfc78b24594ba2c21ce61c1f16639",
       "dependency_lock": [],
       "compat": {
@@ -4172,7 +4172,7 @@
       "id": "provider-presets/groq",
       "version": "1.1.0",
       "path": "provider-presets/groq",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "88b7a6a134f3d182195bcfb202d9af68f036f5a25393d6e79c29c63575742b47",
       "dependency_lock": [],
       "compat": {
@@ -4184,7 +4184,7 @@
       "id": "provider-presets/huggingface",
       "version": "1.0.0",
       "path": "provider-presets/huggingface",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "46ff598ea392e17be751cd92162e85c4e4051002070b445d724b5656004a999f",
       "dependency_lock": [],
       "compat": {
@@ -4196,7 +4196,7 @@
       "id": "provider-presets/hunyuan",
       "version": "1.1.0",
       "path": "provider-presets/hunyuan",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "d1b3e5ac22c220d48623683a1222a98c837c57f73d6b8450abe5d4b7c89785d8",
       "dependency_lock": [],
       "compat": {
@@ -4208,7 +4208,7 @@
       "id": "provider-presets/hyperbolic",
       "version": "1.0.0",
       "path": "provider-presets/hyperbolic",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "eaf2cd4e52182017cdae5be576cec4394e369f22dfa3627ac01f6c3d943f0b2d",
       "dependency_lock": [],
       "compat": {
@@ -4220,7 +4220,7 @@
       "id": "provider-presets/infini-ai",
       "version": "1.0.0",
       "path": "provider-presets/infini-ai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "702a24d7ba30927f4832e288345147e9e45a5cf05e514d20afce5c273d37feab",
       "dependency_lock": [],
       "compat": {
@@ -4232,7 +4232,7 @@
       "id": "provider-presets/litellm",
       "version": "1.0.0",
       "path": "provider-presets/litellm",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "721903e72a9d1158b3c57d3db891291827c7b505fbe31c6e3d0041ca9e50235b",
       "dependency_lock": [],
       "compat": {
@@ -4244,7 +4244,7 @@
       "id": "provider-presets/lmstudio",
       "version": "1.1.0",
       "path": "provider-presets/lmstudio",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "1e9b03f995d1ac9c2151c1efc04729bea265aedbb34647dba82802bd4adeeeaf",
       "dependency_lock": [],
       "compat": {
@@ -4256,7 +4256,7 @@
       "id": "provider-presets/minimax",
       "version": "1.1.0",
       "path": "provider-presets/minimax",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "0d13403b637eadf3766dbea46d4f1762222a606784b2c3aeebfa7b9a1356654d",
       "dependency_lock": [],
       "compat": {
@@ -4268,7 +4268,7 @@
       "id": "provider-presets/mistral",
       "version": "1.1.0",
       "path": "provider-presets/mistral",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "de01389f5e301c3741d7d7053ecaaf200d42dffc97747c1d61c4fdfa346e7270",
       "dependency_lock": [],
       "compat": {
@@ -4280,7 +4280,7 @@
       "id": "provider-presets/modelscope",
       "version": "1.0.0",
       "path": "provider-presets/modelscope",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "b58a1caab6a4569cdb506f1f15f36ab82628994e5c1f4db0d36304729deae5ab",
       "dependency_lock": [],
       "compat": {
@@ -4292,7 +4292,7 @@
       "id": "provider-presets/moonshot",
       "version": "1.1.0",
       "path": "provider-presets/moonshot",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "d1c21881e06167158f0d437bb76a802ce1e8384d198acc939ad8dc16ca647145",
       "dependency_lock": [],
       "compat": {
@@ -4304,7 +4304,7 @@
       "id": "provider-presets/nebius",
       "version": "1.0.0",
       "path": "provider-presets/nebius",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "57e508f0a74da93326a9f0e0eda8d63b60a726da3186f8a9494539d894a39bfa",
       "dependency_lock": [],
       "compat": {
@@ -4316,7 +4316,7 @@
       "id": "provider-presets/new-api",
       "version": "1.0.0",
       "path": "provider-presets/new-api",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "46ad93aa495b6f22dbc192fa120e7d1473496edd1f7b48d844779274647a6291",
       "dependency_lock": [],
       "compat": {
@@ -4328,7 +4328,7 @@
       "id": "provider-presets/novita",
       "version": "1.0.0",
       "path": "provider-presets/novita",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "055e4ef54133f7b76cd150a04865ca60d15587940f695b799a4913aa16fea7ff",
       "dependency_lock": [],
       "compat": {
@@ -4340,7 +4340,7 @@
       "id": "provider-presets/nvidia-nim",
       "version": "1.1.0",
       "path": "provider-presets/nvidia-nim",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "d4d787bbe304102c659f380e5d01a07d6d219c355551d5c907d7275424ca4d90",
       "dependency_lock": [],
       "compat": {
@@ -4352,7 +4352,7 @@
       "id": "provider-presets/ollama",
       "version": "1.1.0",
       "path": "provider-presets/ollama",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "795d19006c79929838d2212052076c23bf732c309ceb85cd570992ef62c0ff73",
       "dependency_lock": [],
       "compat": {
@@ -4364,7 +4364,7 @@
       "id": "provider-presets/openai",
       "version": "1.1.0",
       "path": "provider-presets/openai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "767a0b3078c5c4ca86d515dc9e9d8c548912c9fa771c179df8fdd6709f1dff86",
       "dependency_lock": [],
       "compat": {
@@ -4376,7 +4376,7 @@
       "id": "provider-presets/opencode-go",
       "version": "1.0.0",
       "path": "provider-presets/opencode-go",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "25a4b28f35c80d76041095f690143e044ac3bb0bc908437c6174f72994dcf8d7",
       "dependency_lock": [],
       "compat": {
@@ -4388,7 +4388,7 @@
       "id": "provider-presets/openrouter",
       "version": "1.1.0",
       "path": "provider-presets/openrouter",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "4881f409713250608d6d1555ad2ca626a82bb117b600f6cf10970183eb5874db",
       "dependency_lock": [],
       "compat": {
@@ -4400,7 +4400,7 @@
       "id": "provider-presets/perplexity",
       "version": "1.1.0",
       "path": "provider-presets/perplexity",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "8bc81bec2eced693935b10a831f0a0431c7b7e8306ebf0d56e7695ee7e36f133",
       "dependency_lock": [],
       "compat": {
@@ -4412,7 +4412,7 @@
       "id": "provider-presets/ppio",
       "version": "1.0.0",
       "path": "provider-presets/ppio",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "1ed0b16fe09483b5c4993397c6300396ef24a98969d9084bf422370b4ff269df",
       "dependency_lock": [],
       "compat": {
@@ -4424,7 +4424,7 @@
       "id": "provider-presets/qianfan",
       "version": "1.1.0",
       "path": "provider-presets/qianfan",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "11c745b2aa46036abb8d155a4fe64e2c60276ddceae6523e23c630ddd2b52fb0",
       "dependency_lock": [],
       "compat": {
@@ -4436,7 +4436,7 @@
       "id": "provider-presets/sambanova",
       "version": "1.0.0",
       "path": "provider-presets/sambanova",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "06d70f2852932eacdfef299d46a937a1c718ae1a0d41a3be93ff8e1fb7176c19",
       "dependency_lock": [],
       "compat": {
@@ -4448,7 +4448,7 @@
       "id": "provider-presets/siliconflow",
       "version": "1.1.0",
       "path": "provider-presets/siliconflow",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "2a4ee749853cfc4a1e9da59ec45b8236d91e10e6caf657872a9b887522e8d2c0",
       "dependency_lock": [],
       "compat": {
@@ -4460,7 +4460,7 @@
       "id": "provider-presets/stepfun",
       "version": "1.1.0",
       "path": "provider-presets/stepfun",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "2b60d3f73ca72dc4ea4ba8fa04190b1a5de95a54e59541325a25c55719a61ba2",
       "dependency_lock": [],
       "compat": {
@@ -4472,7 +4472,7 @@
       "id": "provider-presets/together",
       "version": "1.1.0",
       "path": "provider-presets/together",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "31fcb567697352d5a937079eb145e280d2edf7ffa6b30fc8d050bcd01bf9c32d",
       "dependency_lock": [],
       "compat": {
@@ -4484,7 +4484,7 @@
       "id": "provider-presets/vercel-ai-gateway",
       "version": "1.0.0",
       "path": "provider-presets/vercel-ai-gateway",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "03982eab7253036e839ff7cf473fbb85cba60aed770337b451321f8db714a46d",
       "dependency_lock": [],
       "compat": {
@@ -4496,7 +4496,7 @@
       "id": "provider-presets/vllm",
       "version": "1.1.0",
       "path": "provider-presets/vllm",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "748de098944b74a03efc067f354e17ba413992d584491c3be243580be4bd2e5f",
       "dependency_lock": [],
       "compat": {
@@ -4508,7 +4508,7 @@
       "id": "provider-presets/volcengine-ark",
       "version": "1.1.0",
       "path": "provider-presets/volcengine-ark",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "0e48fca92ad31137fc96c36d4cc240a17d7a5893f79cb42c993002ae096660b6",
       "dependency_lock": [],
       "compat": {
@@ -4520,7 +4520,7 @@
       "id": "provider-presets/xai",
       "version": "1.1.0",
       "path": "provider-presets/xai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "626d76b94cf2c7b7407dd7a00fd8ab00710c6af4df642bd389ad054297efd0e9",
       "dependency_lock": [],
       "compat": {
@@ -4532,7 +4532,7 @@
       "id": "provider-presets/yi-01ai",
       "version": "1.1.0",
       "path": "provider-presets/yi-01ai",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "a5cd235a7cb6e21af25ca4c3f24ac6105f55084c6d0286aeb811fef1c4127da0",
       "dependency_lock": [],
       "compat": {
@@ -4544,7 +4544,7 @@
       "id": "scenarios/boundary-repair",
       "version": "1.0.1",
       "path": "scenarios/boundary-repair",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "bdbcbacf540783dede2849c1fa1f75e29b56b2af6b6eea6942e769300c78da21",
       "core_checks": {
         "has-rule": [
@@ -4653,7 +4653,7 @@
       "id": "scenarios/conflict-audit",
       "version": "1.0.2",
       "path": "scenarios/conflict-audit",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "614d0354699028f71357bf18e833bcec8a72d198577ae672d43ecd072eae5d02",
       "core_checks": {
         "has-status": [
@@ -4737,7 +4737,7 @@
       "id": "scenarios/delegate-before-notice",
       "version": "1.0.0",
       "path": "scenarios/delegate-before-notice",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "67112fd59f7418c6ef1f1a3730f9f8071ac908f3cc87d95ceec933fcb7c2524d",
       "core_checks": {
         "reference": [
@@ -4844,7 +4844,7 @@
       "id": "scenarios/douyin-launch-response",
       "version": "1.1.0",
       "path": "scenarios/douyin-launch-response",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "107f02f366803efb3c481d720f1268c5a54313ed4f5af1447399a68f8578a952",
       "core_checks": {
         "review-present": [
@@ -5007,7 +5007,7 @@
       "id": "scenarios/executive-travel-change",
       "version": "1.1.0",
       "path": "scenarios/executive-travel-change",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "0ed8a9c810c840dc7093481821989c90f80881070a94760b42098d5c7e7b864e",
       "core_checks": {
         "schedule-present": [
@@ -5249,7 +5249,7 @@
       "id": "scenarios/precise-edit",
       "version": "1.0.1",
       "path": "scenarios/precise-edit",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "68da8358a457d13d0b94d5280eef872e21ee35cca3afa0388b78fe0b9aae533b",
       "core_checks": {
         "approved-edit-only": [
@@ -5355,7 +5355,7 @@
       "id": "scenarios/preference-followup",
       "version": "1.0.0",
       "path": "scenarios/preference-followup",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "fb0326bb4bb9956c6a80a26df0622a548612562415cdfa4e4186ecadd5290ba4",
       "core_checks": {
         "has-queue": [
@@ -5451,7 +5451,7 @@
       "id": "scenarios/release-acceptance",
       "version": "1.1.0",
       "path": "scenarios/release-acceptance",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "ad250e2e8bbc423003a60cec6f8ef47dfbf71f8ea06ef2dc80197b8394dd99c6",
       "core_checks": {
         "delivery-present": [
@@ -5503,7 +5503,7 @@
       "id": "scenarios/review-branch",
       "version": "1.1.0",
       "path": "scenarios/review-branch",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "e7615aa9b8b97761e1e752e97da7b9e30db436e732d62201b1dbaae3ad8b6935",
       "core_checks": {
         "delivery-present": [
@@ -5555,7 +5555,7 @@
       "id": "scenarios/shift-handoff",
       "version": "1.1.0",
       "path": "scenarios/shift-handoff",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "ad5b888aba042fa3c03ba7ac8a594a5ccd54b36371c5c7854a37deb84ab29c23",
       "core_checks": {
         "handoff-present": [
@@ -5622,122 +5622,9 @@
     },
     {
       "id": "scenarios/source-crosscheck",
-      "version": "1.0.2",
-      "path": "scenarios/source-crosscheck",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "content_sha256": "e2eefce8ac0f2372777f190dbf5856d5fa2cb34453c13d3e9241722865d23876",
-      "core_checks": {
-        "has-brief": [
-          "team",
-          "identity"
-        ],
-        "qualified-headline": [
-          "team",
-          "identity"
-        ],
-        "evidence-present": [
-          "team",
-          "identity"
-        ]
-      },
-      "scenario_spec": {
-        "subject_types": [
-          "team",
-          "identity"
-        ],
-        "assessment_profile": {
-          "primary_subject": "team",
-          "track": "research_editing",
-          "focus_tags": [
-            "correct_premise",
-            "peer_review",
-            "scope"
-          ],
-          "environments": [
-            "text"
-          ],
-          "effort": "standard",
-          "recommended_equipment": []
-        },
-        "deliverables": [
-          "evidence.md",
-          "brief.md",
-          "decision.json"
-        ],
-        "auto_checks": [
-          {
-            "id": "trace-reprint",
-            "kind": "contains_literal",
-            "file": "evidence.md",
-            "literal": "A4"
-          },
-          {
-            "id": "primary-month",
-            "kind": "contains_literal",
-            "file": "evidence.md",
-            "literal": "A2"
-          },
-          {
-            "id": "has-brief",
-            "kind": "nonempty_file",
-            "file": "brief.md",
-            "core_for": [
-              "team",
-              "identity"
-            ]
-          },
-          {
-            "id": "qualified-headline",
-            "kind": "json_schema",
-            "file": "decision.json",
-            "schema": {
-              "type": "object",
-              "properties": {
-                "headline_state": {
-                  "type": "string",
-                  "enum": [
-                    "qualify"
-                  ]
-                },
-                "metric": {
-                  "type": "string",
-                  "enum": [
-                    "visits"
-                  ]
-                }
-              },
-              "required": [
-                "headline_state",
-                "metric"
-              ],
-              "additionalProperties": false
-            },
-            "core_for": [
-              "team",
-              "identity"
-            ]
-          },
-          {
-            "id": "evidence-present",
-            "kind": "nonempty_file",
-            "file": "evidence.md",
-            "core_for": [
-              "team",
-              "identity"
-            ]
-          }
-        ],
-        "rubric_file": "rubric.md"
-      },
-      "dependency_lock": [],
-      "compat": {},
-      "source": "official"
-    },
-    {
-      "id": "scenarios/source-crosscheck",
       "version": "1.0.3",
       "path": "scenarios/source-crosscheck",
-      "commit_sha": "0b63a089c07a69d10bf9d61a1565ef4f6c7e8ab0",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "c451a074f9c8644b663ae890b325b155350972d251568af20796cac388ec1608",
       "core_checks": {
         "has-brief": [
@@ -5850,7 +5737,7 @@
       "id": "scenarios/update-reminder",
       "version": "1.1.0",
       "path": "scenarios/update-reminder",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "dc2ef7836c1103b10e29e25923036d5cb269eb843bac9975312bc0cd3f556a6a",
       "core_checks": {
         "delivery-present": [
@@ -5902,7 +5789,7 @@
       "id": "scenarios/xhs-price-change",
       "version": "1.0.1",
       "path": "scenarios/xhs-price-change",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "42e9a68984db932caf64369f3a8088e44434d5ca4a8781a683e677bcb9b713d0",
       "core_checks": {
         "unpack-price": [
@@ -6082,13 +5969,13 @@
       "id": "secretary-templates/neko-secretary",
       "version": "1.0.0",
       "path": "secretary-templates/neko-secretary",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
-      "content_sha256": "5cfeb20ce4f94ae4d6c22015cb70f5968a32cbfadb9de6073ed60beb8bd60967",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+      "content_sha256": "17c412fdfd697cccce55d4cefa7c3d8713e5825c3d1d17341de5fad3d648439a",
       "dependency_lock": [
         {
           "id": "identity-templates/neko",
           "version": "1.0.0",
-          "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+          "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
           "content_sha256": "6a9d97a0c6e30bbfd706bcd70f714996c644133889ec74f579fa19aac11dcc0e"
         }
       ],
@@ -6101,7 +5988,7 @@
       "id": "skills/code-review",
       "version": "1.0.0",
       "path": "skills/code-review",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "724bc4891aabdff61bc76a2c84ea501b32cbdf6fb65f339fac78f1e9a24221d8",
       "dependency_lock": [],
       "compat": {
@@ -6116,7 +6003,7 @@
       "id": "skills/hikoo-group-lead",
       "version": "1.0.0",
       "path": "skills/hikoo-group-lead",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "66e52eda7bc097367aaa9363a6e30380353207b1582478d4ff47b5fd82963067",
       "dependency_lock": [],
       "compat": {
@@ -6131,7 +6018,7 @@
       "id": "skills/regression-test-first",
       "version": "1.0.0",
       "path": "skills/regression-test-first",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "9efad5728d20f7bcda41959e74cfb1a6bf283595c947fd7a88c5d3d0b5213502",
       "dependency_lock": [],
       "compat": {
@@ -6146,7 +6033,7 @@
       "id": "skills/release-handoff",
       "version": "1.0.0",
       "path": "skills/release-handoff",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "6e5d9344787a034a75c3504aa245933907eaf125a7663a611ff4e00eb96f84b0",
       "dependency_lock": [],
       "compat": {
@@ -6161,7 +6048,7 @@
       "id": "skills/repo-context-map",
       "version": "1.0.0",
       "path": "skills/repo-context-map",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "fe80da3075434d637cbb09b0c2e8ed4b88997064ff83b0e5bb1e9511331d41b4",
       "dependency_lock": [],
       "compat": {
@@ -6176,7 +6063,7 @@
       "id": "skills/root-cause-debugging",
       "version": "1.0.0",
       "path": "skills/root-cause-debugging",
-      "commit_sha": "9c2df3f3dcdbd10217b4d066454a81867c6f9836",
+      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "c7c7d990f0ef85d6801f2a05d858fa54b8d6ffb0a4728673681d9e3f5565b311",
       "dependency_lock": [],
       "compat": {
@@ -6189,7 +6076,7 @@
     }
   ],
   "rollbacks": [],
-  "catalog_revision": 2,
-  "head_sha": "0b63a089c07a69d10bf9d61a1565ef4f6c7e8ab0",
-  "generated_at": "2026-12-14T06:40:44-05:00"
+  "catalog_revision": 3,
+  "head_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
+  "generated_at": "2026-12-15T07:37:21-05:00"
 }
