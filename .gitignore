@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.DS_Store
+plugins/system/*/ui/app.js
+plugins/system/*/ui/styles.css
+plugins/system/*/ui/assets/

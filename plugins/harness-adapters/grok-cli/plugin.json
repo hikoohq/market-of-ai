@@ -1,0 +1,94 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.grok-cli",
+  "name": "Grok Build (CLI) Adapter",
+  "version": "0.1.6",
+  "description": "Harness adapter plugin for xAI Grok Build via ACP stdio.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.usage.read",
+        "adapter.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.fileSize",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.models.list",
+        "adapter.quota.readOffline",
+        "adapter.nativeAssets.discover",
+        "adapter.tui.prepare",
+        "adapter.tui.cleanup"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "通过 Grok Build 在终端处理开发任务。",
+      "downloadUrl": "https://x.ai/build",
+      "installCommand": "curl -fsSL https://x.ai/cli/install.sh | bash",
+      "steps": [
+        "按官网选择与系统对应的安装方式。",
+        "启动 Grok Build 并使用具备访问权限的账号完成登录。"
+      ]
+    },
+    "targetId": "grok-cli",
+    "displayName": "Grok Build (CLI)",
+    "cliVersionRange": ">=0.1.0",
+    "kind": "cli",
+    "loginSharing": "relogin",
+    "capabilities": {
+      "releaseTier": "ga",
+      "quotaMode": "manual-online",
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "modelOverride": true,
+      "reasoningEfforts": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "isolatedProfile": true,
+      "identityLogin": true,
+      "subscriptionOAuth": false,
+      "steer": false,
+      "supportedModelProtocols": [
+        "openai-chat",
+        "openai-responses",
+        "anthropic-messages"
+      ],
+      "openTui": true,
+      "tuiResume": true
+    }
+  }
+}

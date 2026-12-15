@@ -1,0 +1,37 @@
+{
+  "name": "@hikoo-ext/adapter-zcode",
+  "version": "0.1.12",
+  "description": "AI的密径 · AI Passage — ZCode (Desktop / CLI) harness adapter plugin (ZCode Protocol app-server).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "plugin.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "node -e \"for (const path of ['dist', 'tsconfig.tsbuildinfo']) require('node:fs').rmSync(path, { recursive: true, force: true })\"",
+    "test": "node --test dist/*.test.js",
+    "check:boundaries": "node ./node_modules/@hikoo-core/ai-tide-core/scripts/check-boundaries.mjs --allow-dep @hikoo-ext/cli-auth-core@src/auth.ts --allow-dep @hikoo-ext/cli-tui-core@src/index.ts",
+    "pack:release": "pnpm run build && node ./node_modules/@hikoo-core/ai-tide-core/scripts/pack-release.mjs"
+  },
+  "dependencies": {
+    "@hikoo-ext/cli-tui-core": "workspace:*",
+    "@hikoo-ext/cli-auth-core": "workspace:*",
+    "@hikoo-core/ai-law-contracts": "link:../../../../vortex-of-ai/packages/ai-law-contracts",
+    "@hikoo-core/ai-tide-core": "link:../../../../vortex-of-ai/packages/ai-tide-core"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.28.2",
+    "tar": "^7.5.24",
+    "typescript": "^5.8.3"
+  }
+}

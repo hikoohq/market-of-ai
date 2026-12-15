@@ -1,0 +1,37 @@
+{
+  "name": "@hikoo-ext/channel-shared",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./socket": {
+      "types": "./dist/socket-channel.d.ts",
+      "import": "./dist/socket-channel.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/mock-channel.d.ts",
+      "import": "./dist/testing/mock-channel.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test dist/*.test.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check:boundaries": "node ./node_modules/@hikoo-core/ai-tide-core/scripts/check-boundaries.mjs --allow-dep ws@src/socket.ts --allow-dep ws@src/testing/mock-channel.ts"
+  },
+  "dependencies": {
+    "@hikoo-core/ai-law-contracts": "link:../../../../vortex-of-ai/packages/ai-law-contracts",
+    "@hikoo-core/ai-tide-core": "link:../../../../vortex-of-ai/packages/ai-tide-core",
+    "@hikoo-core/ai-scroll-spec": "link:../../../../vortex-of-ai/packages/ai-scroll-spec",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "@types/ws": "8.18.1"
+  }
+}

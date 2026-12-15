@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "id": "mcps/playwright",
+  "type": "mcp",
+  "market_group": "gear",
+  "name": "Playwright 浏览器 MCP",
+  "version": "1.0.1",
+  "owner_github": "official",
+  "summary": "固定使用 @playwright/mcp@0.0.77，支持在 Hikoo 工作区沙箱内进行页面检查与端到端验证。",
+  "categories": [
+    "审校",
+    "研发"
+  ],
+  "tags": [
+    "Playwright",
+    "浏览器",
+    "MCP",
+    "stdio"
+  ],
+  "license": "Apache-2.0",
+  "compat": {
+    "desktop_min": "0.1.0",
+    "external_clients": [
+      "claude-code"
+    ]
+  },
+  "permissions": {
+    "shell": true,
+    "network": true,
+    "filesystem": "none",
+    "env": []
+  },
+  "dependencies": {},
+  "entrypoints": {
+    "mcp": "mcp.json",
+    "readme": "readme.md"
+  }
+}

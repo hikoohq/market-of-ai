@@ -1,0 +1,44 @@
+{
+  "specVersion": "1",
+  "id": "openrouter",
+  "name": "OpenRouter",
+  "description": "OpenRouter 官方适配器预设，支持 OpenAI Chat / OpenAI Responses / Anthropic Messages 协议，支持自动拉取模型列表与官方 API 余额查询。",
+  "categories": [
+    "模型网关",
+    "工程"
+  ],
+  "tags": [
+    "OpenRouter",
+    "聚合路由",
+    "额度查询"
+  ],
+  "supportedProtocols": [
+    "openai-chat",
+    "openai-responses",
+    "anthropic-messages"
+  ],
+  "defaultUpstreamUrl": "https://openrouter.ai/api/v1",
+  "protocolUpstreamUrls": {
+    "openai-chat": "https://openrouter.ai/api/v1",
+    "openai-responses": "https://openrouter.ai/api/v1",
+    "anthropic-messages": "https://openrouter.ai/api"
+  },
+  "defaultAuthMode": "api-key",
+  "defaultAuthHeader": "Authorization",
+  "defaultAuthPrefix": "Bearer ",
+  "quotaMode": "balance-api",
+  "consoleUrl": "https://openrouter.ai/settings/credits",
+  "capabilities": {
+    "listModels": true,
+    "queryQuota": true,
+    "classifyError": true
+  },
+  "egress": {
+    "categoryId": "openrouter",
+    "label": "OpenRouter",
+    "domains": [
+      "openrouter.ai"
+    ]
+  },
+  "adapter": "openrouter"
+}

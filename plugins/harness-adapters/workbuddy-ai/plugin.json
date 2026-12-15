@@ -1,0 +1,94 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.workbuddy-ai",
+  "name": "WorkBuddy AI Desktop Adapter",
+  "version": "0.1.6",
+  "description": "Harness adapter plugin for Tencent WorkBuddy AI desktop (macOS AX, MCP, native skills, models.json, bundled CLI & local usage).",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.desktop.open",
+        "adapter.recover",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.fileSize",
+        "adapter.session.close",
+        "adapter.history.list",
+        "adapter.nativeAssets.discover",
+        "adapter.usage.read",
+        "adapter.gateway.configure"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "WorkBuddy 国际站桌面客户端。",
+      "downloadUrl": "https://www.workbuddy.ai/app-download/",
+      "steps": [
+        "在国际站下载当前系统对应的桌面客户端。",
+        "安装并启动后按提示完成国际站账号登录。"
+      ]
+    },
+    "targetId": "workbuddy-ai-desktop",
+    "displayName": "WorkBuddy AI",
+    "cliVersionRange": ">=1.0.0",
+    "kind": "desktop",
+    "loginSharing": "relogin",
+    "capabilities": {
+      "releaseTier": "beta",
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": false,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "externalKeyConfig": "workbuddy-models-json",
+      "modelOverride": true,
+      "reasoningEfforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "dispatchOnly": true,
+      "isolatedProfile": true,
+      "identityLogin": false,
+      "subscriptionOAuth": false,
+      "steer": false,
+      "openDesktop": true,
+      "openDesktopPlatforms": [
+        "darwin"
+      ],
+      "openDesktopDirectory": false,
+      "recoveryActions": [
+        "reopen-desktop"
+      ],
+      "supportedModelProtocols": [
+        "openai-chat",
+        "openai-responses"
+      ],
+      "toolFreeSessions": false,
+      "assessmentWorkspace": false
+    }
+  }
+}

@@ -1,0 +1,155 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.codex",
+  "name": "Codex CLI Adapter",
+  "version": "0.2.33",
+  "description": "Harness adapter plugin for OpenAI Codex CLI via `codex app-server`.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.discover",
+        "adapter.nativeAssets.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.desktop.open",
+        "adapter.recover",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.command",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.archive",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.usage.read",
+        "adapter.models.list",
+        "adapter.session.quota.read",
+        "adapter.quota.readOffline",
+        "adapter.auth.fingerprint",
+        "adapter.session.fileSize",
+        "adapter.tui.prepare",
+        "adapter.tui.cleanup"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "通过 Codex CLI 在本地项目中工作。",
+      "downloadUrl": "https://github.com/openai/codex#quickstart",
+      "installCommand": "npm install -g @openai/codex",
+      "steps": [
+        "用官方安装器或 npm 安装 Codex。",
+        "运行 codex，按提示登录或配置受权连接。"
+      ]
+    },
+    "targetId": "codex-cli",
+    "displayName": "Codex (Desktop / CLI)",
+    "cliVersionRange": ">=0.171.0",
+    "kind": "cli",
+    "loginSharing": "link",
+    "capabilities": {
+      "releaseTier": "ga",
+      "quotaMode": "offline",
+      "nativeCommands": [
+        {
+          "name": "compact",
+          "description": "压缩当前 Codex 会话",
+          "dispatch": "rpc",
+          "source": "builtin"
+        },
+        {
+          "name": "review",
+          "description": "审阅当前工作区改动",
+          "argHint": "[审阅要求]",
+          "dispatch": "rpc",
+          "source": "builtin"
+        }
+      ],
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": true,
+      "archiveSession": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "modelOverride": true,
+      "contextWindowOverride": true,
+      "reasoningEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "isolatedProfile": true,
+      "identityLogin": true,
+      "subscriptionOAuth": true,
+      "steer": true,
+      "openDesktop": true,
+      "openDesktopPlatforms": [
+        "darwin"
+      ],
+      "appBundleEntries": [
+        "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+        "Contents/Resources/codex"
+      ],
+      "recoveryActions": [
+        "reload-mcp",
+        "reopen-desktop"
+      ],
+      "supportedModelProtocols": [
+        "openai-responses"
+      ],
+      "assessmentWorkspace": true,
+      "workspaceSandboxLaunch": true,
+      "permissionModes": [
+        "read-only",
+        "edits",
+        "full-access"
+      ],
+      "openTui": true,
+      "tuiResume": true,
+      "openDesktopDirectory": true
+    },
+    "subscriptionProfile": {
+      "issuer": "https://auth.openai.com",
+      "baseUrl": "https://api.openai.com/v1",
+      "protocols": [
+        "openai-responses"
+      ],
+      "scopes": [
+        "openid",
+        "profile",
+        "email",
+        "offline_access",
+        "resource.invoke",
+        "chatgpt.tokens.use.direct"
+      ],
+      "requiredScopes": [
+        "chatgpt.tokens.use.direct"
+      ],
+      "resource": "https://api.openai.com/v1",
+      "dynamicClientId": "dynamic_agent_client",
+      "clientName": "Hikoo",
+      "supportsQuota": false
+    }
+  }
+}

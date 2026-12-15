@@ -1,0 +1,98 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.claude-code",
+  "name": "Claude (Desktop / CLI) Adapter",
+  "version": "0.1.21",
+  "description": "Harness adapter plugin for Claude Desktop / Claude Code CLI via stream-json.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.discover",
+        "adapter.nativeAssets.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.models.list",
+        "adapter.usage.read",
+        "adapter.quota.readOffline",
+        "adapter.session.fileSize",
+        "adapter.tui.prepare",
+        "adapter.tui.cleanup"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "在项目目录中运行 Claude Code。",
+      "downloadUrl": "https://code.claude.com/docs/en/quickstart",
+      "installCommand": "npm install -g @anthropic-ai/claude-code",
+      "steps": [
+        "使用官方安装方式安装 CLI。",
+        "进入项目目录运行 claude，按提示登录。"
+      ]
+    },
+    "targetId": "claude-code-cli",
+    "displayName": "Claude (Desktop / CLI)",
+    "cliVersionRange": ">=2.0.0",
+    "kind": "cli",
+    "loginSharing": "link",
+    "capabilities": {
+      "releaseTier": "ga",
+      "quotaMode": "offline",
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "steer": true,
+      "history": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "toolFreeSessions": true,
+      "modelOverride": true,
+      "contextWindowOverride": true,
+      "reasoningEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "isolatedProfile": true,
+      "identityLogin": true,
+      "subscriptionOAuth": false,
+      "supportedModelProtocols": [
+        "anthropic-messages"
+      ],
+      "workspaceSandboxLaunch": true,
+      "permissionModes": [
+        "read-only",
+        "edits",
+        "full-access"
+      ],
+      "openTui": true,
+      "tuiResume": true
+    }
+  }
+}

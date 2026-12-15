@@ -1,0 +1,90 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.dsh",
+  "name": "DeepSeek Harness (dsh) Adapter",
+  "version": "0.1.12",
+  "description": "Harness adapter plugin for DeepSeek Harness (dsh) via ACP stdio.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.models.list",
+        "adapter.session.fileSize",
+        "adapter.nativeAssets.discover",
+        "adapter.usage.read"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "DeepSeek Harness 的 dsh 命令行入口。",
+      "downloadUrl": "https://github.com/deepseek-ai/deepseek-harness#run",
+      "installCommand": "npm install -g @deepseek-ai/dsh",
+      "steps": [
+        "安装 Node.js 和 DeepSeek Harness 的官方 npm 包。",
+        "运行 dsh --help 核对安装，按官网配置模型连接。"
+      ]
+    },
+    "targetId": "dsh-cli",
+    "displayName": "DeepSeek Harness (dsh)",
+    "cliVersionRange": ">=0.2.0",
+    "kind": "cli",
+    "loginSharing": "link",
+    "capabilities": {
+      "releaseTier": "ga",
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "modelOverride": true,
+      "reasoningEfforts": [
+        "off",
+        "low",
+        "high",
+        "max"
+      ],
+      "isolatedProfile": true,
+      "identityLogin": true,
+      "subscriptionOAuth": false,
+      "steer": false,
+      "supportedModelProtocols": [
+        "openai-chat",
+        "openai-responses",
+        "anthropic-messages"
+      ],
+      "workspaceSandboxLaunch": true,
+      "permissionModes": [
+        "full-access"
+      ],
+      "openTui": false
+    }
+  }
+}

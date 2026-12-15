@@ -1,0 +1,19 @@
+import { uniqueById } from "@hikoo-ext/channel-shared";
+import { z } from "@hikoo-core/ai-tide-core";
+import { allowedSenderSchema, bindingSchemas, SPEC_VERSION_RE, type WhatsAppConfig } from "./types.js";
+
+export const DEFAULT_CONFIG: WhatsAppConfig = {
+  specVersion: "1",
+  enabled: false,
+  selfChatEnabled: true,
+  allowedSenders: [],
+  bindings: [],
+};
+
+export const configSchema = z.looseObject({
+  specVersion: z.string().regex(SPEC_VERSION_RE),
+  enabled: z.boolean().default(false),
+  selfChatEnabled: z.boolean().default(true),
+  allowedSenders: z.array(allowedSenderSchema).default([]).transform((rows) => uniqueById(rows, (row) => row.jid)),
+  bindings: bindingSchemas.storedBindingsSchema,
+});

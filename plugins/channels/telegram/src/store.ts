@@ -1,0 +1,27 @@
+import { join } from "node:path";
+import { readJsonValidated, writeJsonValidated, z } from "@hikoo-core/ai-tide-core";
+import { allowedSenderSchema, bindingSchemas, SPEC_VERSION_RE, type TelegramConfig } from "./types.js";
+
+export const DEFAULT_CONFIG: TelegramConfig = { specVersion: "1", enabled: false, allowedSenders: [], bindings: [] };
+
+export const configSchema = z.looseObject({
+  specVersion: z.string().regex(SPEC_VERSION_RE),
+  enabled: z.boolean().default(false),
+  allowedSenders: z.array(allowedSenderSchema).default([]),
+  bindings: bindingSchemas.storedBindingsSchema,
+});
+
+const offsetSchema = z.object({
+  botId: z.string(),
+  lastUpdateId: z.number().int().nonnegative(),
+});
+
+export class TelegramStore {
+  private readonly path: string;
+  constructor(dataDir: string) { this.path = join(dataDir, "telegram-offset.json"); }
+
+  readOffset() { return readJsonValidated(this.path, offsetSchema); }
+  writeOffset(botId: string, lastUpdateId: number) {
+    return writeJsonValidated(this.path, offsetSchema, { botId, lastUpdateId });
+  }
+}

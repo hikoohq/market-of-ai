@@ -1,0 +1,11 @@
+WhatsApp channel for Hikoo
+Copyright 2026 The Hikoo Authors
+
+This plugin is licensed under GPL-3.0-only (see LICENSE). It bundles libsignal,
+which is licensed under GPL-3.0, through @whiskeysockets/baileys. Its complete
+source code is in the market-of-ai repository under plugins/channels/whatsapp.
+
+Unofficial channel: it connects through the WhatsApp Web protocol by way of
+Baileys. It is not affiliated with, authorized or endorsed by WhatsApp or Meta.
+Using it may violate WhatsApp's terms of service, and WhatsApp may ban the
+account. Use an account you can afford to lose.

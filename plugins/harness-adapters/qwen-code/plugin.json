@@ -1,0 +1,96 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.qwen-code",
+  "name": "Qwen Code Adapter",
+  "version": "0.1.11",
+  "description": "Harness adapter plugin for Qwen Code CLI via ACP stdio.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.usage.read",
+        "adapter.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.session.fileSize",
+        "adapter.models.list",
+        "adapter.nativeAssets.discover",
+        "adapter.tui.prepare",
+        "adapter.tui.cleanup"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "Qwen Code 的终端客户端。",
+      "downloadUrl": "https://qwenlm.github.io/qwen-code-docs/en/developers/development/deployment/",
+      "installCommand": "npm install -g @qwen-code/qwen-code",
+      "steps": [
+        "先安装官网要求的 Node.js，再安装官方 npm 包。",
+        "运行 qwen 并选择已获授权的模型连接。"
+      ]
+    },
+    "targetId": "qwen-code-cli",
+    "displayName": "Qwen Code",
+    "cliVersionRange": ">=0.29.0",
+    "kind": "cli",
+    "loginSharing": "link",
+    "capabilities": {
+      "releaseTier": "ga",
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "modelOverride": true,
+      "reasoningEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "isolatedProfile": true,
+      "identityLogin": true,
+      "subscriptionOAuth": false,
+      "steer": false,
+      "supportedModelProtocols": [
+        "openai-chat",
+        "openai-responses",
+        "anthropic-messages"
+      ],
+      "workspaceSandboxLaunch": true,
+      "permissionModes": [
+        "read-only",
+        "edits",
+        "full-access"
+      ],
+      "openTui": true,
+      "tuiResume": true
+    }
+  }
+}

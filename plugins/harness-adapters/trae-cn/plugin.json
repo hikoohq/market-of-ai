@@ -1,0 +1,84 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.trae-cn",
+  "name": "Trae CN Adapter",
+  "version": "0.1.10",
+  "description": "Harness adapter plugin for ByteDance Trae CN via ACP stdio (traecli acp serve).",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.usage.read",
+        "adapter.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.session.fileSize",
+        "adapter.models.list",
+        "adapter.nativeAssets.discover",
+        "adapter.tui.prepare",
+        "adapter.tui.cleanup"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "TRAE 中国站的命令行客户端。",
+      "downloadUrl": "https://docs.trae.cn/cli_get-started-with-trae-cli-2?lang=zh",
+      "installCommand": "sh -c \"$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)\"",
+      "steps": [
+        "按官网核对账号权限并安装 TRAE CLI。",
+        "运行 traecli login 并完成中国站账号授权。"
+      ]
+    },
+    "targetId": "trae-cn-cli",
+    "displayName": "Trae CN",
+    "cliVersionRange": ">=0.218.0",
+    "kind": "cli",
+    "loginSharing": "link",
+    "capabilities": {
+      "releaseTier": "ga",
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "modelOverride": true,
+      "isolatedProfile": true,
+      "identityLogin": true,
+      "subscriptionOAuth": false,
+      "steer": true,
+      "supportedModelProtocols": [
+        "openai-chat",
+        "openai-responses",
+        "anthropic-messages"
+      ],
+      "workspaceSandboxLaunch": true,
+      "openTui": true,
+      "tuiResume": true
+    }
+  }
+}

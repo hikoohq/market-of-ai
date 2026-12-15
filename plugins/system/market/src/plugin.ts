@@ -1,0 +1,323 @@
+import { registerErrorRefs, type PluginModule } from '@hikoo-core/ai-law-contracts';
+import { resolveHikooHome } from '@hikoo-core/ai-scroll-spec';
+import { communityPinSchema, nonEmptyStringSchema, hikooIdSchema, z } from '@hikoo-core/ai-tide-core';
+import { definePlugin, rpcMethod } from '@hikoo-core/ai-tide-core/plugin';
+import {
+  encodeResolvedPackages,
+  encodeVerifiedPackage,
+  error,
+  MarketInstallError,
+  packageId,
+  packageTypes,
+  pinSchema,
+  PLUGIN_ERROR_REGISTRY,
+  publishedPurpose,
+  templateTypes,
+  toMarketInstallVortexError,
+  type PublicationAccount,
+} from '@hikoo-plugins/system-shared';
+import { MarketAuthorRevision } from './market-author-revision.js';
+import { MarketCatalog } from './market-catalog.js';
+import { MarketFieldContribution } from './market-field-contribution.js';
+import { MarketIdentities } from './market-identity-lifecycle.js';
+import { MarketIdentityPublication, MarketIdentityRevision, identityPublicationForm } from './market-identity-publication.js';
+import { MarketInstaller } from './market-install.js';
+import { marketHost, stageMarketPlugin } from './market-install-plugins.js';
+import { MarketMcps } from './market-mcp-lifecycle.js';
+import { MarketMcpPublication, mcpPublicationForm, mcpPublicationInspect } from './market-mcp-publication.js';
+import { MarketPublication, type PublicationDraft } from './market-publication.js';
+import { MarketPurposeSummarizer, cancelPurposeInput, summarizePurposeInput } from './market-purpose-summarizer.js';
+import { marketCallerAccess, marketReadAccess } from './market-scope.js';
+import { MarketSkillContribution } from './market-skill-contribution.js';
+import { MarketSkills } from './market-skill-lifecycle.js';
+import { MarketSkillPublication, skillPublicationForm } from './market-skill-publication.js';
+import { MarketTelegramPublication } from './market-telegram-publication.js';
+import { MarketTemplates } from './market-template-lifecycle.js';
+import { MarketTemplatePublication, templatePublicationForm } from './market-template-publication.js';
+import { PLUGIN_MANIFEST } from './contract.js';
+
+registerErrorRefs(PLUGIN_ERROR_REGISTRY);
+
+const map = <T extends z.ZodType>(value: T) => z.record(z.string(), value);
+const gatewayProtocol = z.enum(['openai-responses', 'anthropic-messages', 'openai-chat']);
+const supply = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('gateway'), gatewayId: hikooIdSchema }),
+  z.strictObject({ mode: z.literal('native') }),
+  z.strictObject({ mode: z.literal('account'), accountId: hikooIdSchema }),
+]);
+const modelChoice = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('explicit'), model: nonEmptyStringSchema }),
+  z.strictObject({ mode: z.literal('engine-default') }),
+]);
+const identityBinding = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('install-new') }),
+  z.strictObject({ mode: z.literal('use-existing'), localId: hikooIdSchema }),
+]);
+const previewSchema = pinSchema.extend({
+  options: z.strictObject({
+    harnesses: map(hikooIdSchema.nullable()).transform(values => Object.fromEntries(Object.entries(values)
+      .filter((entry): entry is [string, string] => entry[1] !== null))).optional(),
+    localIds: map(hikooIdSchema).optional(),
+    identities: map(z.strictObject({
+      model: z.string().optional(),
+      reasoningEffort: z.string().optional(),
+      login: z.enum(['harness', 'identity']).optional(),
+      gatewayId: hikooIdSchema.nullable().optional(),
+      supply: supply.nullable().optional(),
+      modelChoice: modelChoice.nullable().optional(),
+      reasoningEffortChoice: nonEmptyStringSchema.nullable().optional(),
+      applyRecommendedPermission: z.boolean().optional(),
+    })).optional(),
+    secretaries: map(z.strictObject({ applyRecommendedGovernance: z.boolean().optional() })).optional(),
+    identityBindings: z.record(packageId, identityBinding.nullable()).optional(),
+    providers: map(z.strictObject({
+      protocol: gatewayProtocol.optional(),
+      upstreamUrl: z.string().optional(),
+      authMode: z.enum(['api-key', 'subscription', 'none']).optional(),
+      subscriptionTarget: nonEmptyStringSchema.optional(),
+      defaultModel: z.string().optional(),
+      apiKey: z.string().regex(/^[^\x00\r\n]*$/).optional(),
+    })).optional(),
+    routes: map(map(map(hikooIdSchema))).optional(),
+    workspace: z.string().optional(),
+    confirmations: z.array(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
+    keepExisting: z.array(packageId).optional(),
+    choices: z.record(packageId, map(z.enum(['keep-local', 'use-upstream']))).optional(),
+    rejectDependencies: z.array(packageId).optional(),
+  }).optional(),
+});
+const installSchema = previewSchema.extend({ previewId: z.string().regex(/^[a-f0-9]{64}$/) });
+const localCopy = z.strictObject({ localId: hikooIdSchema });
+const selectionDigest = z.string().regex(/^[a-f0-9]{64}$/);
+const contributionSelection = localCopy.extend({ previewId: selectionDigest, selected: z.array(selectionDigest).min(1) });
+const revisionVersion = z.strictObject({ version: z.string() });
+const copiesInput = z.strictObject({ marketId: packageId.optional() }).optional();
+const templateType = z.enum(templateTypes);
+const templateCopy = localCopy.extend({ resourceType: templateType });
+const approvedBaseType = z.enum(['skill', 'mcp', 'identity_template', ...templateTypes]);
+const approvedBaseInput = pinSchema.extend({
+  content_sha256: selectionDigest,
+  type: approvedBaseType,
+});
+
+async function lifecycleRpc<T>(invoke: () => Promise<T>) {
+  try { return await invoke(); }
+  catch (err) {
+    if (err instanceof MarketInstallError) throw toMarketInstallVortexError(err.code, err.message);
+    throw err;
+  }
+}
+
+function publicationMethods<T extends PublicationDraft>(type: string, draft: MarketPublication<T>, reviewOnly = false) {
+  const name = 'market.publish.' + type;
+  const fileIdentityNumber = z.string().regex(/^(0|[1-9][0-9]{0,19})$/);
+  return {
+    [name + '.load']: rpcMethod({ access: 'ownUi', handler: () => reviewOnly ? lifecycleRpc(() => draft.readReview()) : draft.view() }),
+    [name + '.review']: rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => draft.readReview()) }),
+    ...(!reviewOnly && {
+      [name + '.claimPrelogin']: rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => draft.claimPrelogin()) }),
+      [name + '.confirm']: rpcMethod({
+        access: 'ownUi',
+        input: z.strictObject({ changeNote: z.string().max(500).optional() }).optional(),
+        handler: input => lifecycleRpc(() => draft.confirm(input?.changeNote)),
+      }),
+      [name + '.editAgain']: rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => draft.editAgain()) }),
+      [name + '.new']: rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => draft.startNew()) }),
+    }),
+    ...(type !== 'skillContribution' && {
+      [name + '.saveFiles']: rpcMethod({
+        access: 'ownUi',
+        input: z.strictObject({
+          directory: z.string().min(1), origin: z.url(), accountId: z.string().min(1), draftId: z.uuid(),
+          dev: fileIdentityNumber, ino: fileIdentityNumber, parentDev: fileIdentityNumber, parentIno: fileIdentityNumber,
+        }),
+        handler: input => lifecycleRpc(() => draft.saveFiles(input)),
+      }),
+    }),
+  };
+}
+
+export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context, kit) => {
+  const home = resolveHikooHome(context.homeDir);
+  const core = <T = unknown>(method: string, params: Record<string, unknown>) =>
+    context.host.callCapability<T>('hikoo.core', method, params, { pluginId: 'vortex.core' });
+  const templateOrigin = async () => (await core<PublicationAccount>('platform.account.status', {})).origin;
+
+  const catalog = new MarketCatalog(home, undefined, revocations => marketHost(context.host, 'revocations.sync', revocations));
+  const market = new MarketInstaller(home, catalog, context.host);
+  const skills = new MarketSkills(home, catalog, context.host);
+  const publication = new MarketSkillPublication(home, context.host);
+  const openedSkill = new MarketPublication<PublicationDraft>(home, context.host, 'opened-skill-review.json', () => ({}));
+  const telegramPublication = new MarketTelegramPublication(home, context.host);
+  const skillContribution = new MarketSkillContribution(home, context.host, skills);
+  const mcps = new MarketMcps(home, catalog, context.host);
+  const identityTemplates = new MarketIdentities(home, catalog, context.host);
+  const identityPublication = new MarketIdentityPublication(home, context.host);
+  const identityRevision = new MarketIdentityRevision(home, context.host, identityTemplates, catalog);
+  const purpose = new MarketPurposeSummarizer(core);
+  const templates = new MarketTemplates(home, catalog, context.host);
+  const mcpPublication = new MarketMcpPublication(home, context.host);
+  const mcpRevision = new MarketAuthorRevision(home, context.host, 'mcp', catalog);
+  const identityContribution = new MarketFieldContribution(home, context.host, 'identity', catalog);
+  const mcpContribution = new MarketFieldContribution(home, context.host, 'mcp', catalog);
+
+  const packageReaderAccess = { kind: 'plugin' as const, allowPrivileges: ['evaluation'] as const };
+
+  const templatePublicationMethods = Object.fromEntries(templateTypes.flatMap(resourceType => {
+    const author = new MarketTemplatePublication(home, context.host, resourceType, templates);
+    const revision = new MarketAuthorRevision(home, context.host, resourceType, catalog);
+    const contribution = new MarketFieldContribution(home, context.host, resourceType, catalog);
+    const name = `market.publish.${resourceType}`;
+    return Object.entries({
+      ...publicationMethods(resourceType, author),
+      [name + '.sources']: rpcMethod({ access: 'ownUi', handler: () => author.sources() }),
+      [name + '.select']: rpcMethod({ access: 'ownUi', input: localCopy,
+        handler: ({ localId }) => lifecycleRpc(() => author.select(localId)) }),
+      [name + '.edit']: rpcMethod({ access: 'ownUi', input: templatePublicationForm,
+        handler: form => lifecycleRpc(() => author.edit(form)) }),
+      [name + '.preview']: rpcMethod({ access: 'ownUi', input: templatePublicationForm,
+        handler: form => lifecycleRpc(() => author.preview(form)) }),
+      ...(resourceType !== 'provider_preset' && { [name + '.identities']: rpcMethod({ access: 'ownUi', handler: () => author.identities() }) }),
+      ...publicationMethods(resourceType + 'Revision', revision),
+      [name + 'Revision.stage']: rpcMethod({ access: 'ownUi', input: contributionSelection,
+        handler: ({ localId, previewId, selected }) => lifecycleRpc(() => revision.stage(origin =>
+          templates.contributionExport({ resourceType, localId }, previewId, selected, origin))) }),
+      [name + 'Revision.preview']: rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => revision.preview()) }),
+      ...publicationMethods(resourceType + 'Contribution', contribution),
+      [name + 'Contribution.stage']: rpcMethod({ access: 'ownUi', input: contributionSelection,
+        handler: ({ localId, previewId, selected }) => lifecycleRpc(() => contribution.stage(origin =>
+          templates.contributionExport({ resourceType, localId }, previewId, selected, origin))) }),
+      [name + 'Contribution.preview']: rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => contribution.preview()) }),
+      [name + 'Contribution.authorize']: rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => contribution.authorize()) }),
+    });
+  }));
+
+  return {
+    methods: kit.rpc({
+      'market.list': rpcMethod({
+        access: marketReadAccess, input: z.strictObject({ refresh: z.boolean().optional(), types: z.array(z.enum(packageTypes)).optional() }).optional(),
+        handler: (params, caller) => market.list(params?.refresh, caller?.marketCaller, params?.types),
+      }),
+      'market.adopted.list': rpcMethod({
+        access: marketReadAccess, serialize: true, input: z.strictObject({ refresh: z.boolean().optional() }).optional(),
+        handler: (input, caller) => lifecycleRpc(() => market.adopted(input?.refresh, caller?.marketCaller)),
+      }),
+      'market.adopted.forget': rpcMethod({
+        access: { kind: 'plugin', allowOwnUi: true, allowPrivileges: ['market', 'groups', 'gateway', 'tooling', 'identity-auth', 'harness'] },
+        serialize: true, input: localCopy.extend({ type: z.enum(['skill', 'mcp', 'identity_template', ...templateTypes]) }),
+        handler: ({ type, localId }) => lifecycleRpc(() => market.forget(type, localId)),
+      }),
+      'market.preview': rpcMethod({
+        access: marketCallerAccess, input: previewSchema,
+        handler: (params, caller) => lifecycleRpc(() => market.preview(params, caller?.marketCaller)),
+      }),
+      'market.install': rpcMethod({
+        access: marketCallerAccess, serialize: true, input: installSchema, handler: (params, caller) => market.install(params, caller?.marketCaller),
+      }),
+      'market.community.stage': rpcMethod({
+        access: 'host', input: communityPinSchema, handler: input => lifecycleRpc(async () => {
+          if (!await marketHost<boolean>(context.host, 'preferences.community')) throw error('COMMUNITY_MARKET_HIDDEN', '请先在设置中开启社区可执行插件。');
+          const pkg = (await catalog.resolve(input)).packages.at(-1);
+          const type = pkg?.manifest.type;
+          if (!pkg?.communityMaterial || (type !== 'channel' && type !== 'harness_adapter')) {
+            throw error('PLUGIN_VERIFICATION_FAILED', '请选择已审核的社区插件固定版本。');
+          }
+          return (await stageMarketPlugin(home, pkg, type)).input;
+        }),
+      }),
+      'market.package.resolve': rpcMethod({
+        capability: 'market',
+        access: packageReaderAccess,
+        input: pinSchema,
+        handler: pin => lifecycleRpc(async () => encodeResolvedPackages(await catalog.resolve(pin))),
+      }),
+      'market.package.approvedBase': rpcMethod({
+        capability: 'market',
+        access: packageReaderAccess,
+        input: approvedBaseInput,
+        handler: ({ type, ...pin }) => lifecycleRpc(async () => encodeVerifiedPackage(await catalog.approvedBase(pin, type))),
+      }),
+      'market.skills.instances': rpcMethod({ access: 'ownUi', input: copiesInput, handler: (input) => lifecycleRpc(() => skills.list(input?.marketId)) }),
+      'market.skills.contributionPreview': rpcMethod({ access: 'ownUi', input: localCopy, handler: ({ localId }) => lifecycleRpc(() => skills.contributionPreview(localId)) }),
+      'market.skills.contributionExport': rpcMethod({ access: 'ownUi', input: contributionSelection, handler: (input) => lifecycleRpc(() => skills.contributionExport(input.localId, input.previewId, input.selected)) }),
+      'market.mcps.instances': rpcMethod({ access: 'ownUi', input: copiesInput, handler: (input) => lifecycleRpc(() => mcps.list(input?.marketId)) }),
+      'market.mcps.contributionPreview': rpcMethod({ access: 'ownUi', input: localCopy, handler: ({ localId }) => lifecycleRpc(() => mcps.contributionPreview(localId)) }),
+      'market.mcps.contributionExport': rpcMethod({ access: 'ownUi', input: contributionSelection, handler: (input) => lifecycleRpc(() => mcps.contributionExport(input.localId, input.previewId, input.selected)) }),
+      'market.identities.instances': rpcMethod({ access: 'ownUi', input: copiesInput, handler: (input) => lifecycleRpc(() => identityTemplates.list(input?.marketId)) }),
+      'market.identities.contributionPreview': rpcMethod({ access: 'ownUi', input: localCopy, handler: ({ localId }) => lifecycleRpc(() => identityTemplates.contributionPreview(localId)) }),
+      'market.identities.contributionExport': rpcMethod({ access: 'ownUi', input: contributionSelection, handler: (input) => lifecycleRpc(() => identityTemplates.contributionExport(input.localId, input.previewId, input.selected)) }),
+      'market.templates.instances': rpcMethod({ access: 'ownUi', input: z.strictObject({ resourceType: templateType.optional(), marketId: packageId.optional() }).optional(), handler: input => lifecycleRpc(() => templates.list(input?.resourceType, input?.marketId)) }),
+      'market.templates.contributionPreview': rpcMethod({ access: 'ownUi', input: templateCopy,
+        handler: input => lifecycleRpc(async () => templates.contributionPreview(input, await templateOrigin())) }),
+      'market.templates.contributionExport': rpcMethod({ access: 'ownUi', input: contributionSelection.extend({ resourceType: templateType }),
+        handler: ({ previewId, selected, ...copy }) => lifecycleRpc(async () => templates.contributionExport(copy, previewId, selected, await templateOrigin())) }),
+      'market.publication.publishedPurpose': rpcMethod({
+        access: 'ownUi', input: pinSchema,
+        handler: pin => lifecycleRpc(async () => {
+          const current = (await catalog.resolve(pin)).packages.at(-1);
+          const display = current && publishedPurpose(current);
+          if (!display) throw error('PUBLICATION_PURPOSE_NOT_FOUND', '所选封存版本没有模板用途说明。');
+          return display;
+        }),
+      }),
+      'market.publication.purposeStatus': rpcMethod({ access: 'ownUi', handler: () => purpose.status() }),
+      'market.publication.summarizePurpose': rpcMethod({ access: 'ownUi', input: summarizePurposeInput, handler: input => lifecycleRpc(() => purpose.summarize(input)) }),
+      'market.publication.cancelPurpose': rpcMethod({ access: 'ownUi', input: cancelPurposeInput, handler: ({ operationId }) => purpose.cancel(operationId) }),
+      'market.publish.account': rpcMethod({ access: 'ownUi', handler: () => publication.account() }),
+      'market.publish.signIn': rpcMethod({ access: 'ownUi', handler: () => publication.signIn() }),
+      'market.publish.cancelSignIn': rpcMethod({ access: 'ownUi', handler: () => publication.cancelSignIn() }),
+      'market.publish.signOut': rpcMethod({ access: 'ownUi', handler: () => publication.signOut() }),
+      'market.publish.taxonomy': rpcMethod({ access: 'ownUi', input: z.strictObject({ identityTargets: z.boolean().optional() }).optional(), handler: input => publication.taxonomy(input?.identityTargets) }),
+      ...publicationMethods('skill', publication),
+      ...publicationMethods('skillById', openedSkill, true),
+      'market.publish.skillById.open': rpcMethod({ access: 'ownUi', input: z.strictObject({ draftId: z.uuid(), origin: z.url(), accountId: z.string().min(1) }), handler: ({ draftId, ...owner }) => lifecycleRpc(() => openedSkill.openSkillReview(draftId, owner)) }),
+      ...publicationMethods('telegram', telegramPublication, true),
+      'market.publish.telegram.access': rpcMethod({ access: 'ownUi', handler: () => telegramPublication.access() }),
+      'market.publish.telegram.select': rpcMethod({ access: 'ownUi', input: z.strictObject({ path: z.string().min(1), origin: z.url(), accountId: z.string().min(1) }), handler: input => lifecycleRpc(() => telegramPublication.select(input)) }),
+      'market.publish.telegram.preview': rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => telegramPublication.preview()) }),
+      'market.publish.skill.sources': rpcMethod({ access: 'ownUi', handler: () => publication.sources() }),
+      'market.publish.skill.select': rpcMethod({
+        access: 'ownUi',
+        input: z.union([z.strictObject({ directory: z.string().min(1) }), z.strictObject({ localId: z.string().min(1) })]),
+        handler: input => lifecycleRpc(() => 'localId' in input ? publication.selectLocal(input.localId) : publication.select(input.directory)),
+      }),
+      'market.publish.skill.edit': rpcMethod({ access: 'ownUi', input: skillPublicationForm, handler: form => publication.edit(form) }),
+      'market.publish.skill.preview': rpcMethod({ access: 'ownUi', input: skillPublicationForm, handler: form => lifecycleRpc(() => publication.preview(form)) }),
+      ...publicationMethods('skillContribution', skillContribution),
+      'market.publish.skillContribution.stage': rpcMethod({ access: 'ownUi', input: contributionSelection, handler: ({ localId, previewId, selected }) => lifecycleRpc(() => skillContribution.stage(localId, previewId, selected)) }),
+      'market.publish.skillContribution.editVersion': rpcMethod({ access: 'ownUi', input: revisionVersion, handler: ({ version }) => lifecycleRpc(() => skillContribution.editVersion(version)) }),
+      'market.publish.skillContribution.preview': rpcMethod({ access: 'ownUi', input: revisionVersion.partial().optional(), handler: input => lifecycleRpc(() => skillContribution.preview(input?.version)) }),
+      'market.publish.skillContribution.authorize': rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => skillContribution.authorize()) }),
+      ...publicationMethods('identity', identityPublication),
+      'market.publish.identity.sources': rpcMethod({ access: 'ownUi', handler: () => identityPublication.sources() }),
+      'market.publish.identity.select': rpcMethod({ access: 'ownUi', input: localCopy, handler: ({ localId }) => lifecycleRpc(() => identityPublication.select(localId)) }),
+      'market.publish.identity.edit': rpcMethod({ access: 'ownUi', input: identityPublicationForm, handler: form => identityPublication.edit(form) }),
+      'market.publish.identity.preview': rpcMethod({ access: 'ownUi', input: identityPublicationForm, handler: form => lifecycleRpc(() => identityPublication.preview(form)) }),
+      ...publicationMethods('identityRevision', identityRevision),
+      'market.publish.identityRevision.stage': rpcMethod({ access: 'ownUi', input: contributionSelection, handler: ({ localId, previewId, selected }) => lifecycleRpc(() => identityRevision.stage(localId, previewId, selected)) }),
+      'market.publish.identityRevision.preview': rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => identityRevision.preview()) }),
+      ...publicationMethods('identityContribution', identityContribution),
+      'market.publish.identityContribution.stage': rpcMethod({ access: 'ownUi', input: contributionSelection, handler: ({ localId, previewId, selected }) => lifecycleRpc(() => identityContribution.stage(() => identityTemplates.contributionExport(localId, previewId, selected))) }),
+      'market.publish.identityContribution.preview': rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => identityContribution.preview()) }),
+      'market.publish.identityContribution.authorize': rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => identityContribution.authorize()) }),
+      ...publicationMethods('mcp', mcpPublication),
+      'market.publish.mcp.sources': rpcMethod({ access: 'ownUi', handler: () => mcpPublication.sources() }),
+      'market.publish.mcp.select': rpcMethod({ access: 'ownUi', input: localCopy, handler: ({ localId }) => lifecycleRpc(() => mcpPublication.select(localId)) }),
+      'market.publish.mcp.inspect': rpcMethod({ access: 'ownUi', input: mcpPublicationInspect, handler: input => lifecycleRpc(() => mcpPublication.inspect(input)) }),
+      'market.publish.mcp.edit': rpcMethod({ access: 'ownUi', input: mcpPublicationForm, handler: form => mcpPublication.edit(form) }),
+      'market.publish.mcp.preview': rpcMethod({ access: 'ownUi', input: mcpPublicationForm, handler: form => lifecycleRpc(() => mcpPublication.preview(form)) }),
+      ...publicationMethods('mcpRevision', mcpRevision),
+      'market.publish.mcpRevision.stage': rpcMethod({ access: 'ownUi', input: contributionSelection, handler: ({ localId, previewId, selected }) => lifecycleRpc(() => mcpRevision.stage(() => mcps.contributionExport(localId, previewId, selected))) }),
+      'market.publish.mcpRevision.editVersion': rpcMethod({ access: 'ownUi', input: revisionVersion, handler: ({ version }) => mcpRevision.editVersion(version) }),
+      'market.publish.mcpRevision.preview': rpcMethod({ access: 'ownUi', input: revisionVersion, handler: ({ version }) => lifecycleRpc(() => mcpRevision.preview(version)) }),
+      ...publicationMethods('mcpContribution', mcpContribution),
+      'market.publish.mcpContribution.stage': rpcMethod({ access: 'ownUi', input: contributionSelection, handler: ({ localId, previewId, selected }) => lifecycleRpc(() => mcpContribution.stage(() => mcps.contributionExport(localId, previewId, selected))) }),
+      'market.publish.mcpContribution.editVersion': rpcMethod({ access: 'ownUi', input: revisionVersion, handler: ({ version }) => mcpContribution.editVersion(version) }),
+      'market.publish.mcpContribution.preview': rpcMethod({ access: 'ownUi', input: revisionVersion, handler: ({ version }) => lifecycleRpc(() => mcpContribution.preview(version)) }),
+      'market.publish.mcpContribution.authorize': rpcMethod({ access: 'ownUi', handler: () => lifecycleRpc(() => mcpContribution.authorize()) }),
+      ...templatePublicationMethods,
+    }),
+  };
+});
+
+export default marketPlugin;

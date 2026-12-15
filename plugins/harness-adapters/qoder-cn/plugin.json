@@ -1,0 +1,87 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.qoder-cn",
+  "name": "Qoder CLI CN Adapter",
+  "version": "0.1.6",
+  "description": "Harness adapter plugin for Qoder CLI CN via ACP stdio.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.gateway.configure",
+        "adapter.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.fileSize",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.models.list",
+        "adapter.nativeAssets.discover",
+        "adapter.tui.prepare",
+        "adapter.tui.cleanup"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "Qoder CLI 中国版。",
+      "downloadUrl": "https://docs.qoder.cn/cli/installation",
+      "installCommand": "curl -fsSL https://static.qoder.com.cn/qoder-cli-cn/install.sh | bash",
+      "steps": [
+        "按官网选择对应系统的 Qoder CLI CN 安装方式。",
+        "启动 CLI 后按提示使用中国站账号登录。"
+      ]
+    },
+    "targetId": "qoder-cn-cli",
+    "displayName": "Qoder CLI CN",
+    "cliVersionRange": ">=0.1.0",
+    "kind": "cli",
+    "loginSharing": "relogin",
+    "capabilities": {
+      "releaseTier": "beta",
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "modelOverride": true,
+      "reasoningEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "isolatedProfile": true,
+      "externalKeyConfig": "qoder-pty-wizard",
+      "identityLogin": true,
+      "subscriptionOAuth": false,
+      "steer": false,
+      "supportedModelProtocols": [],
+      "openTui": true,
+      "tuiResume": true
+    }
+  }
+}

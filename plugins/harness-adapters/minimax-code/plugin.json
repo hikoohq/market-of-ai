@@ -1,0 +1,83 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.minimax-code",
+  "name": "MiniMax Code Adapter",
+  "version": "0.1.6",
+  "description": "Harness adapter plugin for MiniMax Code CLI via ACP stdio.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.usage.read",
+        "adapter.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.fileSize",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.models.list",
+        "adapter.nativeAssets.discover",
+        "adapter.tui.prepare",
+        "adapter.tui.cleanup"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "MiniMax Code 的终端客户端。",
+      "downloadUrl": "https://agent.minimax.io/about",
+      "installCommand": "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash",
+      "steps": [
+        "在官网选择 Get CLI 并按系统提示安装。",
+        "进入项目目录启动客户端，按提示完成登录。"
+      ]
+    },
+    "targetId": "minimax-code-cli",
+    "displayName": "MiniMax Code",
+    "cliVersionRange": ">=0.1.0",
+    "kind": "cli",
+    "loginSharing": "relogin",
+    "capabilities": {
+      "releaseTier": "ga",
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "modelOverride": true,
+      "isolatedProfile": true,
+      "identityLogin": true,
+      "subscriptionOAuth": false,
+      "steer": false,
+      "supportedModelProtocols": [
+        "openai-chat",
+        "openai-responses",
+        "anthropic-messages"
+      ],
+      "openTui": true,
+      "tuiResume": true
+    }
+  }
+}

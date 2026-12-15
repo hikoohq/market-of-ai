@@ -1,0 +1,98 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.codebuddy-cn",
+  "name": "CodeBuddy Code CN Adapter",
+  "version": "0.1.10",
+  "description": "Harness adapter plugin for Tencent CodeBuddy Code CN CLI via ACP stdio.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.fileSize",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.models.list",
+        "adapter.nativeAssets.discover",
+        "adapter.usage.read",
+        "adapter.gateway.configure",
+        "adapter.tui.prepare",
+        "adapter.tui.cleanup"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "CodeBuddy Code 中国站命令行客户端。",
+      "downloadUrl": "https://www.codebuddy.cn/docs/cli/installation",
+      "installCommand": "npm install -g @tencent-ai/codebuddy-code",
+      "steps": [
+        "按官网安装 CodeBuddy Code CLI。",
+        "运行 codebuddy，选择中国站账号并完成登录。"
+      ]
+    },
+    "targetId": "codebuddy-cn-cli",
+    "displayName": "CodeBuddy Code CN",
+    "cliVersionRange": ">=2.188.0",
+    "kind": "cli",
+    "loginSharing": "link",
+    "capabilities": {
+      "releaseTier": "beta",
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "modelOverride": true,
+      "reasoningEfforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "isolatedProfile": true,
+      "identityLogin": true,
+      "subscriptionOAuth": false,
+      "steer": false,
+      "externalKeyConfig": "codebuddy-models-json",
+      "supportedModelProtocols": [
+        "openai-chat",
+        "openai-responses"
+      ],
+      "workspaceSandboxLaunch": true,
+      "permissionModes": [
+        "read-only",
+        "edits",
+        "full-access"
+      ],
+      "openTui": true,
+      "tuiResume": true
+    }
+  }
+}

@@ -1,0 +1,14 @@
+# Market of AI (AI 市集) ownership boundaries.
+# Executable plugin source code, validation scripts, workflows, and trust metadata
+# require maintainer approval and are isolated from community catalog submissions.
+/plugins/ @hikoohq/maintainers
+/scripts/ @hikoohq/maintainers
+/.github/ @hikoohq/maintainers
+/owners.json @hikoohq/maintainers
+/release-assets.json @hikoohq/maintainers
+/release-receipts.json @hikoohq/maintainers
+/taxonomy.json @hikoohq/maintainers
+/package.json @hikoohq/maintainers
+/pnpm-workspace.yaml @hikoohq/maintainers
+/pnpm-lock.yaml @hikoohq/maintainers
+/vortex.ref @hikoohq/maintainers

@@ -1,0 +1,80 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.traework-cn",
+  "name": "TRAE CN Desktop Adapter",
+  "version": "0.1.6",
+  "description": "Harness adapter plugin for ByteDance TRAE CN desktop (launch, recovery, MCP & native assets).",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.gateway.configure",
+        "adapter.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.desktop.open",
+        "adapter.recover",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.history",
+        "adapter.session.close",
+        "adapter.history.list",
+        "adapter.nativeAssets.discover"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "TRAE 中国站的桌面工作台。",
+      "downloadUrl": "https://docs.trae.cn/work_trae-work-web-and-desktop-quickstart",
+      "steps": [
+        "按官方桌面版指南下载与安装 TRAE。",
+        "启动桌面应用并使用中国站账号登录，然后重新扫描。"
+      ]
+    },
+    "targetId": "traework-cn-desktop",
+    "displayName": "TRAE CN",
+    "cliVersionRange": ">=1.0.0",
+    "kind": "desktop",
+    "loginSharing": "relogin",
+    "capabilities": {
+      "releaseTier": "beta",
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": false,
+      "history": false,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "externalKeyConfig": "trae-desktop-wizard",
+      "modelOverride": false,
+      "dispatchOnly": true,
+      "isolatedProfile": true,
+      "identityLogin": false,
+      "subscriptionOAuth": false,
+      "steer": false,
+      "openDesktop": true,
+      "openDesktopPlatforms": [
+        "darwin"
+      ],
+      "openDesktopDirectory": false,
+      "recoveryActions": [
+        "reopen-desktop"
+      ],
+      "supportedModelProtocols": [],
+      "toolFreeSessions": false,
+      "assessmentWorkspace": false
+    }
+  }
+}

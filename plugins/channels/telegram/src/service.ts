@@ -1,0 +1,369 @@
+import { ChannelBindingRegistry, type ChannelAccount, type ProviderConfiguration } from "@hikoo-ext/channel-shared";
+import { randomInt } from "node:crypto";
+import {
+  CHANNEL_STATE_CHANGED_EVENT, failedPrecondition,
+  isVortexError, notFound, unavailable, VortexError, type PluginContext,
+} from "@hikoo-core/ai-law-contracts";
+import { SerialQueue } from "@hikoo-core/ai-tide-core";
+import type { PluginEventBus } from "@hikoo-core/ai-tide-core/plugin";
+import {
+  BOT_TOKEN_SECRET_KEY, CHANNEL_BRIDGE_CAPABILITY, MAIN_APP_PLUGIN_ID, PLUGIN_ID,
+} from "./contract.js";
+import { errorMessage, pollUpdates } from "./polling.js";
+import { TelegramStore } from "./store.js";
+import type { TelegramApi, TelegramBot, TelegramSender, TelegramUpdate } from "./telegram-api.js";
+import type {
+  ChannelConnectionState,
+  ChannelDeliverInput,
+  ChannelDeliverResponse,
+  ConfigSaveInput,
+  PairingSessionState,
+  TelegramAllowedSender,
+  TelegramConfig,
+  TelegramTestResponse,
+} from "./types.js";
+
+const NODE_ID = "local";
+const PAIRING_TTL_MS = 5 * 60_000;
+const BRIDGE_NOT_READY = "主应用渠道桥接尚未就绪，消息暂未送达。";
+const REJECTED_INBOUND_CODES = new Set(["NOT_FOUND", "INVALID_ARGUMENT", "FORBIDDEN", "FAILED_PRECONDITION"]);
+
+function senderName(sender: TelegramSender): string | undefined {
+  return [sender.first_name, sender.last_name].filter(Boolean).join(" ") || sender.username;
+}
+
+export class TelegramService {
+  readonly bindings: ChannelBindingRegistry<TelegramConfig>;
+  private readonly configChanges = new SerialQueue();
+  private readonly outbound = new SerialQueue();
+  private deliverController = new AbortController();
+  private state: ChannelConnectionState = "stopped";
+  private lastError?: string;
+  private bot?: TelegramBot;
+  private pairing: PairingSessionState | null = null;
+  private pairingFailures = 0;
+  private controller?: AbortController;
+  private polling = Promise.resolve();
+  private disposed = false;
+
+  constructor(
+    private readonly context: PluginContext,
+    private readonly events: PluginEventBus,
+    private readonly account: ChannelAccount<TelegramConfig>,
+    private readonly api: TelegramApi,
+  ) {
+    this.bindings = new ChannelBindingRegistry(account, events, {
+      run: work => this.withConfig(work), changed: () => this.changed(true),
+      duplicate: "This Telegram chat already has a binding.", missing: "The Telegram binding being edited no longer exists.",
+      checkDuplicateFirst: true,
+    });
+    this.store = new TelegramStore(account.dataDir);
+  }
+
+  private readonly store: TelegramStore;
+  private get config() { return this.account.config; }
+
+  start(): void {
+    if (this.disposed || this.deliverController.signal.aborted || !this.config.enabled || this.controller) return;
+    const controller = new AbortController();
+    this.controller = controller;
+    this.polling = this.polling.then(() => this.poll(controller.signal)).finally(() => {
+      if (this.controller === controller) this.controller = undefined;
+    });
+  }
+
+  async dispose(): Promise<void> {
+    this.disposed = true;
+    this.stopNetwork();
+    await this.polling;
+    await this.configChanges.run(async () => undefined);
+  }
+
+  status() {
+    const username = this.bot?.username;
+    return { state: this.state, accountLabel: username ? `@${username}` : this.bot?.first_name, lastError: this.lastError };
+  }
+
+  configuration(): Promise<ProviderConfiguration> {
+    return this.withConfig(async () => ({
+      ...this.status(), pluginId: PLUGIN_ID, displayName: "Telegram", nodeId: NODE_ID, enabled: this.config.enabled,
+      fields: [{ key: "botToken", label: "Bot Token", kind: "secret", required: true, configured: await this.hasToken() }],
+      authFlow: { mode: "token" }, actions: ["test"], bindings: this.config.bindings,
+      pairing: {
+        ...this.activePairing(),
+        allowlist: this.config.allowedSenders.map(({ userId, displayName, username, pairedAt }) =>
+          ({ senderId: userId, label: displayName ?? username, addedAt: pairedAt })),
+      },
+    }));
+  }
+
+  deliver(input: ChannelDeliverInput, { skipRouteCheck = false } = {}): Promise<ChannelDeliverResponse> {
+    const signal = this.deliverController.signal;
+    const chatId = input.externalChatId;
+    const beforeSend = () => {
+      if (signal.aborted) throw failedPrecondition("Telegram delivery was cancelled.");
+      if (!skipRouteCheck && (!this.config.enabled || !this.bindings.find(chatId) || !this.isAllowed(chatId))) {
+        throw failedPrecondition("Telegram delivery requires an enabled channel and an authorized binding.");
+      }
+    };
+    return this.outbound.run(async () => {
+      beforeSend();
+      const token = await this.readToken();
+      const externalMessageIds = await this.api.sendDelivery(token, input, signal, beforeSend);
+      return { delivered: true, externalMessageIds };
+    });
+  }
+
+  saveConfiguration({ enabled, secrets }: ConfigSaveInput): Promise<void> {
+    const token = secrets?.botToken;
+    const resume = token !== undefined || enabled === false ? this.suspendNetwork() : () => this.start();
+    return this.withConfig(async () => {
+      try {
+        if (token !== undefined) {
+          if (token === null) await this.account.vault.delete(BOT_TOKEN_SECRET_KEY);
+          else await this.account.vault.set(BOT_TOKEN_SECRET_KEY, token);
+          this.bot = undefined;
+          this.pairing = null;
+        }
+        if (enabled !== undefined) await this.saveConfig({ enabled });
+      } catch (error) {
+        throw new VortexError(isVortexError(error) ? error.code : "INTERNAL", errorMessage(error, token ?? undefined));
+      } finally {
+        this.changed();
+      }
+    }).finally(resume);
+  }
+
+  async revealSecret(key: 'botToken') {
+    try { return { key, value: await this.readToken() }; }
+    catch (error) {
+      if (isVortexError(error) && error.code === "FAILED_PRECONDITION") throw notFound("尚未设置 Telegram Bot Token。");
+      throw error;
+    }
+  }
+
+  async testConnection(): Promise<TelegramTestResponse> {
+    const signal = this.deliverController.signal;
+    const token = await this.readToken();
+    try {
+      const bot = await this.api.getMe(token, signal);
+      if (signal.aborted) throw failedPrecondition("Telegram connection test was cancelled.");
+      this.bot = bot;
+      this.lastError = undefined;
+      this.changed();
+      return { ok: true, botId: String(bot.id), botUsername: bot.username, botDisplayName: bot.first_name };
+    } catch (error) {
+      if (!signal.aborted) this.setState(this.state, errorMessage(error, token));
+      throw error;
+    }
+  }
+
+  startPairing(): Promise<PairingSessionState> {
+    return this.configChanges.run(async () => {
+      this.pairingFailures = 0;
+      this.pairing = {
+        code: String(randomInt(1_000_000)).padStart(6, "0"),
+        expiresAt: new Date(Date.now() + PAIRING_TTL_MS).toISOString(),
+      };
+      this.changed();
+      return this.pairing;
+    });
+  }
+
+  addSender(userId: string, displayName?: string): Promise<void> {
+    return this.withConfig(async () => {
+      if (this.isAllowed(userId) && this.bindings.find(userId)) return;
+      const sender = { userId, displayName, pairedAt: new Date().toISOString() };
+      this.changed(await this.saveSender(sender, userId));
+    });
+  }
+
+  revokeSender(userId: string): Promise<void> {
+    return this.withConfig(async () => {
+      const allowedSenders = this.config.allowedSenders.filter((sender) => sender.userId !== userId);
+      if (allowedSenders.length === this.config.allowedSenders.length) return;
+      // A paired private chat uses the user ID. Revoke its push route as well.
+      const bindings = this.bindings.without(userId);
+      const bindingsChanged = bindings.length !== this.config.bindings.length;
+      await this.saveConfig({ allowedSenders, bindings });
+      this.changed(bindingsChanged);
+    });
+  }
+
+  private withConfig<T>(work: () => Promise<T> | T): Promise<T> {
+    return this.configChanges.run(async () => {
+      if (this.disposed) throw failedPrecondition("Telegram 渠道账号已停止。");
+      return work();
+    });
+  }
+
+  private async saveConfig(patch: Partial<TelegramConfig>): Promise<void> {
+    await this.account.saveConfig({ ...this.config, ...patch });
+  }
+
+  private changed(bindingsChanged = false): void {
+    this.events.emit(CHANNEL_STATE_CHANGED_EVENT, { accountId: this.account.accountId, state: this.state });
+    if (bindingsChanged) this.bindings.emitChanged();
+  }
+
+  private setState(state: ChannelConnectionState, lastError?: string): void {
+    if (this.state === state && this.lastError === lastError) return;
+    this.state = state;
+    this.lastError = lastError;
+    this.changed();
+  }
+
+  private stopNetwork(): void {
+    this.controller?.abort();
+    this.controller = undefined;
+    this.deliverController.abort();
+    this.state = "stopped";
+    this.lastError = undefined;
+  }
+
+  private suspendNetwork(): () => void {
+    this.stopNetwork();
+    const paused = new AbortController();
+    paused.abort();
+    this.deliverController = paused;
+    return () => {
+      if (this.disposed || this.deliverController !== paused) return;
+      this.deliverController = new AbortController();
+      this.start();
+    };
+  }
+
+  private hasToken() { return this.account.vault.configured(BOT_TOKEN_SECRET_KEY); }
+
+  private readToken() { return this.account.vault.read(BOT_TOKEN_SECRET_KEY); }
+
+  private hasBridge(): boolean {
+    return this.context.host.listCapabilityProviders(CHANNEL_BRIDGE_CAPABILITY)
+      .some(({ pluginId }) => pluginId === MAIN_APP_PLUGIN_ID);
+  }
+
+  private callBridge<TResult>(method: string, params?: Record<string, unknown>): Promise<TResult> {
+    return this.context.host.callCapability(CHANNEL_BRIDGE_CAPABILITY, method, params, { pluginId: MAIN_APP_PLUGIN_ID });
+  }
+
+  private poll(signal: AbortSignal): Promise<void> {
+    return pollUpdates({
+      api: this.api, store: this.store, signal,
+      loadToken: async () => {
+        if (!await this.hasToken() || signal.aborted) return;
+        if (this.state === "stopped") this.setState("connecting");
+        return this.readToken();
+      },
+      setBot: (bot) => { this.bot = bot; },
+      setState: (state, reason) => this.setState(state, reason),
+      handleUpdate: (token, update) => this.handleUpdate(token, update, signal),
+      onSkipped: async (token, update) => {
+        this.context.logger.warn("Telegram 更新 " + update.update_id + " 连续失败，已跳过。");
+        if (update.message) {
+          await this.notify(token, String(update.message.chat.id), "主应用暂时不可用，该消息已跳过，请稍后重发。", signal);
+        }
+      },
+    });
+  }
+
+  private activePairing(): PairingSessionState | null {
+    if (this.pairing && Date.parse(this.pairing.expiresAt) <= Date.now()) this.pairing = null;
+    return this.pairing;
+  }
+
+  private isAllowed(userId: string): boolean {
+    return this.config.allowedSenders.some((sender) => sender.userId === userId);
+  }
+
+  private async saveSender(sender: TelegramAllowedSender, chatId: string): Promise<boolean> {
+    const bindings = this.bindings.withDefault(chatId);
+    const bindingAdded = bindings !== this.config.bindings;
+    const allowedSenders = this.isAllowed(sender.userId)
+      ? this.config.allowedSenders
+      : [...this.config.allowedSenders, sender];
+    await this.saveConfig({ allowedSenders, bindings });
+    return bindingAdded;
+  }
+
+  private acceptPairing(code: string, sender: TelegramSender, chatId: string, signal: AbortSignal): Promise<boolean> {
+    return this.withConfig(async () => {
+      signal.throwIfAborted();
+      const pairing = this.activePairing();
+      if (!pairing) return false;
+      if (pairing.code !== code) {
+        this.pairingFailures += 1;
+        if (this.pairingFailures === 3) {
+          this.pairing = null;
+          this.changed();
+        }
+        return false;
+      }
+      const bindingAdded = await this.saveSender({
+        userId: String(sender.id),
+        username: sender.username,
+        displayName: senderName(sender),
+        pairedAt: new Date().toISOString(),
+      }, chatId);
+      this.pairing = null;
+      this.changed(bindingAdded);
+      return true;
+    });
+  }
+
+  private async handleUpdate(token: string, update: TelegramUpdate, signal: AbortSignal): Promise<void> {
+    const message = update.message;
+    const sender = message?.from;
+    if (!message || !sender || message.chat.type !== "private" || message.chat.id !== sender.id
+      || !Number.isSafeInteger(sender.id) || sender.id <= 0) return;
+    const chatId = String(message.chat.id);
+    const text = message.text?.trim();
+    if (text && /^\/pair(?:\s|$)/.test(text)) {
+      const code = text.slice("/pair".length).trim();
+      if (code && await this.acceptPairing(code, sender, chatId, signal)) {
+        await this.notify(token, chatId, "配对成功，可以发送消息了。", signal);
+      }
+      return;
+    }
+
+    const senderId = String(sender.id);
+    const target = this.bindings.find(chatId)?.target, { secretaryId } = this.account.metadata;
+    if (signal.aborted || !this.isAllowed(senderId) || !target) return;
+    if (!this.hasBridge()) {
+      await this.notify(token, chatId, BRIDGE_NOT_READY, signal);
+      return;
+    }
+    const { attachments, notices } = await this.api.messageMedia(token, message, signal);
+    const caption = message.text ?? message.caption;
+    if (!caption?.trim() && !attachments.length && !notices.length) {
+      await this.notify(token, chatId, "此 Telegram 消息类型暂不支持转发，请在原渠道查看。", signal);
+      return;
+    }
+    if (signal.aborted || !this.isAllowed(senderId) || !this.bindings.matchesTarget(chatId, target, secretaryId)) return;
+    try {
+      await this.callBridge("channelBridge.inbound", {
+          accountId: this.account.accountId, externalChatId: chatId,
+        externalMessageId: String(message.message_id),
+        senderId,
+        senderName: senderName(sender),
+        text: notices.length ? [caption, ...notices].filter(Boolean).join('\n') : caption ?? "",
+        ...(attachments.length && { attachments }),
+        target,
+      });
+    } catch (error) {
+      if (isVortexError(error) && error.code === "ALREADY_EXISTS") return;
+      const reason = errorMessage(error, token);
+      if (!isVortexError(error) || !REJECTED_INBOUND_CODES.has(error.code)) throw unavailable(reason);
+      this.context.logger.warn(reason);
+      await this.notify(token, chatId, "当前绑定的目标不可用，请在 Hikoo 中检查路由绑定。", signal);
+    }
+  }
+
+  private async notify(token: string, chatId: string, text: string, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    try {
+      await this.api.sendMessage(token, { chatId, text, signal });
+    } catch (error) {
+      if (!signal.aborted) this.context.logger.warn(errorMessage(error, token));
+    }
+  }
+}

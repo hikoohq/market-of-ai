@@ -1,0 +1,24 @@
+{
+  "name": "@hikoohq/market-of-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Market of AI · AI 市集 (Market of AI) — Unified Hikoo ecosystem marketplace (catalog, eval library, official channels & harness adapters)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "validate": "node scripts/validate.mjs --all",
+    "build:manifest": "node scripts/build-manifest.mjs",
+    "release:assets": "node scripts/market-release.mjs",
+    "release:publish": "node scripts/market-release.mjs --publish-missing",
+    "release:verify": "node scripts/market-release.mjs --verify-only",
+    "test:catalog": "node --test scripts/*.test.mjs scripts/m1/adopt.test.mjs",
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test && node --test plugins/harness-adapters/test/*.test.mjs",
+    "check:boundaries": "pnpm -r --if-present check:boundaries",
+    "verify": "pnpm run build && node ./plugins/channels/_shared/node_modules/@hikoo-core/ai-tide-core/scripts/check-repo-health.mjs && pnpm run typecheck && pnpm run check:boundaries && pnpm test && pnpm run validate"
+  }
+}

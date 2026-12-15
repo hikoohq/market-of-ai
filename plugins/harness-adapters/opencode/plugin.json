@@ -1,0 +1,95 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.opencode",
+  "name": "OpenCode CLI Adapter",
+  "version": "0.2.23",
+  "description": "Harness adapter plugin for OpenCode CLI via v1 HTTP and v2 ACP.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.discover",
+        "adapter.nativeAssets.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.tuiConnection",
+        "adapter.session.send",
+        "adapter.session.command",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.fileSize",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.usage.read",
+        "adapter.models.list",
+        "adapter.tui.prepare",
+        "adapter.tui.cleanup"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "OpenCode 的官方 CLI。直连万径通 OpenCode Go 网关自动显示剩余额度。",
+      "downloadUrl": "https://opencode.ai/docs/",
+      "installCommand": "npm install -g @opencode/cli",
+      "steps": [
+        "按官网为当前系统安装 OpenCode CLI。",
+        "运行 opencode，并在会话中用 /connect 配置模型连接。"
+      ]
+    },
+    "targetId": "opencode-cli",
+    "displayName": "OpenCode CLI",
+    "cliVersionRange": "1.19.x || >=2.3.2 <3.0.0",
+    "kind": "cli",
+    "loginSharing": "link",
+    "capabilities": {
+      "releaseTier": "ga",
+      "nativeCommands": [
+        {
+          "name": "compact",
+          "description": "压缩当前 OpenCode 会话",
+          "dispatch": "rpc",
+          "source": "builtin"
+        }
+      ],
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "modelOverride": true,
+      "contextWindowOverride": true,
+      "isolatedProfile": true,
+      "identityLogin": true,
+      "subscriptionOAuth": false,
+      "steer": true,
+      "supportedModelProtocols": [
+        "openai-chat",
+        "openai-responses",
+        "anthropic-messages"
+      ],
+      "workspaceSandboxLaunch": true,
+      "openTui": true,
+      "tuiResume": true
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "specVersion": "1",
+  "id": "nvidia-nim",
+  "name": "NVIDIA NIM",
+  "description": "NVIDIA NIM 官方适配器预设，支持 OpenAI Chat 协议，支持自动拉取模型列表与供应商控制台查看额度。",
+  "categories": [
+    "模型网关",
+    "研发"
+  ],
+  "tags": [
+    "NVIDIA",
+    "NIM",
+    "官方API"
+  ],
+  "supportedProtocols": [
+    "openai-chat"
+  ],
+  "defaultUpstreamUrl": "https://integrate.api.nvidia.com/v1",
+  "defaultAuthMode": "api-key",
+  "defaultAuthHeader": "Authorization",
+  "defaultAuthPrefix": "Bearer ",
+  "quotaMode": "manual-only",
+  "consoleUrl": "https://build.nvidia.com",
+  "capabilities": {
+    "listModels": true,
+    "queryQuota": false,
+    "classifyError": true
+  },
+  "egress": {
+    "categoryId": "nvidia-nim",
+    "label": "NVIDIA NIM",
+    "domains": [
+      "integrate.api.nvidia.com",
+      "build.nvidia.com"
+    ]
+  },
+  "adapter": "nvidia-nim"
+}

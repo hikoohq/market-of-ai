@@ -1,0 +1,87 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.antigravity-cli",
+  "name": "Antigravity CLI Adapter",
+  "version": "0.1.6",
+  "description": "Harness adapter plugin for Google Antigravity CLI (agy) via ACP stdio.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.quota.readOffline",
+        "adapter.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.models.list",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.fileSize",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.nativeAssets.discover",
+        "adapter.tui.prepare",
+        "adapter.tui.cleanup"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "Antigravity 的官方终端客户端。",
+      "downloadUrl": "https://antigravity.google/download/",
+      "installCommand": "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+      "steps": [
+        "按官网选择当前系统的 CLI 安装方式。",
+        "运行 agy 并按提示完成账号授权。"
+      ]
+    },
+    "targetId": "antigravity-cli",
+    "displayName": "Antigravity CLI",
+    "cliVersionRange": ">=1.5.0",
+    "kind": "cli",
+    "loginSharing": "relogin",
+    "capabilities": {
+      "releaseTier": "beta",
+      "quotaMode": "manual-online",
+      "reasoningEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": true,
+      "history": true,
+      "mcp": true,
+      "skills": true,
+      "skillInjection": "native-directory",
+      "modelOverride": true,
+      "isolatedProfile": true,
+      "identityLogin": true,
+      "subscriptionOAuth": false,
+      "steer": false,
+      "supportedModelProtocols": [],
+      "openTui": true,
+      "tuiResume": true
+    }
+  }
+}

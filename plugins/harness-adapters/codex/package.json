@@ -1,0 +1,44 @@
+{
+  "name": "@hikoo-ext/adapter-codex",
+  "version": "0.2.33",
+  "description": "AI的密径 · AI Passage — Codex CLI harness adapter plugin (stdio JSON-RPC app-server).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "plugin.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "node -e \"for (const path of ['dist', 'tsconfig.tsbuildinfo']) require('node:fs').rmSync(path, { recursive: true, force: true })\"",
+    "test": "node --test dist/*.test.js",
+    "check:boundaries": "node ./node_modules/@hikoo-core/ai-tide-core/scripts/check-boundaries.mjs",
+    "pack:release": "pnpm run build && node ./node_modules/@hikoo-core/ai-tide-core/scripts/pack-release.mjs"
+  },
+  "hikooPack": {
+    "entries": [
+      {
+        "in": "src/mcp-bridge.ts",
+        "out": "dist/mcp-bridge.js"
+      }
+    ]
+  },
+  "dependencies": {
+    "@hikoo-core/ai-law-contracts": "link:../../../../vortex-of-ai/packages/ai-law-contracts",
+    "@hikoo-core/ai-scroll-spec": "link:../../../../vortex-of-ai/packages/ai-scroll-spec",
+    "@hikoo-core/ai-tide-core": "link:../../../../vortex-of-ai/packages/ai-tide-core"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.28.2",
+    "tar": "^7.5.24",
+    "typescript": "^5.8.3"
+  }
+}

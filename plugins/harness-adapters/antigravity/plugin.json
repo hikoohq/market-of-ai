@@ -1,0 +1,84 @@
+{
+  "manifestVersion": 1,
+  "protocolMajor": 1,
+  "id": "vortex.adapter.antigravity",
+  "name": "Antigravity Desktop Adapter",
+  "version": "0.1.30",
+  "description": "Harness adapter plugin for Antigravity Desktop via official Sidecar, ConversationService, agentapi, and MCP bridge.",
+  "kind": "harness-adapter",
+  "capabilities": [
+    {
+      "name": "harness.adapter",
+      "version": 1,
+      "methods": [
+        "adapter.info",
+        "adapter.discover",
+        "adapter.nativeAssets.discover",
+        "adapter.probe",
+        "adapter.location.resolve",
+        "adapter.desktop.open",
+        "adapter.recover",
+        "adapter.hostMcp.sync",
+        "adapter.login.share",
+        "adapter.login.status",
+        "adapter.auth.start",
+        "adapter.auth.cancel",
+        "adapter.auth.logout",
+        "adapter.session.open",
+        "adapter.session.status",
+        "adapter.session.send",
+        "adapter.session.steer",
+        "adapter.session.interrupt",
+        "adapter.session.history",
+        "adapter.session.close",
+        "adapter.history.read",
+        "adapter.history.list",
+        "adapter.session.fileSize"
+      ]
+    }
+  ],
+  "entry": {
+    "module": "./dist/index.js"
+  },
+  "adapterInfo": {
+    "installGuide": {
+      "summary": "通过官方桌面应用连接 Antigravity 会话。",
+      "downloadUrl": "https://antigravity.google/download/",
+      "steps": [
+        "在官网的 Antigravity App 区块选择对应系统与架构，下载并安装。",
+        "打开应用并完成账号授权，再回到 Hikoo 重新扫描。"
+      ]
+    },
+    "targetId": "antigravity-desktop",
+    "displayName": "Antigravity Desktop",
+    "kind": "desktop",
+    "capabilities": {
+      "detect": true,
+      "launch": true,
+      "resume": true,
+      "interrupt": false,
+      "history": true,
+      "mcp": false,
+      "skills": true,
+      "modelOverride": true,
+      "quotaBuckets": "model-family",
+      "isolatedProfile": false,
+      "identityLogin": false,
+      "subscriptionOAuth": false,
+      "steer": true,
+      "openDesktop": true,
+      "openDesktopDirectory": false,
+      "recoveryActions": [
+        "reload-mcp",
+        "reopen-desktop"
+      ],
+      "supportedModelProtocols": [],
+      "openDesktopPlatforms": [
+        "darwin"
+      ],
+      "skillInjection": "prompt"
+    },
+    "cliVersionRange": ">=1.0.0",
+    "loginSharing": "link"
+  }
+}
