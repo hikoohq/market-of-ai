@@ -385,6 +385,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       isGateway: Boolean(options.modelEndpoint),
     });
     if (accountDir) await session.waitReady(Math.min(options.timeoutMs ?? 2_000, 2_000));
+    const reason = session.terminationReason;
+    if (reason !== undefined) {
+      await session.close();
+      throw unavailable(reason);
+    }
     return session;
   }
 }

@@ -200,6 +200,8 @@ export class ClaudeStreamSession implements HarnessSession {
     this.child.stderr?.resume();
   }
 
+  get terminationReason(): string | undefined { return this.closeReason; }
+
   async waitReady(timeoutMs: number): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -447,7 +449,11 @@ export class ClaudeStreamSession implements HarnessSession {
         if (error === undefined) resolve();
         else reject(error);
       };
-      const timer = setTimeout(() => settle(timeoutError("Claude Code interrupt timed out.")), 10_000);
+      const timer = setTimeout(() => {
+        const message = "Claude Code interrupt timed out.";
+        settle(timeoutError(message));
+        if (this.isBusy()) this.terminate(message);
+      }, 10_000);
       timer.unref?.();
       this.pendingControls.set(requestId, { targetId, settle });
       try {

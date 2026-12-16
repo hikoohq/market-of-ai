@@ -1,12 +1,12 @@
 import * as assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
 import { EventEmitter, getEventListeners } from "node:events";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import type { HarnessTurnEvent, HarnessTurnResult, PluginContext } from "@hikoo-core/ai-law-contracts";
+import type { HarnessEnvironmentSpec, HarnessTurnEvent, HarnessTurnResult, PluginContext } from "@hikoo-core/ai-law-contracts";
 import { LineTransport } from "@hikoo-core/ai-tide-core";
 import { serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import { ClaudeCodeAdapter } from "./index.js";
@@ -15,7 +15,7 @@ import { ClaudeStreamSession } from "./session.js";
 
 type Closed = Extract<HarnessTurnEvent, { type: "session-closed" }>;
 
-test("a failed Claude session is removed while another session in the adapter still answers", {
+test("Claude startup and turn failures leave other sessions in the adapter available", {
   timeout: 8_000, skip: process.platform === "win32",
 }, async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), "claude-isolation-"));
@@ -23,10 +23,20 @@ test("a failed Claude session is removed while another session in the adapter st
   await writeFile(entryPath, `#!${process.execPath}
 const args = process.argv.slice(2);
 if (args[0] === "--version") return console.log("2.1.330 (Claude Code)");
+const prompt = args[args.indexOf("--append-system-prompt-file") + 1];
+if (process.env.CLAUDE_FIXTURE_EARLY_EXIT) {
+  require("node:fs").writeFileSync("early-prompt", prompt);
+  process.exit(4);
+}
 require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
-  const { uuid } = JSON.parse(line);
+  const { type, uuid } = JSON.parse(line);
+  if (type === "control_request") return;
   if (uuid === "crash" || uuid === "normal") return process.exit(uuid === "crash" ? 1 : 0);
-  const prompt = args[args.indexOf("--append-system-prompt-file") + 1];
+  if (uuid === "malformed") {
+    console.log('{"type":"result"');
+    console.log(JSON.stringify({ type: "system", subtype: "init", slash_commands: [] }));
+    return;
+  }
   const is_error = uuid === "bad-frame";
   console.log(JSON.stringify({ type: "result", user_message_uuid: uuid, is_error,
     subtype: is_error ? "error_during_execution" : "success", result: is_error ? "faulty result" : prompt }));
@@ -42,14 +52,21 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     emitEvent: (topic, payload) => { events.emit(topic, payload); },
   } } as PluginContext);
   t.after(async () => { await worker.dispose?.(); await rm(cwd, { recursive: true, force: true }); });
-  const open = async () => (await worker.methods!["adapter.session.open"]({ options: {
-    entryPath, cwd, action: "new", environment: { configDir: join(cwd, "config") }, systemPrompt: "Fixture prompt",
+  const open = async (environment: HarnessEnvironmentSpec = {}) => (await worker.methods!["adapter.session.open"]({ options: {
+    entryPath, cwd, action: "new", environment: { configDir: join(cwd, "config"), ...environment }, systemPrompt: "Fixture prompt",
   } }) as { id: string }).id;
   const send = async (id: string, messageId: string) =>
     await worker.methods!["adapter.session.send"]({ id, text: "fixture", messageId }) as HarnessTurnResult;
   const healthy = await open();
+  await assert.rejects(open({ accountDir: join(cwd, "account"), env: { CLAUDE_FIXTURE_EARLY_EXIT: "1" } }),
+    { code: "UNAVAILABLE", message: /code=4/ });
+  await assert.rejects(stat(await readFile(join(cwd, "early-prompt"), "utf8")), { code: "ENOENT" });
+  assert.equal((await send(healthy, "after-startup-failure")).complete, true);
 
-  for (const [mode, reason] of [["crash", /code=1/], ["bad-frame", /Result handler failed/], ["normal", /code=0, signal=null/]] as const) {
+  for (const [mode, reason] of [
+    ["crash", /code=1/], ["bad-frame", /Result handler failed/], ["normal", /code=0, signal=null/],
+    ["malformed", /Claude Code interrupt timed out/],
+  ] as const) {
     const faulty = await open();
     const { text: prompt } = await send(faulty, "inspect");
     assert.ok(prompt && (await stat(prompt)).isFile());
@@ -61,7 +78,23 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
       };
       events.on("adapter.session.event", listener);
     });
-    await assert.rejects(send(faulty, mode), reason);
+    if (mode === "malformed") {
+      const processed = new Promise<void>(resolve => {
+        const listener = ({ id, event }: { id: string; event: HarnessTurnEvent }) => {
+          if (id !== faulty || event.type !== "commands") return;
+          events.off("adapter.session.event", listener);
+          resolve();
+        };
+        events.on("adapter.session.event", listener);
+      });
+      const rejected = assert.rejects(send(faulty, mode), { code: "UNAVAILABLE", message: reason });
+      await processed;
+      const timer = globalThis.setTimeout;
+      t.mock.method(globalThis, "setTimeout", (callback: () => void, timeout?: number) =>
+        timer(callback, timeout === 10_000 ? 20 : timeout));
+      await assert.rejects(async () => worker.methods!["adapter.session.interrupt"]({ id: faulty }), { code: "TIMEOUT", message: reason });
+      await rejected;
+    } else await assert.rejects(send(faulty, mode), reason);
     assert.match((await closed).reason ?? "", reason);
     assert.throws(() => worker.methods!["adapter.session.status"]({ id: faulty }), { code: "NOT_FOUND" });
     await assert.rejects(stat(prompt), { code: "ENOENT" });
