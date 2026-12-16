@@ -169,7 +169,7 @@ function MarketHubAppInner() {
                 setMarketView(view);
                 if (view === "adopted") {
                   setAdoptedSelection(undefined);
-                  void reloadAdopted(true);
+                  void reloadAdopted(false);
                 }
               }}
             />

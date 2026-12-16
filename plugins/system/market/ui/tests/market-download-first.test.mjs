@@ -1,0 +1,372 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const uiRoot = fileURLToPath(new URL("..", import.meta.url));
+const nodeModules = fileURLToPath(new URL("../../node_modules", import.meta.url));
+
+const bundle = await build({
+  stdin: {
+    contents: [
+      'import { createElement } from "react";',
+      'import { renderToStaticMarkup } from "react-dom/server";',
+      'import { DEFAULT_UI_PREFERENCES } from "@hikoo-core/ai-law-contracts";',
+      'import { UiBridgeProvider } from "@hikoo-core/ai-weaver-ui/react";',
+      'import { MarketAdopted } from "./src/components/MarketAdopted.tsx";',
+      'import { MarketCatalogList } from "./src/components/MarketCatalogList.tsx";',
+      'import { MarketInstallPanel } from "./src/components/MarketInstallPanel.tsx";',
+      'import { MarketBrowsePanel } from "./src/components/MarketBrowsePanel.tsx";',
+      'export const capturedSharedProps = [];',
+      'function makeBridge(invokeImpl) {',
+      '  return {',
+      '    invoke: invokeImpl ?? (async () => undefined),',
+      '    onEvent: () => () => undefined,',
+      '    getPreferences: async () => DEFAULT_UI_PREFERENCES,',
+      '    setPreferences: async () => DEFAULT_UI_PREFERENCES,',
+      '    onPreferencesChange: () => () => undefined,',
+      '  };',
+      '}',
+      'export function renderAdopted(props, invokeImpl) {',
+      '  return renderToStaticMarkup(createElement(UiBridgeProvider, { bridge: makeBridge(invokeImpl), scrollbars: "native" }, createElement(MarketAdopted, props)));',
+      '}',
+      'export function renderCatalogList(props) {',
+      '  return renderToStaticMarkup(createElement(UiBridgeProvider, { bridge: makeBridge(), scrollbars: "native" }, createElement(MarketCatalogList, props)));',
+      '}',
+      'export function renderInstallPanel(props, invokeImpl) {',
+      '  capturedSharedProps.length = 0;',
+      '  const html = renderToStaticMarkup(createElement(UiBridgeProvider, { bridge: makeBridge(invokeImpl), scrollbars: "native" }, createElement(MarketInstallPanel, props)));',
+      '  return { html, sharedProps: capturedSharedProps.at(-1) };',
+      '}',
+      'export function renderBrowsePanel(props, invokeImpl) {',
+      '  capturedSharedProps.length = 0;',
+      '  const html = renderToStaticMarkup(createElement(UiBridgeProvider, { bridge: makeBridge(invokeImpl), scrollbars: "native" }, createElement(MarketBrowsePanel, props)));',
+      '  return { html, sharedProps: capturedSharedProps.at(-1) };',
+      '}',
+      'export function renderNode(node, invokeImpl) {',
+      '  return renderToStaticMarkup(createElement(UiBridgeProvider, { bridge: makeBridge(invokeImpl), scrollbars: "native" }, node));',
+      '}',
+    ].join("\n"),
+    resolveDir: uiRoot,
+    loader: "ts",
+  },
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire("file:///");' },
+  jsx: "automatic",
+  write: false,
+  nodePaths: [nodeModules],
+  plugins: [
+    {
+      name: "spy-shared-market-install-panel",
+      setup(buildApi) {
+        buildApi.onLoad({ filter: /MarketInstallPanel\.tsx$/ }, async (args) => {
+          const { readFile } = await import("node:fs/promises");
+          const src = await readFile(args.path, "utf8");
+          const patched = src.replace(
+            "MarketInstallPanel as SharedMarketInstallPanel,",
+            "MarketInstallPanel as _RealSharedMarketInstallPanel,",
+          ) + "\nfunction SharedMarketInstallPanel(p: any) { (globalThis as any).__capturedSharedInstallProps?.push(p); return null; }\n";
+          return { contents: patched, loader: "tsx" };
+        });
+      },
+    },
+  ],
+  alias: {
+    react: `${nodeModules}/react`,
+    "react-dom": `${nodeModules}/react-dom`,
+  },
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+
+const { renderAdopted, renderCatalogList, renderInstallPanel, renderBrowsePanel, renderNode } = await import(
+  "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64")
+);
+
+function withViewportWidth(width, fn) {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  try {
+    globalThis.window = {
+      innerWidth: width,
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+      addEventListener() {},
+      removeEventListener() {},
+      setTimeout,
+      clearTimeout,
+    };
+    globalThis.document = {
+      visibilityState: "visible",
+      documentElement: { dataset: {} },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    return fn();
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  }
+}
+
+test("MarketAdopted renders native-page actions, tabular version numbers, and restricts uninstall to identities", () => {
+  const copies = [
+    {
+      type: "identity_template",
+      localId: "neko",
+      name: "猫猫",
+      base: { id: "identity-templates/neko", version: "1.0.0", commit: "a".repeat(40) },
+      update: { id: "identity-templates/neko", version: "1.0.1", commit: "b".repeat(40) },
+    },
+    {
+      type: "group_template",
+      localId: "flagship",
+      name: "旗舰研发组",
+      base: { id: "group-templates/flagship", version: "1.0.0", commit: "c".repeat(40) },
+    },
+    {
+      type: "provider_preset",
+      localId: "openrouter",
+      name: "OpenRouter",
+      base: { id: "provider-presets/openrouter", version: "1.0.0", commit: "d".repeat(40) },
+    },
+    {
+      type: "secretary_template",
+      localId: "assistant",
+      name: "小秘书",
+      base: { id: "secretary-templates/assistant", version: "1.0.0", commit: "e".repeat(40) },
+    },
+    {
+      type: "mcp",
+      localId: "audit",
+      name: "社区审计 MCP",
+      base: { id: "mcps/audit", version: "1.0.0", commit: "f".repeat(40) },
+    },
+  ];
+  const baseProps = {
+    adopted: { copies, loading: false, error: "", reload: async () => {} },
+    busy: false,
+    onPreview: () => {},
+    onClose: () => {},
+    onApplied: () => {},
+    onBusy: () => {},
+    onMarket: () => {},
+  };
+
+  const identityHtml = renderAdopted({ ...baseProps, selected: copies[0] });
+  assert.equal(identityHtml.includes("mup-num"), false);
+  assert.equal(identityHtml.includes("market-num"), true);
+  assert.equal(identityHtml.includes("前往命途查看"), true);
+  assert.equal(identityHtml.includes(">卸载<"), true);
+  assert.equal(identityHtml.includes("v1.0.0"), true);
+  assert.equal(identityHtml.includes("v1.0.1"), true);
+
+  const templateHtml = renderAdopted({ ...baseProps, selected: copies[1] });
+  assert.equal(templateHtml.includes("前往模板页查看"), true);
+  assert.equal(templateHtml.includes(">卸载<"), false);
+
+  const presetHtml = renderAdopted({ ...baseProps, selected: copies[2] });
+  assert.equal(presetHtml.includes("前往万径通查看"), true);
+  assert.equal(presetHtml.includes(">卸载<"), false);
+
+  const secretaryHtml = renderAdopted({ ...baseProps, selected: copies[3] });
+  assert.equal(secretaryHtml.includes("前往秘书页查看"), true);
+  assert.equal(secretaryHtml.includes(">卸载<"), false);
+
+  const mcpHtml = renderAdopted({ ...baseProps, selected: copies[4] });
+  assert.equal(mcpHtml.includes("前往 AI之手 查看"), true);
+  assert.equal(mcpHtml.includes(">卸载<"), false);
+});
+
+test("MarketCatalogList renders a pinned mobile back-to-list bar at 390px and omits it on desktop", () => {
+  const props = {
+    title: "浏览市场",
+    catalog: { items: [], releases: [], rollbacks: [], catalog_revision: 1, taxonomy: { version: "1.0.0", officialCategories: [], allowedLicenses: ["MIT"] } },
+    loading: false,
+    error: "",
+    selectionKey: 1,
+    selectedId: "group-templates/flagship",
+    onRefresh: () => {},
+    onOpen: () => {},
+    onClearSelection: () => {},
+    detail: "Detail content",
+  };
+
+  const mobileHtml = withViewportWidth(390, () => renderCatalogList(props));
+  assert.equal(mobileHtml.includes("market-mobile-back"), true);
+  assert.equal(mobileHtml.includes("返回列表"), true);
+
+  const desktopHtml = withViewportWidth(1280, () => renderCatalogList(props));
+  assert.equal(desktopHtml.includes("market-mobile-back"), false);
+});
+
+test("MarketInstallPanel passes onUninstallLocal only for identity_template and routes all native handoff CTAs", async () => {
+  const captured = [];
+  globalThis.__capturedSharedInstallProps = captured;
+  const navigations = [];
+  const invokeImpl = async (method, payload) => {
+    navigations.push({ method, payload });
+    return undefined;
+  };
+
+  try {
+    const cases = [
+      { id: "identity-templates/neko", type: "identity_template", expectUninstall: true },
+      { id: "skills/example", type: "skill", expectUninstall: false },
+      { id: "mcps/audit", type: "mcp", expectUninstall: false },
+      { id: "group-templates/flagship", type: "group_template", expectUninstall: false },
+      { id: "secretary-templates/assistant", type: "secretary_template", expectUninstall: false },
+      { id: "provider-presets/anthropic", type: "provider_preset", expectUninstall: false },
+      { id: "channels/demo", type: "channel", expectUninstall: false },
+      { id: "harness-adapters/demo", type: "harness_adapter", expectUninstall: false },
+    ];
+
+    for (const item of cases) {
+      captured.length = 0;
+      renderInstallPanel({
+        pin: { id: item.id, version: "1.0.0", commit: "a".repeat(40) },
+        subjectMeta: { id: item.id, name: item.id, type: item.type },
+        versions: [],
+        active: true,
+        onSelect: () => {},
+        onCancel: () => {},
+        onInstalled: () => {},
+        onBusy: () => {},
+      }, invokeImpl);
+      const shared = captured.at(-1);
+      assert.ok(shared, `expected SharedMarketInstallPanel props for ${item.type}`);
+      assert.equal(typeof shared.onUninstallLocal === "function", item.expectUninstall, `onUninstallLocal mismatch for ${item.type}`);
+    }
+
+    // Verify native page navigation targets and result handoff CTAs on an identity install panel.
+    captured.length = 0;
+    renderInstallPanel({
+      pin: { id: "identity-templates/neko", version: "1.0.0", commit: "a".repeat(40) },
+      subjectMeta: { id: "identity-templates/neko", name: "猫猫", type: "identity_template" },
+      versions: [],
+      active: true,
+      onSelect: () => {},
+      onCancel: () => {},
+      onInstalled: () => {},
+      onBusy: () => {},
+    }, invokeImpl);
+    const shared = captured.at(-1);
+    assert.ok(shared);
+
+    shared.onViewLocal({ kind: "identity", id: "neko" });
+    shared.onViewLocal({ kind: "group-template", id: "flagship" });
+    shared.onViewLocal({ kind: "secretary", id: "assistant" });
+    shared.onViewLocal({ kind: "gateway", id: "anthropic" });
+    shared.onViewLocal({ kind: "skill", id: "example" });
+    shared.onViewLocal({ kind: "mcp", id: "audit" });
+    shared.onViewLocal(
+      { kind: "plugin", id: "community.trusted.webhook" },
+      { id: "channels/community-trusted-webhook", type: "channel" },
+    );
+    shared.onViewLocal(
+      { kind: "plugin", id: "vortex.adapter.demo" },
+      { id: "harness-adapters/demo", type: "harness_adapter" },
+    );
+
+    // Fallback when onViewLocal is called with 1 arg (no pkg) for channel / harness_adapter pins.
+    captured.length = 0;
+    renderInstallPanel({
+      pin: { id: "channels/community-trusted-webhook", version: "1.0.0", commit: "a".repeat(40) },
+      versions: [],
+      active: true,
+      onSelect: () => {},
+      onCancel: () => {},
+      onInstalled: () => {},
+      onBusy: () => {},
+    }, invokeImpl);
+    captured.at(-1).onViewLocal({ kind: "plugin", id: "community.trusted.webhook" });
+
+    captured.length = 0;
+    renderInstallPanel({
+      pin: { id: "harness-adapters/demo", version: "1.0.0", commit: "a".repeat(40) },
+      versions: [],
+      active: true,
+      onSelect: () => {},
+      onCancel: () => {},
+      onInstalled: () => {},
+      onBusy: () => {},
+    }, invokeImpl);
+    captured.at(-1).onViewLocal({ kind: "plugin", id: "vortex.adapter.demo" });
+
+    assert.deepEqual(navigations, [
+      { method: "shell.navigate", payload: { pageId: "plugin-hikoo-path-of-ai", tab: "identities", itemId: "neko" } },
+      { method: "shell.navigate", payload: { pageId: "written-templates", section: "templates", tab: "mine", itemId: "flagship" } },
+      { method: "shell.navigate", payload: { pageId: "written-secretary", section: "secretary", secretaryId: "assistant", tab: "mine" } },
+      { method: "shell.navigate", payload: { pageId: "plugin-hikoo-gate-of-ai", itemId: "anthropic" } },
+      { method: "shell.navigate", payload: { pageId: "plugin-hikoo-hand-of-ai", itemId: "example", tab: "skill" } },
+      { method: "shell.navigate", payload: { pageId: "plugin-hikoo-hand-of-ai", itemId: "audit", tab: "mcp" } },
+      { method: "shell.navigate", payload: { pageId: "written-secretary", section: "secretary", tab: "channels" } },
+      { method: "shell.navigate", payload: { pageId: "settings", tab: "plugins" } },
+      { method: "shell.navigate", payload: { pageId: "written-secretary", section: "secretary", tab: "channels" } },
+      { method: "shell.navigate", payload: { pageId: "settings", tab: "plugins" } },
+    ]);
+
+    const resultSamples = [
+      { type: "identity_template", targets: [{ kind: "identity", id: "neko" }], expect: "前往命途配置引擎" },
+      { type: "group_template", targets: [{ kind: "group-template", id: "flagship" }], expect: "前往模板页查看与配置" },
+      { type: "secretary_template", targets: [{ kind: "secretary", id: "assistant" }], expect: "前往秘书页配置并启用" },
+      { type: "provider_preset", targets: [{ kind: "gateway", id: "anthropic" }], expect: "前往万径通配置密钥并启用" },
+      { type: "channel", targets: [{ kind: "plugin", id: "demo" }], expect: "前往外部渠道配置" },
+      { type: "mcp", targets: [{ kind: "mcp", id: "audit" }], expect: "前往 AI之手 查看" },
+    ];
+    for (const sample of resultSamples) {
+      const html = renderNode(shared.renderResultActions({
+        id: `${sample.type}/demo`,
+        version: "1.0.0",
+        commit: "a".repeat(40),
+        type: sample.type,
+        targets: sample.targets,
+      }), invokeImpl);
+      assert.equal(html.includes(sample.expect), true, `missing "${sample.expect}" for ${sample.type}`);
+      assert.equal(html.includes("启用并对话"), false);
+      assert.equal(html.includes("立即建组"), false);
+    }
+  } finally {
+    delete globalThis.__capturedSharedInstallProps;
+  }
+});
+
+test("MarketBrowsePanel keeps active decoupled from list loading and returns a reload Promise from onInstalled", async () => {
+  const captured = [];
+  globalThis.__capturedSharedInstallProps = captured;
+  const listCalls = [];
+  let notifiedParent = 0;
+
+  try {
+    renderBrowsePanel({
+      active: true,
+      selection: { sequence: 1, pin: { id: "provider-presets/anthropic", version: "1.0.0", commit: "a".repeat(40) }, source: "user" },
+      onSelect: () => {},
+      onClear: () => {},
+      onBusy: () => {},
+      onInstalled: () => { notifiedParent += 1; },
+      updates: [],
+      onAdopted: () => {},
+      reloadAdopted: async () => {},
+    }, async (method, payload) => {
+      if (method === "market.list") {
+        listCalls.push(payload);
+        return { items: [], releases: [], rollbacks: [], catalog_revision: 1, taxonomy: { version: "1.0.0", officialCategories: [], allowedLicenses: ["MIT"] } };
+      }
+      return undefined;
+    });
+
+    const shared = captured.at(-1);
+    assert.ok(shared, "expected SharedMarketInstallPanel to mount inside MarketBrowsePanel");
+    assert.equal(shared.active, true);
+    const readbackPromise = shared.onInstalled();
+    assert.ok(readbackPromise && typeof readbackPromise.then === "function", "onInstalled must return a Promise so readBack awaits catalog reload");
+    await readbackPromise;
+    assert.equal(notifiedParent, 1);
+    assert.deepEqual(listCalls, [{ refresh: false }]);
+  } finally {
+    delete globalThis.__capturedSharedInstallProps;
+  }
+});

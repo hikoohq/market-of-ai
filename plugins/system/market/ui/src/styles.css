@@ -22,8 +22,6 @@
 @import "@hikoo-core/ai-weaver-ui/styles/terminal.css";
 @import "@hikoo-core/ai-weaver-ui/styles/progressive-guide.css";
 @import "@hikoo-core/ai-weaver-ui/styles/responsive.css";
-@import "./styles/identity-supply.css";
-@import "./styles/path-ux17.css";
 @import "./components/market.css";
 @import "./components/publish-drawer.css";
 

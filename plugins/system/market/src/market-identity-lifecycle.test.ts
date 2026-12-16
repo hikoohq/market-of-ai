@@ -23,6 +23,44 @@ function release(minor: number, document: Document) {
     entrypoints: { identity: 'identity.json' } }, { 'identity.json': JSON.stringify(document) });
 }
 
+test('identity upgrade write details omit incompatible model changes and keep the saved values', async t => {
+  const home = await temporaryHome(t);
+  const firstRelease = release(0, { ...first, model: 'old-model', reasoningEffort: 'low' });
+  const second = release(1, { ...first, model: 'new-model', reasoningEffort: 'high', description: 'Updated prompt guidance' });
+  const requests: string[] = [];
+  const host = { async callCapability(_: string, method: string, params: unknown) {
+    requests.push(method);
+    if (method === 'gateways.list') return { gateways: [{ id: 'model-gateway', name: 'Model Gateway', protocol: 'openai-responses',
+      authMode: 'none', configConfirmed: true }] };
+    if (method === 'harnesses.list') return {
+      harnesses: [{ id: 'codex-cli', targetId: 'codex-cli', name: 'Codex', available: true }],
+      adapters: [{ targetId: 'codex-cli', capabilities: { supportedModelProtocols: ['openai-responses'], reasoningEfforts: ['low'] } }],
+    };
+    if (method === 'gateways.canRunModel') return { status: (params as { modelId: string }).modelId === 'old-model' ? 'supported' : 'unsupported' };
+    return ownerRpc(home, method, params);
+  } } as PluginHostBridge;
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [firstRelease], [second]), host);
+  const seed = { ...pin(firstRelease), options: { harnesses: identityOptions(id).harnesses,
+    identities: { [id]: { supply: { mode: 'gateway' as const, gatewayId: 'model-gateway' } } } } };
+  const fresh = await installer.preview(seed);
+  assert.equal(fresh.ready, true, JSON.stringify(fresh.issues));
+  assert.equal((await installer.install({ ...seed, previewId: fresh.previewId })).ok, true);
+
+  requests.length = 0;
+  const upgrade = { ...pin(second), options: { choices: {
+    [id]: { model: 'use-upstream' as const, reasoningEffort: 'use-upstream' as const },
+  } } };
+  const preview = await installer.preview(upgrade);
+  assert.equal(preview.ready, true, JSON.stringify(preview.issues));
+  assert.deepEqual(preview.changes[0].fields, [{ path: 'description', before: first.description, after: 'Updated prompt guidance' }]);
+  assert.equal(preview.upgrades?.[0]?.compatibility?.model?.status, 'unsupported');
+  assert.equal(preview.upgrades?.[0]?.compatibility?.reasoningEffort?.status, 'unsupported');
+  assert.ok(requests.includes('gateways.list') && !requests.includes('identities.references'));
+  assert.equal((await installer.install({ ...upgrade, previewId: preview.previewId })).ok, true);
+  const saved = JSON.parse(await readFile(join(home, 'identities', 'architect-lead.json'), 'utf8'));
+  assert.deepEqual([saved.model, saved.reasoningEffort, saved.description], ['old-model', 'low', 'Updated prompt guidance']);
+});
+
 test('identity upgrades check the precise copy and current receipt, and export only selected public fields', async t => {
   const home = await temporaryHome(t);
   const firstRelease = release(0, { ...first, accountId: 'source-account', login: 'identity', permissionMode: 'full-access' });
@@ -76,10 +114,8 @@ test('identity upgrades check the precise copy and current receipt, and export o
     assert.equal((await installer.install({ ...request, previewId: preview.previewId })).ok, true);
   };
   const empty = await installer.preview(pin(firstRelease));
-  const slots = empty.initialSelections?.identities[0];
-  assert.deepEqual([empty.ready, slots?.harness.selected, slots?.supply.selected, slots?.model.selected], [false, null, null, null]);
-  const rejected = await installer.install({ ...pin(firstRelease), previewId: empty.previewId });
-  assert.equal(!rejected.ok && rejected.error.code, 'EXPLICIT_SELECTION_REQUIRED');
+  assert.equal(empty.ready, true);
+  assert.deepEqual(empty.reviews, []);
   await assert.rejects(readFile(receipts), { code: 'ENOENT' });
   await assert.rejects(readFile(path('architect-lead')), { code: 'ENOENT' });
   await install(requests[0]);
@@ -142,7 +178,6 @@ test('identity upgrades check the precise copy and current receipt, and export o
   assert.deepEqual(await readFile(receipts), receiptBefore);
   assert.deepEqual(await readFile(path('local-arch')), jsonFile(edited).bytes);
   const updated = await installer.preview(selectedRequest);
-  assert.equal(updated.initialSelections?.identities.length, 0);
   failReceipt = true;
   const failed = await installer.install({ ...selectedRequest, previewId: updated.previewId });
   assert.equal(!failed.ok && failed.error.code, 'RECEIPT_COMMIT_FAILED');

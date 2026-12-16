@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Button, usePaperToast, useUiBridge, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
-import type { MarketPackageType, MarketPin } from "@hikoo-plugins/system-shared/browser";
 import type { McpContribution, McpContributionPreview, McpValue } from "@hikoo-plugins/system-shared/browser";
 import type { IdentityContribution, IdentityContributionPreview } from "@hikoo-plugins/system-shared/browser";
 import {
@@ -11,12 +10,12 @@ import {
 } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
 import { MarketContributionOutput } from "./MarketContributionOutput.js";
-import { MarketOnePageUpgradePreview } from "./MarketOnePageUpgradePreview.js";
 
-export type FieldAction = (
-  | { mode: "merge"; localId: string; target: MarketPin; expectedBase?: MarketPin; workspace?: string }
-  | { mode: "contribution"; localId: string }
-) & { resource: "identity" | "mcp" | TemplateType };
+export type FieldAction = {
+  mode: "contribution";
+  localId: string;
+  resource: "identity" | "mcp" | TemplateType;
+};
 
 type ContributionPreview = McpContributionPreview | IdentityContributionPreview | TemplateContributionPreview;
 
@@ -29,50 +28,24 @@ function Value({ title, value, en }: { title: string; value: McpValue; en: boole
   );
 }
 
-function toMarketPackageType(resource: FieldAction["resource"]): MarketPackageType {
-  if (resource === "identity") return "identity_template";
-  return resource;
-}
-
 export function MarketFieldLifecycle({
   action,
   onClose,
-  onApplied,
   onBusy,
   onAuthorRevision,
-  onViewLocalIdentity,
   closeLabel,
   inline = false,
   stageMode = "revision",
 }: {
   action: FieldAction;
   onClose?: () => void;
-  onApplied?: () => void;
   onBusy: (busy: boolean) => void;
   onAuthorRevision?: (resource: FieldAction["resource"]) => void;
-  onViewLocalIdentity?: (localId: string) => void;
   closeLabel?: string;
   inline?: boolean;
   stageMode?: "revision" | "contribution";
 }) {
   const en = useUiLocale().startsWith("en");
-
-  if (action.mode === "merge") {
-    return (
-      <MarketOnePageUpgradePreview
-        pin={action.target}
-        localId={action.localId}
-        resourceType={toMarketPackageType(action.resource)}
-        expectedBase={action.expectedBase}
-        initialWorkspace={action.workspace}
-        closeLabel={closeLabel ?? (en ? "Back to preview" : "返回安装预览")}
-        onClose={onClose}
-        onApplied={onApplied}
-        onBusy={onBusy}
-        onViewLocalIdentity={onViewLocalIdentity}
-      />
-    );
-  }
 
   return (
     <MarketFieldContributionPicker

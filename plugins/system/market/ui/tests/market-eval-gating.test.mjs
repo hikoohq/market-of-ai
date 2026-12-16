@@ -94,7 +94,7 @@ test("MarketHubApp does not fold return navigation into tab:'evaluate' and Marke
   const hubSrc = readFileSync(marketSrc("MarketHubApp.tsx"), "utf8");
   assert.equal(hubSrc.includes('tab: "evaluate"'), false);
 
-  for (const rel of ["components/MarketInstallPanel.tsx", "components/MarketOnePageUpgradePreview.tsx"]) {
+  for (const rel of ["components/MarketInstallPanel.tsx"]) {
     const src = readFileSync(marketSrc(rel), "utf8");
     assert.equal(src.includes("isEvaluationFeatureEnabled()"), true, `${rel} must gate evaluation actions`);
   }

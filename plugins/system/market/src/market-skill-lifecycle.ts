@@ -14,7 +14,7 @@ import { sealedSkillEntry, type SkillContribution, type SkillContributionFile, t
   type SkillInstanceReceipt } from '@hikoo-plugins/system-shared';
 
 import { exportMarketResource } from './market-resource-adapters.js';
-import { instanceView } from './market-install-plan.js';
+import { instanceView } from './market-package-view.js';
 
 const fail = (code: MarketInstallErrorCode, message: string) => new MarketInstallError(code, message);
 const stale = () => fail('LOCAL_RESOURCE_CHANGED', '本机文件或安装记录在预览后发生变化，请重新预览。');

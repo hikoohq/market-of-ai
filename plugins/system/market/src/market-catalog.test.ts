@@ -2,9 +2,10 @@ import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { writeJsonAtomic } from '@hikoo-core/ai-tide-core';
+import { marketPackageCacheDir } from '@hikoo-core/ai-scroll-spec';
 import { temporaryHome } from './testing/home.js';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { MarketCatalog } from './market-catalog.js';
 import { hash, lockedPin, packageDigest } from '@hikoo-plugins/system-shared';
 import { fixtureRelease } from './testing/catalog.js';
@@ -17,9 +18,24 @@ function commit(dir: string, message: string) {
   git(dir, 'add', '.'); git(dir, 'commit', '-qm', message);
   return git(dir, 'rev-parse', 'HEAD');
 }
+async function traceGit(t: TestContext, dir: string) {
+  const file = join(dir, 'git.trace');
+  const previous = process.env.GIT_TRACE;
+  process.env.GIT_TRACE = file;
+  t.after(() => {
+    if (previous === undefined) delete process.env.GIT_TRACE;
+    else process.env.GIT_TRACE = previous;
+  });
+  await writeFile(file, '');
+  return async () => {
+    const trace = await readFile(file, 'utf8');
+    await writeFile(file, '');
+    return [...trace.matchAll(/built-in: git (cat-file|fetch|ls-tree)(?=\s|$)/g)].map(match => match[1]);
+  };
+}
 type TestPin = { id: string; version: string; commit_sha: string; content_sha256: string };
 
-test('the default local Git source serves sealed authors and preserves legacy provider provenance', async t => {
+test('the local Git source preserves provenance and repairs a tampered package cache', async t => {
   const dir = await temporaryHome(t), repo = join(dir, 'repo');
   git(dir, 'init', '-q', repo);
   const previous = process.env.HIKOO_MARKET_REPO;
@@ -56,12 +72,45 @@ test('the default local Git source serves sealed authors and preserves legacy pr
   await writeJsonAtomic(indexFile, index);
   commit(repo, 'Publish the catalog');
 
-  const catalog = new MarketCatalog(join(dir, 'home'));
+  const home = join(dir, 'home');
+  const catalog = new MarketCatalog(home);
   const listed = (await catalog.list()).items;
   assert.deepEqual(listed.find(row => row.id === skill.id)?.upstream, upstream);
   assert.deepEqual(listed.find(row => row.id === preset.id)?.upstream, legacy);
   const resolved = await catalog.resolve({ id: skill.id, version: skill.version, commit: head });
   assert.deepEqual(resolved.packages[0]?.upstream, upstream);
+
+  const commands = await traceGit(t, dir);
+  const pin = { id: preset.id, version: preset.version, commit: head };
+  const results = await Promise.all(Array.from({ length: 4 }, () => catalog.resolve(pin)));
+  const pkg = results[0].packages[0];
+  assert.ok(results.every(result => result.packages[0].content_sha256 === preset.content_sha256));
+  const cold = await commands();
+  assert.equal(cold.filter(command => command === 'ls-tree').length, 1);
+  assert.ok(!cold.includes('fetch'), cold.join(', '));
+  assert.deepEqual((await catalog.acceptedPackage(pin.id))?.pkg, pkg);
+  assert.deepEqual(await commands(), []);
+
+  const reopen = async () => {
+    const reader = new MarketCatalog(home, repo);
+    await reader.acceptedIndex();
+    assert.ok(!(await commands()).includes('fetch'));
+    return reader;
+  };
+  const diskReader = await reopen();
+  assert.deepEqual((await diskReader.resolve(pin)).packages[0], pkg);
+  assert.deepEqual(await commands(), []);
+
+  const file = join(marketPackageCacheDir(home), preset.content_sha256 + '.hpk');
+  const sealedFrame = await readFile(file);
+  const altered = Buffer.from(sealedFrame);
+  altered[altered.length - 1] ^= 1;
+  await writeFile(file, altered);
+  const repairingReader = await reopen();
+  assert.deepEqual((await repairingReader.resolve(pin)).packages[0], pkg);
+  const repair = await commands();
+  assert.ok(repair.includes('ls-tree') && !repair.includes('fetch'));
+  assert.deepEqual(await readFile(file), sealedFrame);
 
   await writeJsonAtomic(indexFile, { ...index, repo: 'example/different-market' });
   commit(repo, 'Read a different catalog identity');
@@ -104,12 +153,24 @@ test('cards use their sealed payload and a secretary keeps the identity name at 
     const id = type + 's/fixture-eval';
     return { ...root, ...base, id, path: id, type, entrypoints: { [type]: 'payload.txt' } };
   });
-  await jsonFile('manifest.json', { schema_version: '1.1', repo: 'hikoohq/market-of-ai', catalog_revision: 2,
+  const index = { schema_version: '1.1', repo: 'hikoohq/market-of-ai', catalog_revision: 2,
     head_sha: head, taxonomy_sha: hash(await readFile(join(repo, 'taxonomy.json'))).slice(0, 16), item_count: 4,
     releases: [base, latest, locked, ...assessments], rollbacks: [],
-    items: [...assessments, { ...latest, ...current }, { ...locked, ...secretary, card_profile: { identity_name: '忽略索引上的派生资料' } }] });
+    items: [...assessments, { ...latest, ...current }, { ...locked, ...secretary, card_profile: { identity_name: '忽略索引上的派生资料' } }] };
+  const home = join(dir, 'home');
+  const catalog = new MarketCatalog(home, repo);
+  const oldItems = [...assessments, { ...base, ...identity }, { ...locked, ...secretary }];
+  await jsonFile('manifest.json', { ...index, catalog_revision: 1, head_sha: first,
+    releases: [base, locked, ...assessments], items: oldItems });
+  commit(repo, 'Write the initial catalog');
+  assert.equal((await catalog.acceptedIndex()).catalog_revision, 1);
+
+  await jsonFile('manifest.json', index);
   commit(repo, 'Write the catalog');
-  const catalog = new MarketCatalog(join(dir, 'home'), repo);
+  const commands = await traceGit(t, dir);
+  const latestPin = { id: identityId, version: current.version, commit: head };
+  assert.equal((await catalog.resolve(latestPin)).catalog_revision, 2);
+  assert.equal((await commands()).filter(command => command === 'fetch').length, 1);
   const view = await catalog.list();
   const pin = { id: secretaryId, version: secretary.version, commit: first };
   assert.deepEqual(view.items.map(row => row.id), [identityId, secretaryId]);
@@ -123,6 +184,15 @@ test('cards use their sealed payload and a secretary keeps the identity name at 
   const card = view.items.find(row => row.id === identityId)?.card_profile;
   assert.equal(card?.kind, 'identity_template');
   assert.equal(card.model, 'new-model');
+
+  await jsonFile('manifest.json', { ...index, catalog_revision: 3, items: oldItems,
+    rollbacks: [{ id: identityId, from_version: current.version, to_version: identity.version, revision: 3, reason: '退回稳定版' }] });
+  commit(repo, 'Withdraw the new version');
+  await new MarketCatalog(home, repo).acceptedIndex(true);
+  await commands();
+  await assert.rejects(catalog.resolve(latestPin), /已撤回/);
+  assert.equal((await catalog.identityBase({ ...latestPin, content_sha256: latest.content_sha256 })).version, current.version);
+  assert.ok(!(await commands()).includes('fetch'));
 });
 
 test('market catalog projects template avatars and only secretary templates inherit identity avatars', async t => {

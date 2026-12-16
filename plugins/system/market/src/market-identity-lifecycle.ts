@@ -10,7 +10,7 @@ import { error, packageDocument } from '@hikoo-plugins/system-shared';
 import { receiptPath, receiptState } from '@hikoo-plugins/system-shared';
 
 import { exportMarketResource } from './market-resource-adapters.js';
-import { instanceView } from './market-install-plan.js';
+import { instanceView } from './market-package-view.js';
 
 const stale = () => error('LOCAL_RESOURCE_CHANGED', '本机身份或安装记录在预览后发生变化，请重新预览。');
 const unavailable = () => error('BASE_SNAPSHOT_UNAVAILABLE_OFFLINE', '无法核对所选身份副本的封存基线。请联网重试或另装一个副本。');

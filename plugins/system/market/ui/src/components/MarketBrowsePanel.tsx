@@ -153,7 +153,7 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
     try {
       const next = await bridge.invoke<MarketCatalogView>("market.list", { refresh });
       if (seq === request.current) {
-        if (refresh) lastRefreshAtRef.current = Date.now();
+        lastRefreshAtRef.current = Date.now();
         const previousCatalog = catalogRef.current;
         catalogRef.current = next;
         setCatalog(next);
@@ -222,7 +222,7 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
   }, [bridge, en, reloadAdopted, syncSelectionWithCatalog, toast]);
   useEffect(() => {
     if (!effectiveActive) return;
-    const timer = window.setTimeout(() => void reload(true), 0);
+    const timer = window.setTimeout(() => void reload(false), 0);
     return () => { window.clearTimeout(timer); loadingRef.current = false; request.current++; };
   }, [effectiveActive, reload]);
   useEffect(() => {
@@ -231,7 +231,7 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       if (loadingRef.current || busyRef.current || publicationOpenRef.current) return;
       if (Date.now() - lastRefreshAtRef.current < FOCUS_REFRESH_TTL_MS) return;
-      void reload(true);
+      void reload(false);
     };
     window.addEventListener("focus", onFocus);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", onFocus);
@@ -319,12 +319,9 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
         handleClearSelection();
         onReturnToPage(returnPageId);
       } : undefined;
-      return <MarketInstallPanel key={selection.sequence} pin={pin} subjectMeta={subjectMeta} active={effectiveActive && !loading} onSelect={handleSelectVersion}
+      return <MarketInstallPanel key={selection.sequence} pin={pin} subjectMeta={subjectMeta} active={effectiveActive} onSelect={handleSelectVersion}
         versions={catalog?.releases.filter(r => r.id === pin.id) || []}
-        autoOpenUpgradeOnFocus={selection.source === "focus"}
-        returnLabel={returnToOrigin ? (en ? "Back to previous page" : "返回原页面") : undefined}
-        onReturn={returnToOrigin}
-        onCancel={returnToOrigin ?? handleClearSelection} onBusy={handleBusy} onDirtyChange={handleDirtyChange} onInstalled={() => { onInstalled(); void reload(false); }}
+        onCancel={returnToOrigin ?? handleClearSelection} onBusy={handleBusy} onDirtyChange={handleDirtyChange} onInstalled={async () => { onInstalled(); await reload(false); }}
         onViewLocalIdentity={onViewLocalIdentity}
         onOpenPublishForCopy={(mode, localId) => { setPublicationLocalId(localId); setPublication(mode); }}
         onSkillContribution={() => setPublication("skillContribution")}

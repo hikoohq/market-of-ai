@@ -449,6 +449,13 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
           detail={
             detail ? (
               <div className="sp-market-detail-wrap">
+                {tier === "mobile" && onClearSelection && (
+                  <div className="market-mobile-back">
+                    <Button size="small" variant="quiet" disabled={busy} onClick={onClearSelection}>
+                      ← {en ? "List" : "返回列表"}
+                    </Button>
+                  </div>
+                )}
                 {selectedMissingFromCatalog ? (
                   <div className="sp-market-filter-notice" role="status">
                     <span>{en ? "This item is no longer in the catalog." : "该条目已不在当前目录中"}</span>

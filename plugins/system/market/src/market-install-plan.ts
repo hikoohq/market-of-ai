@@ -6,34 +6,32 @@ import {
   identityReceipt, localSlug, mcpReceipt, mcpWorkspace, publishedPurpose, requiresWorkspace, skillReceipt, templateReceipt,
   templateReceiptKey, templateSource, text, visibleMarketValue, MarketInstallError, type GatewayChoiceSource, type IdentityInstanceReceipt, type Installations, type MarketChange,
   type MarketDependencyChange, type MarketEffectiveOptions, type MarketExecutionStepResult, type MarketHarness,
-  type ExplicitSelectionSlot, type MarketHarnessRequirement, type MarketIdentityModelChoice, type MarketIdentitySupplyChoice,
-  type MarketInitialSelections, type MarketInstallOptions, type MarketIssue, type MarketPreviewPackage, type MarketProtocol,
+  type MarketInstallOptions, type MarketIssue, type MarketPreviewPackage, type MarketProtocol,
   type MarketRelease, type MarketResourceRef, type MarketReview, type MarketUpgradeCompatibility, type MarketUpgradeItem, type MergeChoice, type MergeFieldItem,
-  type MarketTemplateIdentityBindingChoice, type VerifiedMarketPackage,
+  type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
-import { forgetAdoptedCopy } from './market-adopted.js';
+import { forgetAdoptedCopy, pruneMissingPresets } from './market-adopted.js';
 import type { MarketCatalog } from './market-catalog.js';
-import { checkModel, checkReasoningEffort, identityReferences, modelFields, type AdapterCapabilities } from './market-compat-check.js';
+import { checkModel, checkReasoningEffort, modelFields, type AdapterCapabilities } from './market-compat-check.js';
 import { prepareMarketPlugin } from './market-install-plugins.js';
 import type { MarketInstallStep } from './market-install-steps.js';
 import { preparePreset, type SubscriptionTarget } from './market-install-presets.js';
 import { omitMarketFields, threeWayMerge } from './market-merge-engine.js';
 import { normalizeMcpForMarket } from './market-mcp-diff.js';
-import { describePackage } from './market-package-view.js';
+import { describeMcpSource, describePackage, instanceView, packageView } from './market-package-view.js';
 import {
-  applyMarketResource, boundDocument, dependenciesOf, exportMarketResource, marketResourceKind, packageResourceDocument,
+  applyMarketResource, boundDocument, dependenciesOf, exportMarketResource, identityRecommendations, marketResourceKind, packageResourceDocument,
   skillPackageFiles, type IdentityBindings, type MarketResourceExportResult, type ResourceApplyOptions, type ResourceType,
 } from './market-resource-adapters.js';
 
 type Registration = MarketHarness & { available?: boolean };
-export type MarketHarnesses = { harnesses: Registration[]; adapters?: { targetId: string; capabilities?: AdapterCapabilities }[] };
+type MarketHarnesses = { harnesses: Registration[]; adapters?: { targetId: string; capabilities?: AdapterCapabilities }[] };
 export type ReceiptWriter = (update: (state: Installations) => void) => Promise<void>;
 type Package = MarketPreviewPackage;
+type IdentityPreview = NonNullable<Package['identity']>;
 const pin = (pkg: Package) => ({ version: pkg.version, commit: pkg.commit, content_sha256: pkg.content_sha256 });
 const sameRelease = (base: ReturnType<typeof pin> | undefined, pkg: Package) => base?.version === pkg.version &&
   base.commit === pkg.commit && base.content_sha256 === pkg.content_sha256;
-const protocol = (value: unknown): MarketProtocol | undefined =>
-  value === 'openai-chat' || value === 'openai-responses' || value === 'anthropic-messages' ? value : undefined;
 
 function compatibleGatewayProtocols(gateway: GatewayChoiceSource | undefined, caps: AdapterCapabilities | undefined, required?: MarketProtocol) {
   if (!gateway) return;
@@ -42,10 +40,6 @@ function compatibleGatewayProtocols(gateway: GatewayChoiceSource | undefined, ca
   const declared = caps?.supportedModelProtocols;
   return declared && offered.filter(value => (!required || value === required) && declared.includes(value));
 }
-
-export function instanceView<T extends { baseDocument?: Document; bindings?: Document; dependencyLock?: unknown; installedFor?: string }>(
-  { baseDocument: _base, bindings: _bindings, dependencyLock: _lock, installedFor: _install, ...view }: T,
-) { return view; }
 
 export function resourceReceiptRows(state: Installations, type: ResourceType) {
   switch (type) {
@@ -73,19 +67,28 @@ function previewField(field: MergeFieldItem): MergeFieldItem {
     upstream: previewValue(field.path, field.upstream) };
 }
 
+function appliedFieldChanges(fields: MergeFieldItem[], choices: Record<string, MergeChoice>, candidate: Document): MarketChange['fields'] {
+  return fields.flatMap(({ id, path, local, upstream, defaultChoice }) => {
+    // The compatibility check can adjust the merged model and reasoning effort.
+    const choice = (Object.hasOwn(choices, id) ? choices[id] : undefined) ?? defaultChoice;
+    const after = modelFields.some(field => field === path) ? candidate[path]
+      : choice === 'use-upstream' ? upstream : local;
+    return equal(local, after) ? [] : [{ path, before: previewValue(path, local), after: previewValue(path, after) }];
+  });
+}
+
 export class MarketInstallPlan {
   readonly packages: Package[] = [];
-  readonly harnesses: MarketHarnessRequirement[] = [];
   readonly reviews: MarketReview[] = [];
   readonly issues: MarketIssue[] = [];
   readonly changes: MarketChange[] = [];
   readonly upgrades: MarketUpgradeItem[] = [];
   readonly steps: MarketInstallStep[] = [];
-  readonly revisions: Array<[MarketResourceRef, string | null]> = [];
+  readonly revisions: Array<[MarketResourceRef, string | null, ResourceApplyOptions?]> = [];
   readonly providerSelections: NonNullable<MarketEffectiveOptions['providers']> = {};
   readonly dependencyChanges: MarketDependencyChange[] = [];
-  readonly initialSelections: MarketInitialSelections = { identityBindings: [], identities: [], directSeats: [] };
   readonly plannedGateways = new Set<string>();
+  readonly gatewayRows: GatewayChoiceSource[] = [];
   prunedReceipts = false;
   private readonly claimed = new Map<string, string>();
   private readonly exports = new Map<string, Promise<MarketResourceExportResult>>();
@@ -94,16 +97,15 @@ export class MarketInstallPlan {
   private readonly toolCopies = new Map<string, Set<string>>();
   private readonly parentTools = new Map<string, Map<string, string>>();
   private readonly seats = new Map<string, string[]>();
+  private registrations?: Promise<MarketHarnesses>;
+  private loadingGateways?: Promise<void>;
   private workspace?: string;
 
   constructor(
     readonly home: string, readonly host: PluginHostBridge, readonly options: MarketInstallOptions,
-    private readonly registrations: MarketHarnesses, readonly gatewayRows: GatewayChoiceSource[],
     readonly subscriptionTargets: SubscriptionTarget[], readonly state: Installations,
     private readonly catalog: Pick<MarketCatalog, 'approvedBase'>, private readonly commit: ReceiptWriter,
-    private readonly allowCommunity: boolean, private readonly rootId: string,
-    private readonly localIdentities: Array<{ id: string; name: string; harnessId?: string; model?: string }>,
-    private readonly accounts: MarketInitialSelections['identities'][number]['supply']['accounts'],
+    private readonly allowCommunity: boolean,
   ) {}
 
   issue(pkg: Pick<Package, 'id'>, code: string, message: string, field?: string,
@@ -218,54 +220,63 @@ export class MarketInstallPlan {
         : native.community?.isolationSupport === 'unsupported' ? 'COMMUNITY_SANDBOX_UNSUPPORTED'
           : native.community?.trustIntent ? 'COMMUNITY_TRUST_REQUIRED'
             : info.action === 'downgrade-blocked' ? 'PLUGIN_ROLLBACK_REQUIRED' : 'PLUGIN_VERIFICATION_FAILED';
-      this.issue(pkg, code, native.reasons.join(' ') || 'Throne 未接受该官方归档。');
+      const messages = {
+        RELEASE_REVOKED_CRITICAL: '此版本因严重安全问题被撤销，无法安装。',
+        RELEASE_YANKED: '此版本已撤回，请选择其他版本。',
+        PUBLISHER_KEY_INACTIVE: '发布者的签名密钥已停用，请选择使用有效密钥签名的版本。',
+        COMMUNITY_SANDBOX_UNSUPPORTED: '当前系统无法提供此社区插件所需的运行隔离。',
+        COMMUNITY_TRUST_REQUIRED: native.community?.localTrustStatus === 'key-rotated'
+          ? '发布者已更换签名密钥，请复核发布者信任后再安装。'
+          : '请先复核并信任此发布者，再安装社区插件。',
+        PLUGIN_ROLLBACK_REQUIRED: '本机已安装较新版本。请在本机处理版本回退后重试。',
+        PLUGIN_VERIFICATION_FAILED: native.reasons.join(' ') || '宿主未能验证此插件归档。',
+      };
+      this.issue(pkg, code, messages[code]);
       return;
     }
-    const scope = [native.expectedActive, info.archiveSha256], label = info.pluginId + ' @ ' + info.version;
-    if (!native.same && native.community) this.review(pkg, target.id, 'auth', '允许执行该社区插件', label,
-      [...scope, native.community.catalogPublisherSpkiSha256]);
-    const allowAdapter = !native.same && type === 'harness_adapter' &&
-      this.review(pkg, target.id, 'tools', '允许安装并运行此 Harness 适配器', label, scope);
+    const needsInstall = !native.same || native.recoveryPending;
+    const confirmed = !needsInstall || !native.community || this.review(pkg, target.id, 'auth', '允许执行该社区插件',
+      info.pluginId + ' @ ' + info.version, [native.expectedActive, info.archiveSha256, native.community.catalogPublisherSpkiSha256]);
     this.change(pkg, target, native.same ? 'reuse' : native.expectedActive ? 'replace' : 'create',
       native.same ? [] : documentDifferences({ version: info.activeVersion, target: info.activeTarget }, { version: info.version, target: info.target }));
-    if (native.same && !native.recoveryPending && sameRelease(this.state.packages[pkg.id], pkg)) {
+    if (!needsInstall && sameRelease(this.state.packages[pkg.id], pkg)) {
       this.step(pkg, target, 'reuse', info.activeVersion);
       return;
     }
     this.step(pkg, target, info.activeVersion ? 'upgrade' : 'install', info.activeVersion, async () => {
-      if (!native.same || native.recoveryPending) await native.install(allowAdapter);
+      if (needsInstall) await native.install(type === 'harness_adapter' && confirmed);
       await this.commit(state => { state.packages[pkg.id] = { ...pin(pkg), targets: [target] }; });
       return undefined;
     });
   }
 
-  private requiredSlot<T>(pkg: Pick<Package, 'id'>, slotKey: string, selected: T | null | undefined, value: T | null, label: string): ExplicitSelectionSlot<T> {
-    if (selected === undefined || selected === null) this.issues.push({
-      code: 'EXPLICIT_SELECTION_REQUIRED', packageId: pkg.id, field: slotKey, message: '请显式选择此安装项。', retryable: true,
-    });
-    return { slotKey, required: true, selected: selected ?? null, recommended: { value, label } };
+  private harnessCatalog(): Promise<MarketHarnesses> {
+    return this.registrations ??= this.host.callCapability<MarketHarnesses>('hikoo.core', 'harnesses.list', {}, { pluginId: 'vortex.core' })
+      .catch(() => ({ harnesses: [] }));
   }
 
-  private harness(pkg: Package, key: string, targetId: string) {
-    const eligible = this.registrations.harnesses.filter(row => row.available === true);
-    const matching = eligible.filter(row => row.targetId === targetId);
+  private loadGateways() {
+    return this.loadingGateways ??= this.host.callCapability<{ gateways: GatewayChoiceSource[] }>('gateway', 'gateways.list', {})
+      .then(({ gateways }) => {
+        this.gatewayRows.push(...gateways);
+        if (pruneMissingPresets(this.state, gateways)) this.prunedReceipts = true;
+      }, () => undefined);
+  }
+
+  private async selectedHarness(pkg: Package, key: string) {
     const requested = this.options.harnesses?.[key];
-    const selected = requested ? eligible.find(row => row.id === requested) : undefined;
-    const suggested = matching.length === 1 ? matching[0] : undefined;
-    const display = (list: Registration[]) => list.map(({ id, targetId, name }) => ({ id, targetId, name }));
-    const matches = display(matching), alternatives = display(eligible.filter(row => row.targetId !== targetId));
-    const slot = this.requiredSlot(pkg, key, requested, suggested?.id ?? null, '模板推荐：' + (suggested?.name ?? targetId));
-    if (!this.harnesses.some(row => row.key === key)) {
-      this.harnesses.push({ key, packageId: pkg.id, targetId, harnessId: selected?.id, matches, alternatives });
-    }
-    if (requested && !selected) this.issue(pkg, 'HARNESS_UNAVAILABLE', '所选引擎 ' + requested + ' 当前不可用。', key);
-    if (selected && selected.targetId !== targetId) this.review(pkg, selected.id, 'engine', '跨引擎改绑', targetId + ' → ' + selected.targetId);
-    return { selected, suggested, slot, matches, alternatives };
+    if (!requested) return;
+    const { harnesses } = await this.harnessCatalog();
+    const harness = harnesses.find(row => row.id === requested && row.available === true);
+    if (!harness) this.issue(pkg, 'HARNESS_UNAVAILABLE', '所选引擎 ' + requested + ' 当前不可用。', key);
+    return harness;
   }
 
-  private capabilities(bindings: IdentityBindings) {
-    const target = bindings.targetId ?? this.registrations.harnesses.find(row => row.id === bindings.harness)?.targetId;
-    return this.registrations.adapters?.find(adapter => adapter.targetId === target)?.capabilities;
+  private async capabilities(bindings: IdentityBindings) {
+    if (!bindings.targetId && !bindings.harness) return;
+    const { harnesses, adapters } = await this.harnessCatalog();
+    const target = bindings.targetId ?? harnesses.find(row => row.id === bindings.harness)?.targetId;
+    return adapters?.find(adapter => adapter.targetId === target)?.capabilities;
   }
 
   private checkTools(pkg: Package, doc: Document, caps?: AdapterCapabilities) {
@@ -276,92 +287,53 @@ export class MarketInstallPlan {
       this.issue(pkg, 'MCP_UNSUPPORTED', '当前引擎不支持此身份引用的 MCP。', 'tools');
   }
 
-  private async initialIdentity(pkg: Package, release: VerifiedMarketPackage, ref: MarketResourceRef, source: Document, document: Document) {
-    const recommended = checkId(fields(release.manifest.compat).target_id);
-    const prefix = 'identity:' + pkg.id + ':', harnessKey = prefix + 'harness';
-    const harnesses = this.harness(pkg, harnessKey, recommended);
-    const harness = harnesses.selected, hintHarness = harness ?? harnesses.suggested;
+  private async initialIdentity(pkg: Package, identity: IdentityPreview, document: Document) {
+    const harness = await this.selectedHarness(pkg, 'identity:' + pkg.id + ':harness');
+    const recommendedPermissionMode = identity.recommendedPermissionMode;
+    if (!harness) {
+      if (recommendedPermissionMode === 'read-only') document.permissionMode = recommendedPermissionMode;
+      return;
+    }
     const selected = this.options.identities?.[pkg.id];
-    const preset = text(fields(release.manifest.model_tier_binding).recommended_config);
-    const presetGateway = this.packages.find(row => row.id === preset && pkg.dependency_lock.some(dep => dep.id === row.id))?.defaultGatewayId;
-    const gatewayId = selected?.supply?.mode === 'gateway' ? selected.supply.gatewayId : undefined;
-    const accountId = selected?.supply?.mode === 'account' ? selected.supply.accountId : undefined;
+    const supply = selected?.supply;
+    const gatewayId = supply?.mode === 'gateway' ? supply.gatewayId : undefined;
+    const accountId = supply?.mode === 'account' ? supply.accountId : undefined;
+    if (gatewayId) await this.loadGateways();
     const gateway = this.gatewayRows.find(row => row.id === gatewayId);
-    const required = protocol(fields(release.manifest.gateway_requirements).protocol);
-    const caps = this.capabilities({ targetId: hintHarness?.targetId });
-    const protocols = (row: GatewayChoiceSource | undefined) => compatibleGatewayProtocols(row, caps, required);
-    const supported = protocols(gateway);
-    const gatewayProtocol = supported?.[0] ?? (supported === undefined
-      ? required ?? (gateway && getGatewayIngressProtocols(gateway)[0]) : undefined);
-    const recommendedGateway = presetGateway ?? text(source.gateway);
-    const suggestedModel = text(source.model);
-    const gatewayHint = this.gatewayRows.find(row => row.id === recommendedGateway
-      && protocols(row)?.length !== 0 && gatewayAuthorized(row, this.gatewayRows, suggestedModel));
-    const supplyHint: MarketIdentitySupplyChoice | null = gatewayHint ? { mode: 'gateway', gatewayId: gatewayHint.id }
-      : !required && !recommendedGateway ? { mode: 'native' } : null;
-    const modelHintGateway = gatewayId ?? gatewayHint?.id;
-    const modelHintCheck = suggestedModel && hintHarness && !this.plannedGateways.has(modelHintGateway ?? '') && await checkModel(this.host, undefined, suggestedModel, caps,
-      { gateway: modelHintGateway }, protocols(gatewayId ? gateway : gatewayHint));
-    const modelHint: MarketIdentityModelChoice | null = !suggestedModel ? { mode: 'engine-default' }
-      : modelHintCheck && modelHintCheck.status === 'supported' ? { mode: 'explicit', model: suggestedModel } : null;
-    const model = selected?.modelChoice?.mode === 'explicit' ? selected.modelChoice.model : undefined;
-    const effortHint = text(source.reasoningEffort), effortValues = caps?.reasoningEfforts ?? [];
-    const reasoningEffort = selected?.reasoningEffortChoice ?? undefined;
-    const showEffort = Boolean(effortHint && effortValues.length);
-    const reasoningSlot = showEffort ? {
-      ...this.requiredSlot(pkg, prefix + 'reasoningEffort', reasoningEffort, effortValues.includes(effortHint!) ? effortHint! : null,
-        '模板推荐：' + effortHint), supportedValues: [...effortValues],
-    } : undefined;
-    this.initialSelections.identities.push({
-      packageId: pkg.id, name: pkg.name, localId: ref.id, harnessKey, usedBySeats: this.seats.get(pkg.id),
-      harness: { ...harnesses.slot, matches: harnesses.matches, alternatives: harnesses.alternatives },
-      supply: { ...this.requiredSlot(pkg, prefix + 'supply', selected?.supply, supplyHint, '模板推荐：' + (gatewayHint?.name ?? recommendedGateway ?? '原生登录')),
-        allowNative: !required, gateways: this.gateways().filter(row => {
-          const gateway = this.gatewayRows.find(gateway => gateway.id === row.id);
-          return gateway && protocols(gateway)?.length !== 0;
-        }), accounts: this.accounts.filter(row => !hintHarness || row.targetId === hintHarness.targetId) },
-      model: { ...this.requiredSlot(pkg, prefix + 'model', selected?.modelChoice, modelHint, '模板推荐：' + (suggestedModel ?? '由引擎决定')),
-        canOverrideModel: caps?.modelOverride ?? true, allowEngineDefault: true, suggestedModels: suggestedModel ? [suggestedModel] : undefined },
-      reasoningEffort: reasoningSlot,
-    });
-    const permission = source.recommendedPermissionMode;
-    const recommendedPermissionMode = permission === 'read-only' || permission === 'edits' || permission === 'full-access' ? permission : undefined;
+    const caps = await this.capabilities({ targetId: harness.targetId });
+    const protocols = compatibleGatewayProtocols(gateway, caps, identity.protocol);
+    const modelChoice = selected?.modelChoice;
+    if (modelChoice?.mode === 'explicit') document.model = modelChoice.model;
+    if (modelChoice?.mode === 'engine-default') delete document.model;
+    if (selected?.reasoningEffortChoice !== undefined) {
+      if (selected.reasoningEffortChoice === null) delete document.reasoningEffort;
+      else document.reasoningEffort = selected.reasoningEffortChoice;
+    }
+    const model = text(document.model), reasoningEffort = text(document.reasoningEffort);
     const applyRecommendedPermission = Boolean(selected?.applyRecommendedPermission);
-    pkg.identity = { model, reasoningEffort, login: 'harness', gatewayId, protocol: gatewayProtocol, loginModes: ['harness'],
-      canOverrideModel: caps?.modelOverride ?? true, reasoningEfforts: caps?.reasoningEfforts ? [...caps.reasoningEfforts] : undefined,
-      recommendedPermissionMode, applyRecommendedPermission };
-    if (!harness || !selected?.supply || !selected.modelChoice) return;
+    Object.assign(identity, { model, reasoningEffort, gatewayId, canOverrideModel: caps?.modelOverride ?? true,
+      reasoningEfforts: caps?.reasoningEfforts ? [...caps.reasoningEfforts] : undefined, applyRecommendedPermission });
     if (gatewayId && !gateway) this.issue(pkg, 'GATEWAY_NOT_FOUND', '所选网关不存在。', 'gatewayId');
-    if (required && !gatewayId) this.issue(pkg, 'GATEWAY_REQUIRED', '模板需要选择已认证的兼容网关。', 'gatewayId');
-    if (gateway && supported?.length === 0) this.issue(pkg, 'GATEWAY_PROTOCOL_MISMATCH', '网关协议与所选引擎或模板不兼容。', 'gatewayId');
+    if (gateway && protocols?.length === 0) this.issue(pkg, 'GATEWAY_PROTOCOL_MISMATCH', '网关协议与所选引擎或模板不兼容。', 'gatewayId');
     if (gateway && !gatewayAuthorized(gateway, this.gatewayRows, model)) {
       const message = gateway.entryKind === 'group' && model ? '所选模型没有已授权的可用路线。' : '所选网关需要完成认证或确认。';
       this.issue(pkg, 'GATEWAY_AUTH_REQUIRED', message, 'gatewayId');
     }
-    if (harness.targetId !== recommended) {
-      if (!caps) this.issue(pkg, 'HARNESS_CAPABILITIES_UNKNOWN', '无法核实所选适配器的能力。');
-      this.review(pkg, ref.id, 'model', '模型', model ?? '由引擎决定', harness.id);
-      this.review(pkg, ref.id, 'reasoning', '推理强度', reasoningEffort ?? '由引擎决定', harness.id);
-      this.review(pkg, ref.id, 'auth', '登录与认证', gatewayId ?? accountId ?? 'Harness 原生登录', harness.id);
-      this.review(pkg, ref.id, 'protocol', '网关协议', gatewayProtocol ?? '原生会话', harness.id);
-    }
     this.checkTools(pkg, document, caps);
-    if (model) document.model = model; else delete document.model;
-    if (reasoningEffort) document.reasoningEffort = reasoningEffort; else delete document.reasoningEffort;
-    const bindings = { harness: harness.id, targetId: harness.targetId, gateway: gatewayId, accountId,
+    const bindings = { harness: harness.id, gateway: gatewayId, accountId,
       permissionMode: recommendedPermissionMode === 'read-only' || applyRecommendedPermission ? recommendedPermissionMode : undefined };
-    return { bindings, protocols: supported };
+    return { bindings, targetId: harness.targetId, protocols };
   }
 
   private async checkCompatibility(item: MarketUpgradeItem, bindings: IdentityBindings, current: Document | null,
     candidate: Document, choices: Record<string, MergeChoice>, install: boolean, selectedProtocols?: readonly MarketProtocol[]) {
-    const caps = this.capabilities(bindings);
+    const caps = await this.capabilities(bindings);
+    if (bindings.gateway) await this.loadGateways();
     const gateway = this.gatewayRows.find(row => row.id === bindings.gateway);
     const gatewayName = gateway?.name;
     const protocols = selectedProtocols ?? compatibleGatewayProtocols(gateway, caps);
     const { harness, targetId, gateway: gatewayId, accountId } = bindings;
     item.compatibility = { localBindings: { harness, targetId, gateway: gatewayId, gatewayName, accountId } };
-    if (!install) item.references = await identityReferences(this.host, item.localId);
     for (const field of modelFields) {
       const row = item.fields.find(row => row.path === field);
       const currentValue = text(current?.[field]);
@@ -500,48 +472,50 @@ export class MarketInstallPlan {
       const selected = this.options.identityBindings?.[dep.id];
       if ((selected?.mode === 'use-existing' ? this.options.rejectDependencies?.includes(dep.id) : rejected.has(dep.id))) continue;
       const sameCopies = await this.copies('identity_template', dep.id);
-      if (before.some(prior => prior.id === dep.id)) {
-        const historicalId = receipt?.bindings?.[dep.id];
-        if (historicalId) this.identityTargets.set(dep.id, { id: historicalId, reuse: !sameCopies.some(copy => copy.localId === historicalId) });
+      const requested = this.options.localIds?.[dep.id];
+      const explicitCopy = requested && selected?.mode !== 'install-new' && sameCopies.find(row => row.localId === requested);
+      if (explicitCopy) {
+        this.identityTargets.set(dep.id, { id: explicitCopy.localId, reuse: true });
         continue;
       }
-      const eligible = this.localIdentities.map(row => ({
-        localId: row.id, name: row.name, harness: row.harnessId, model: row.model,
-        fromSameMarket: sameCopies.some(copy => copy.localId === row.id),
-      }));
-      const preferred = eligible.filter(row => row.fromSameMarket);
-      const recommended: MarketTemplateIdentityBindingChoice = preferred.length === 1
-        ? { mode: 'use-existing', localId: preferred[0].localId } : { mode: 'install-new' };
-      this.initialSelections.identityBindings.push({ depMarketId: dep.id, name: localSlug(dep.id), usedBySeats: this.seats.get(dep.id),
-        slot: this.requiredSlot(root, 'template:' + dep.id + ':binding', selected, recommended,
-          '模板推荐：' + (preferred.length === 1 ? preferred[0].name : '安装新身份')), localIdentityOptions: eligible });
+      const historicalId = !requested && before.some(prior => prior.id === dep.id) ? receipt?.bindings?.[dep.id] : undefined;
+      if (historicalId && (await this.snapshot('identity_template', historicalId)).exists) {
+        this.identityTargets.set(dep.id, { id: historicalId, reuse: !sameCopies.some(copy => copy.localId === historicalId) });
+        continue;
+      }
       if (selected?.mode === 'use-existing') {
         this.identityTargets.set(dep.id, { id: selected.localId, reuse: true });
-      } else {
-        const resumed = sameCopies.find(row => 'installedFor' in row && row.installedFor === anchor);
-        const base = localSlug(dep.id);
-        const existing = await this.snapshot('identity_template', base);
-        const proposed = this.options.localIds?.[dep.id] ?? resumed?.localId ?? (existing.exists && sameCopies.length
-          ? await this.alternative({ kind: 'identity', id: base }, candidate => this.occupied('identity_template', candidate)) : base);
-        this.identityTargets.set(dep.id, { id: proposed, installFor: anchor });
+        continue;
       }
+      const base = localSlug(dep.id);
+      if (!requested && selected?.mode !== 'install-new' && sameCopies.length) {
+        const preferred = sameCopies.find(row => row.localId === base) ?? sameCopies[0];
+        this.identityTargets.set(dep.id, { id: preferred.localId, reuse: true });
+        continue;
+      }
+      const resumed = sameCopies.find(row => row.installedFor === anchor);
+      const proposed = requested ?? resumed?.localId ?? (sameCopies.length && (await this.snapshot('identity_template', base)).exists
+        ? await this.alternative({ kind: 'identity', id: base }, candidate => this.occupied('identity_template', candidate)) : base);
+      this.identityTargets.set(dep.id, { id: proposed, installFor: anchor });
     }
   }
 
-  private localOptions(pkg: Package, type: ResourceType, source: Document, candidate: Document, previous: Document | null): ResourceApplyOptions {
+  private async localOptions(pkg: Package, type: ResourceType, source: Document, candidate: Document, previous: Document | null): Promise<ResourceApplyOptions> {
     if (type === 'group_template') {
       const known = new Set(Array.isArray(previous?.members) ? previous.members.map(member => fields(member).id) : []);
-      const next = Array.isArray(candidate.members) ? candidate.members.map(fields) : [];
-      const initialMemberHarnesses = Object.fromEntries((Array.isArray(source.members) ? source.members : []).flatMap(raw => {
+      const direct = new Set((Array.isArray(candidate.members) ? candidate.members.map(fields) : [])
+        .filter(member => !member.identity && !known.has(member.id)).map(member => member.id));
+      const recommendedMemberHarnesses: Record<string, string> = {}, initialMemberHarnesses: Record<string, string> = {};
+      for (const raw of Array.isArray(source.members) ? source.members : []) {
         const member = fields(raw);
-        if (!member.harness || known.has(member.id) || !next.some(row => row.id === member.id && !row.identity)) return [];
-        const memberId = checkId(member.id), targetId = checkId(member.harness), key = 'template:' + pkg.id + ':member:' + memberId + ':harness';
-        const { selected, slot, matches, alternatives } = this.harness(pkg, key, targetId);
-        this.initialSelections.directSeats.push({ key, packageId: pkg.id, memberId, memberName: text(member.name) ?? memberId,
-          targetId, slot, matches, alternatives });
-        return selected ? [[memberId, selected.id]] : [];
-      }));
-      return Object.keys(initialMemberHarnesses).length ? { initialMemberHarnesses } : {};
+        if (!member.harness || member.identity || !direct.has(member.id)) continue;
+        const id = checkId(member.id);
+        recommendedMemberHarnesses[id] = checkId(member.harness);
+        const selected = await this.selectedHarness(pkg, 'template:' + pkg.id + ':member:' + id + ':harness');
+        if (selected) initialMemberHarnesses[id] = selected.id;
+      }
+      return { ...(Object.keys(recommendedMemberHarnesses).length && { recommendedMemberHarnesses }),
+        ...(Object.keys(initialMemberHarnesses).length && { initialMemberHarnesses }) };
     }
     if (type === 'secretary_template' && !previous) return { initialLocalOptions: {
       memory: typeof source.memory === 'string' ? source.memory : undefined,
@@ -569,6 +543,14 @@ export class MarketInstallPlan {
   private async resource(pkg: Package, release: VerifiedMarketPackage, type: ResourceType, blocked: string[]) {
     const source = packageResourceDocument(release, type);
     describePackage(pkg, source, this.packages, this.options);
+    const bindings = this.bindings(release);
+    const recommendations = type === 'identity_template' ? identityRecommendations(release, source, bindings) : undefined;
+    const identity: IdentityPreview | undefined = recommendations && {
+      model: recommendations.model, reasoningEffort: recommendations.reasoningEffort, protocol: recommendations.gatewayProtocol,
+      recommendedPermissionMode: recommendations.permissionMode, login: 'harness', loginModes: ['harness'], canOverrideModel: true,
+      applyRecommendedPermission: false,
+    };
+    if (identity) pkg.identity = identity;
     const rows = resourceReceiptRows(this.state, type), target = this.identityTargets.get(pkg.id);
     const explicit = this.requestedId(pkg.id);
     const toolCopies = this.toolCopies.get(pkg.id);
@@ -593,6 +575,12 @@ export class MarketInstallPlan {
     let local = blocked.length ? undefined : await this.snapshot(type, id);
     const receipt = Object.hasOwn(rows, resourceKey(type, id)) ? rows[resourceKey(type, id)] : undefined;
     const own = receipt?.marketId === pkg.id ? receipt : undefined;
+    if (local && target?.reuse) {
+      if (!local.exists) throw error('IDENTITY_NOT_FOUND', '所选本机身份不存在。');
+      this.revisions.push([ref, local.revision]);
+      this.reuse(pkg, ref, own?.base.version);
+      return;
+    }
     const historical = own && !sameRelease(own.base, pkg) && (!own.baseDocument || !own.dependencyLock)
       ? await this.catalog.approvedBase({ id: own.marketId, ...own.base }, type) : undefined;
     const before = own?.dependencyLock ?? (historical ? dependenciesOf(historical) : own ? dependenciesOf(release) : []);
@@ -605,12 +593,6 @@ export class MarketInstallPlan {
       return;
     }
     if (!local) return;
-    if (target?.reuse) {
-      if (!local.exists) throw error('IDENTITY_NOT_FOUND', '所选本机身份不存在。');
-      this.revisions.push([ref, local.revision]);
-      this.reuse(pkg, ref, own?.base.version);
-      return;
-    }
     if (local.exists && !this.matchesReceipt(pkg.id, own)) {
       this.revisions.push([ref, local.revision]);
       if (toolCopies?.has(id)) return this.reuse(pkg, ref);
@@ -624,12 +606,10 @@ export class MarketInstallPlan {
       if (ref.id !== id) local = await this.snapshot(type, ref.id);
     }
     this.claim(pkg, ref);
-    this.revisions.push([ref, local.revision]);
     const baseReceipt = local.exists ? own : undefined;
     if (baseReceipt && !sameRelease(baseReceipt.base, pkg) && compareVersion(pkg.version, baseReceipt.base.version) <= 0)
       throw error('MARKET_DOWNGRADE_BLOCKED', '请选择更新的封存版本，或另装一个副本。');
 
-    const bindings = this.bindings(release);
     const missing = dependenciesOf(release).find(dep => !Object.hasOwn(bindings, dep.id));
     if (missing) {
       if (!this.issues.some(issue => issue.packageId === missing.id) &&
@@ -643,14 +623,7 @@ export class MarketInstallPlan {
     const base = prior ? boundDocument(type, ref.id, prior, oldBindings, false) : null;
     let current = local.document;
     const savedWorkspace = type === 'mcp' ? this.state.mcpInstances[id]?.resolvedWorkspace : undefined;
-    let workspace: string | undefined;
-    if (type === 'mcp') {
-      pkg.requiresWorkspace = requiresWorkspace(source);
-      pkg.requiresAuthorization = Object.entries(fields(source.headers)).some(([key, value]) =>
-        key.toLowerCase() === 'authorization' && value && typeof value === 'object' && Object.hasOwn(value, '$secret'));
-      if (current && base) current = normalizeMcpForMarket(base, current, localSlug(pkg.id), ref.id, savedWorkspace);
-      if (pkg.requiresWorkspace) this.workspace = workspace = await mcpWorkspace(this.options.workspace ?? savedWorkspace);
-    }
+    if (type === 'mcp' && current && base) current = normalizeMcpForMarket(base, current, localSlug(pkg.id), ref.id, savedWorkspace);
 
     const install = !local.exists;
     const merge = threeWayMerge({ base, local: current, remote, excludedFields: local.excludedFields,
@@ -665,37 +638,56 @@ export class MarketInstallPlan {
       return choice || !field.defaultChoice ? [[field.id, choice ?? 'keep-local']] : [];
     }));
     const candidate = merge.apply(provisional);
-    const applyOptions = this.localOptions(pkg, type, source, candidate, current);
-    if (type === 'identity_template' && install) {
-      const initial = await this.initialIdentity(pkg, release, ref, source, candidate);
-      if (!initial) return;
-      const { bindings: { harness, gateway, accountId, permissionMode }, protocols } = initial;
-      applyOptions.initialBindings = { harness, gateway, accountId, permissionMode };
-      await this.checkCompatibility(item, initial.bindings, null, candidate, provisional, true, protocols);
-    } else if (type === 'identity_template') {
-      const localBindings = local.localBindings ?? {};
-      await this.checkCompatibility(item, localBindings, current, candidate, provisional, false);
-      if (!equal(candidate.tools, current?.tools)) this.checkTools(pkg, candidate, this.capabilities(localBindings));
+    const applyOptions = await this.localOptions(pkg, type, source, candidate, current);
+    if (type === 'mcp') {
+      pkg.mcpSource = describeMcpSource(candidate);
+      pkg.requiresWorkspace = requiresWorkspace(candidate);
+      pkg.requiresAuthorization = Object.entries(fields(candidate.headers)).some(([key, value]) =>
+        key.toLowerCase() === 'authorization' && value && typeof value === 'object' && Object.hasOwn(value, '$secret'));
+      if (pkg.requiresWorkspace) this.workspace = applyOptions.workspace = await mcpWorkspace(this.options.workspace ?? savedWorkspace);
     }
-    if (workspace) applyOptions.workspace = workspace;
-    const changed = install || !equal(candidate, omitMarketFields(current, local.excludedFields)) || Boolean(workspace && workspace !== savedWorkspace);
+    if (recommendations && identity) {
+      applyOptions.marketRecommendations = recommendations;
+      if (install) {
+        const initial = await this.initialIdentity(pkg, identity, candidate);
+        if (initial) {
+          applyOptions.initialBindings = initial.bindings;
+          await this.checkCompatibility(item, { ...initial.bindings, targetId: initial.targetId }, null, candidate, provisional, true, initial.protocols);
+        }
+      } else {
+        const localBindings = local.localBindings ?? {};
+        await this.checkCompatibility(item, localBindings, current, candidate, provisional, false);
+        if (!equal(candidate.tools, current?.tools)) this.checkTools(pkg, candidate, await this.capabilities(localBindings));
+      }
+    }
+    const { workspace } = applyOptions;
+    this.revisions.push([ref, local.revision, applyOptions]);
+    const documentChanged = install || !equal(candidate, omitMarketFields(current, local.excludedFields)) || Boolean(workspace && workspace !== savedWorkspace);
+    let changed = documentChanged;
+    if (!changed && type === 'identity_template' && baseReceipt && !sameRelease(baseReceipt.base, pkg)) {
+      const releasedBase = historical ?? await this.catalog.approvedBase({ id: baseReceipt.marketId, ...baseReceipt.base }, type);
+      const prior = identityRecommendations(releasedBase, packageResourceDocument(releasedBase, type), oldBindings);
+      changed = !equal(applyOptions.marketRecommendations, prior);
+    }
     if (changed && (local.readOnlyNative || local.localMeta?.readOnlyNative)) throw error('HARNESS_ASSET_READONLY', '原生只读资源请另装一个副本。');
-    this.change(pkg, ref, install ? 'create' : changed ? 'replace' : 'reuse', item.fields.filter(field => field.kind !== 'local')
-      .map(field => ({ path: field.path, before: field.local, after: field.upstream })));
+    this.change(pkg, ref, install ? 'create' : changed ? 'replace' : 'reuse', appliedFieldChanges(merge.fields, provisional, candidate));
     if (!changed && sameRelease(baseReceipt?.base, pkg)) {
       this.step(pkg, ref, 'reuse', baseReceipt?.base.version);
       return;
     }
-    if (!changed && baseReceipt) item.status = 'fast-forward';
-    if (changed && pkg.id !== this.rootId && (type === 'skill' || type === 'mcp'))
-      this.review(pkg, ref.id, 'tools', '采用依赖', pkg.name, pkg.content_sha256);
+    if (!documentChanged && baseReceipt) item.status = 'fast-forward';
+    if (changed && type === 'mcp' && pkg.source === 'community') {
+      const { transport, command, url } = pkg.mcpSource ?? {};
+      const details = [transport, command ?? url, pkg.ownerGithub && '@' + pkg.ownerGithub].filter(Boolean).join(' · ');
+      this.review(pkg, ref.id, 'tools', '允许安装此社区 MCP', details, [pkg.content_sha256, local.revision, workspace, candidate]);
+    }
 
     this.step(pkg, ref, install ? 'install' : 'upgrade', baseReceipt?.base.version, async () => {
       const initialGateway = applyOptions.initialBindings?.gateway;
       if (initialGateway && this.plannedGateways.has(initialGateway) && text(candidate.model)) {
-        const caps = this.capabilities(applyOptions.initialBindings ?? {});
+        const caps = await this.capabilities(applyOptions.initialBindings ?? {});
         const gateway = this.gatewayRows.find(row => row.id === initialGateway);
-        const required = protocol(fields(release.manifest.gateway_requirements).protocol);
+        const required = applyOptions.marketRecommendations?.gatewayProtocol;
         const check = await checkModel(this.host, undefined, text(candidate.model), caps,
           { gateway: initialGateway }, compatibleGatewayProtocols(gateway, caps, required));
         if (check?.status === 'unsupported') throw error('MODEL_UNSUPPORTED', check.message ?? '新建网关不支持所选模型。');
@@ -709,7 +701,7 @@ export class MarketInstallPlan {
         if (type === 'skill') {
           const files = skillPackageFiles(release).map(file => ({ path: file.path, bytes: file.bytes, mode: file.mode === '100755' ? 0o700 : 0o600 }));
           state.skillInstances[ref.id] = { ...skillReceipt(release, ref.id, { kind: 'directory', files, directories: [] }), ...metadata };
-        } else if (type === 'mcp') state.mcpInstances[ref.id] = { ...mcpReceipt(release, ref.id, source, workspace ?? savedWorkspace), ...metadata };
+        } else if (type === 'mcp') state.mcpInstances[ref.id] = { ...mcpReceipt(release, ref.id, source, workspace), ...metadata };
         else if (type === 'identity_template') state.identityInstances[ref.id] = { ...identityReceipt(release, ref.id), ...metadata,
           installedFor: target?.installFor ?? this.state.identityInstances[ref.id]?.installedFor };
         else state.templateInstances[templateReceiptKey(type, ref.id)] = { ...templateReceipt(release, type, ref.id, bindings), ...metadata };
@@ -750,9 +742,7 @@ export class MarketInstallPlan {
     for (const release of releases) {
       if (!included.has(release.id)) continue;
       const type = release.manifest.type;
-      const pkg: Package = { id: release.id, version: release.version, commit: release.commit_sha, content_sha256: release.content_sha256,
-        dependency_lock: release.dependency_lock, type, name: release.manifest.name, summary: release.manifest.summary, targets: [],
-        ...(release.upstream ? { upstream: release.upstream } : {}) };
+      const pkg = packageView(release);
       this.packages.push(pkg);
       const purpose = publishedPurpose(release);
       if (purpose) pkg.publishedPurpose = purpose.summary;
@@ -764,6 +754,7 @@ export class MarketInstallPlan {
           else if (type === 'provider_preset') {
             const source = templateSource(release, type);
             describePackage(pkg, source, this.packages, this.options);
+            await this.loadGateways();
             await preparePreset(this, pkg, source);
           } else await this.plugin(pkg, release, type);
         } else await this.resource(pkg, release, type, rejectedDependencies);
@@ -776,7 +767,7 @@ export class MarketInstallPlan {
   }
 
   displayOptions(): MarketEffectiveOptions {
-    return { workspace: this.workspace ?? this.options.workspace,
+    return { workspace: this.workspace,
       providers: Object.keys(this.providerSelections).length ? this.providerSelections : undefined, routes: this.options.routes };
   }
 

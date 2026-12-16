@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { isEvaluationFeatureEnabled } from "@hikoo-core/ai-law-contracts";
 import {
   Button,
@@ -6,10 +6,10 @@ import {
   useUiBridge,
   useUiLocale,
   type MarketInstaller,
+  type MarketTarget,
 } from "@hikoo-core/ai-weaver-ui/react";
 import type {
   MarketInstallResult,
-  MarketPackageType,
   MarketPin,
   MarketPreview,
   MarketPreviewPackage,
@@ -19,8 +19,6 @@ import { assessmentSubjectType, PURPOSE_LABEL } from "@hikoo-plugins/system-shar
 import { errorText } from "../identity-model.js";
 import { MarketSkillLifecycle, type SkillAction } from "./MarketSkillLifecycle.js";
 import { MarketFieldLifecycle, type FieldAction } from "./MarketFieldLifecycle.js";
-import { MarketOnePageUpgradePreview } from "./MarketOnePageUpgradePreview.js";
-import { isOnePageManagedType, isProviderPresetType, previewNeedsOnePageUpgrade } from "./market-upgrade-model.js";
 import type { MarketPublicationMode } from "./MarketPublicationPanel.js";
 import { resolveUpstreamAttribution } from "../upstream-attribution.js";
 import { UpstreamDetailCard } from "./UpstreamAttributionView.js";
@@ -33,24 +31,15 @@ interface SubjectOverviewMeta {
 
 type EvaluationMode = "run" | "import";
 
-interface UpgradeAction {
-  pin: MarketPin;
-  localId?: string;
-  resourceType?: MarketPackageType;
-  workspace?: string;
-}
-
 interface Props {
   pin: MarketPin;
   subjectMeta?: SubjectOverviewMeta;
   versions: MarketRelease[];
+  initialLocalId?: string;
   onSelect: (pin: MarketPin) => void;
   active: boolean;
   onCancel: () => void;
-  onReturn?: () => void;
-  returnLabel?: string;
-  autoOpenUpgradeOnFocus?: boolean;
-  onInstalled: () => void;
+  onInstalled: () => void | Promise<void>;
   onBusy: (busy: boolean) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onAuthorRevision?: (resource: FieldAction["resource"]) => void;
@@ -59,34 +48,14 @@ interface Props {
   onViewLocalIdentity?: (localId: string) => void;
 }
 
-function resolveOnePageType(pinId: string, type?: string): MarketPackageType | undefined {
-  if (isOnePageManagedType(type)) return type as MarketPackageType;
-  if (pinId.startsWith("identity-templates/")) return "identity_template";
-  if (pinId.startsWith("group-templates/")) return "group_template";
-  if (pinId.startsWith("secretary-templates/")) return "secretary_template";
-  return undefined;
-}
-
-function upgradeLocalIdFor(pkg: MarketPreviewPackage, preview?: MarketPreview): string | undefined {
-  if (isProviderPresetType(pkg.type)) return undefined;
-  const legacy = pkg.templateUpgrade ?? pkg.identityUpgrade ?? pkg.mcpUpgrade ?? pkg.skillUpgrade;
-  if (legacy) return legacy;
-  const item = preview?.upgrades?.find(
-    (u) => u.packageId === pkg.id && u.status !== "install" && u.status !== "up-to-date",
-  );
-  return item?.localId;
-}
-
 export function MarketInstallPanel({
   pin,
   subjectMeta,
   versions,
+  initialLocalId,
   onSelect,
   active,
   onCancel,
-  onReturn,
-  returnLabel,
-  autoOpenUpgradeOnFocus,
   onInstalled,
   onBusy,
   onDirtyChange,
@@ -102,22 +71,121 @@ export function MarketInstallPanel({
     () =>
       bridge && {
         preview: async (request) => {
-          const next = await bridge.invoke<MarketPreview>("market.preview", { ...request });
+          const merged = initialLocalId
+            ? {
+                ...request,
+                options: {
+                  ...request.options,
+                  localIds: { [pin.id]: initialLocalId, ...request.options?.localIds },
+                },
+              }
+            : request;
+          const next = await bridge.invoke<MarketPreview>("market.preview", { ...merged });
           setLatestPreview(next);
           return next;
         },
-        install: (request) => bridge.invoke<MarketInstallResult>("market.install", { ...request }),
+        install: (request) => {
+          const merged = initialLocalId
+            ? {
+                ...request,
+                options: {
+                  ...request.options,
+                  localIds: { [pin.id]: initialLocalId, ...request.options?.localIds },
+                },
+              }
+            : request;
+          return bridge.invoke<MarketInstallResult>("market.install", { ...merged });
+        },
       },
-    [bridge],
+    [bridge, initialLocalId, pin.id],
   );
   const [skillAction, setSkillAction] = useState<SkillAction>();
   const [fieldAction, setFieldAction] = useState<FieldAction>();
-  const [upgradeAction, setUpgradeAction] = useState<UpgradeAction>();
   const [refreshKey, setRefreshKey] = useState(0);
-  const autoOpenedFocusRef = useRef(false);
-  const editing = Boolean(skillAction || fieldAction || upgradeAction);
+  const editing = Boolean(skillAction || fieldAction);
   const assessmentType = assessmentSubjectType(pin.id);
   const evaluationEnabled = isEvaluationFeatureEnabled();
+  const currentTarget =
+    latestPreview &&
+    latestPreview.pin.id === pin.id &&
+    latestPreview.pin.version === pin.version &&
+    latestPreview.pin.commit === pin.commit
+      ? latestPreview.target
+      : undefined;
+
+  const navigateLocalTarget = useCallback(
+    (target: MarketTarget, pkg?: Pick<MarketPreviewPackage, "id" | "type">) => {
+      if (target.kind === "identity") {
+        if (onViewLocalIdentity) {
+          onViewLocalIdentity(target.id);
+        } else {
+          void bridge
+            ?.invoke("shell.navigate", {
+              pageId: "plugin-hikoo-path-of-ai",
+              tab: "identities",
+              itemId: target.id,
+            })
+            .catch(() => undefined);
+        }
+        return;
+      }
+      if (!bridge) return;
+      if (target.kind === "group-template") {
+        void bridge
+          .invoke("shell.navigate", {
+            pageId: "written-templates",
+            section: "templates",
+            tab: "mine",
+            itemId: target.id,
+          })
+          .catch(() => undefined);
+      } else if (target.kind === "secretary") {
+        void bridge
+          .invoke("shell.navigate", {
+            pageId: "written-secretary",
+            section: "secretary",
+            secretaryId: target.id,
+            tab: "mine",
+          })
+          .catch(() => undefined);
+      } else if (target.kind === "gateway") {
+        void bridge
+          .invoke("shell.navigate", {
+            pageId: "plugin-hikoo-gate-of-ai",
+            itemId: target.id,
+          })
+          .catch(() => undefined);
+      } else if (target.kind === "skill" || target.kind === "mcp") {
+        void bridge
+          .invoke("shell.navigate", {
+            pageId: "plugin-hikoo-hand-of-ai",
+            itemId: target.id,
+            tab: target.kind,
+          })
+          .catch(() => undefined);
+      } else if (target.kind === "plugin") {
+        const pluginType = pkg?.type ?? currentTarget?.type ?? subjectMeta?.type;
+        const pluginPkgId = pkg?.id ?? pin.id;
+        if (pluginType === "channel" || pluginPkgId.startsWith("channels/")) {
+          void bridge
+            .invoke("shell.navigate", {
+              pageId: "written-secretary",
+              section: "secretary",
+              tab: "channels",
+            })
+            .catch(() => undefined);
+        } else {
+          void bridge
+            .invoke("shell.navigate", {
+              pageId: "settings",
+              tab: "plugins",
+            })
+            .catch(() => undefined);
+        }
+      }
+    },
+    [bridge, currentTarget?.type, onViewLocalIdentity, pin.id, subjectMeta?.type],
+  );
 
   const openMarketEvaluation = (targetPin: MarketPin, mode: EvaluationMode) => {
     if (!evaluationEnabled || !bridge) return;
@@ -141,108 +209,27 @@ export function MarketInstallPanel({
       .catch(() => void bridge.invoke("shell.navigate", { pageId: "evaluation" }).catch(() => undefined));
   };
 
-  function applied() {
-    setSkillAction(undefined);
-    setFieldAction(undefined);
-    setUpgradeAction(undefined);
-    setRefreshKey((key) => key + 1);
-    onInstalled();
-    onReturn?.();
-  }
-
-  const openUpgrade = (next: UpgradeAction) => {
-    if (isProviderPresetType(next.resourceType)) return;
-    setUpgradeAction(next);
-  };
-
-  const directOnePageType = resolveOnePageType(pin.id, subjectMeta?.type);
-
-  useEffect(() => {
-    if (
-      !autoOpenUpgradeOnFocus ||
-      autoOpenedFocusRef.current ||
-      directOnePageType ||
-      !latestPreview ||
-      latestPreview.pin.id !== pin.id ||
-      latestPreview.pin.commit !== pin.commit ||
-      isProviderPresetType(latestPreview.target.type) ||
-      !previewNeedsOnePageUpgrade(latestPreview)
-    ) {
-      return;
-    }
-    autoOpenedFocusRef.current = true;
-    setUpgradeAction({
-      pin,
-      localId: upgradeLocalIdFor(latestPreview.target, latestPreview),
-      resourceType: latestPreview.target.type,
-    });
-  }, [autoOpenUpgradeOnFocus, directOnePageType, latestPreview, pin]);
-
-  if (directOnePageType && !skillAction && !fieldAction && !upgradeAction) {
-    return (
-      <MarketOnePageUpgradePreview
-        key={[pin.id, pin.version, pin.commit, refreshKey].join("/")}
-        pin={pin}
-        resourceType={directOnePageType}
-        versions={versions}
-        subjectName={subjectMeta?.name}
-        onSelectVersion={onSelect}
-        onDirtyChange={onDirtyChange}
-        onOpenPublishForCopy={onOpenPublishForCopy}
-        closeLabel={returnLabel ?? (en ? "Back to market" : "返回市场")}
-        onBusy={onBusy}
-        onClose={onCancel}
-        onApplied={applied}
-        onViewLocalIdentity={onViewLocalIdentity}
-      />
-    );
-  }
-
-  const currentTarget =
-    latestPreview &&
-    latestPreview.pin.id === pin.id &&
-    latestPreview.pin.version === pin.version &&
-    latestPreview.pin.commit === pin.commit
-      ? latestPreview.target
-      : undefined;
-  const showOnePageBanner = Boolean(currentTarget && previewNeedsOnePageUpgrade(latestPreview!));
   const pinnedRelease =
     versions.find((r) => r.version === pin.version && r.commit_sha === pin.commit) ??
     versions.find((r) => r.commit_sha === pin.commit);
   const topUpstreamAttribution = resolveUpstreamAttribution(currentTarget?.upstream ?? pinnedRelease?.upstream);
   const topReleaseSummary = currentTarget?.summary;
+  const canUninstallIdentity = Boolean(
+    bridge && ((subjectMeta?.type ?? currentTarget?.type) === "identity_template" || pin.id.startsWith("identity-templates/")),
+  );
 
   return (
     <>
-      {upgradeAction && (
-        <MarketOnePageUpgradePreview
-          key={[upgradeAction.pin.id, upgradeAction.pin.commit, upgradeAction.localId ?? ""].join("/")}
-          pin={upgradeAction.pin}
-          localId={upgradeAction.localId}
-          resourceType={upgradeAction.resourceType}
-          initialWorkspace={upgradeAction.workspace}
-          closeLabel={autoOpenedFocusRef.current && returnLabel ? returnLabel : en ? "Back to preview" : "返回安装预览"}
-          onBusy={onBusy}
-          onClose={() => {
-            if (autoOpenedFocusRef.current && onReturn) {
-              setUpgradeAction(undefined);
-              onReturn();
-            } else {
-              setUpgradeAction(undefined);
-            }
-          }}
-          onApplied={applied}
-          onViewLocalIdentity={onViewLocalIdentity}
-        />
-      )}
       {skillAction && (
         <MarketSkillLifecycle
           action={skillAction}
           onBusy={onBusy}
           onClose={() => setSkillAction(undefined)}
-          onApplied={applied}
-          onContribution={onSkillContribution}
-          onViewLocalIdentity={onViewLocalIdentity}
+          onContribution={() => {
+            setSkillAction(undefined);
+            setRefreshKey((key) => key + 1);
+            onSkillContribution?.();
+          }}
         />
       )}
       {fieldAction && (
@@ -250,9 +237,11 @@ export function MarketInstallPanel({
           action={fieldAction}
           onBusy={onBusy}
           onClose={() => setFieldAction(undefined)}
-          onApplied={applied}
-          onAuthorRevision={onAuthorRevision}
-          onViewLocalIdentity={onViewLocalIdentity}
+          onAuthorRevision={(resource) => {
+            setFieldAction(undefined);
+            setRefreshKey((key) => key + 1);
+            onAuthorRevision?.(resource);
+          }}
         />
       )}
       <div hidden={editing} className="market-preview-container">
@@ -278,15 +267,9 @@ export function MarketInstallPanel({
           onBusy={onBusy}
           onDirtyChange={onDirtyChange}
           formatError={errorText}
-          onViewLocal={
-            onViewLocalIdentity
-              ? (target) => {
-                  if (target.kind === "identity") onViewLocalIdentity(target.id);
-                }
-              : undefined
-          }
+          onViewLocal={bridge || onViewLocalIdentity ? navigateLocalTarget : undefined}
           onUninstallLocal={
-            bridge
+            canUninstallIdentity && bridge
               ? async (target, uninstallOptions) => {
                   if (target.kind !== "identity") {
                     throw new Error(
@@ -303,45 +286,15 @@ export function MarketInstallPanel({
                     .invoke("market.adopted.forget", { type: "identity_template", localId: target.id })
                     .catch(() => undefined);
                   try {
-                    onInstalled();
+                    await onInstalled();
                   } catch {
                     // Deletion succeeded; refresh errors must not turn uninstall into a failure.
                   }
                 }
               : undefined
           }
-          allowHarnessRegistration
           renderTargetOverview={(p) => (
             <>
-              {showOnePageBanner && p.id === pin.id && !isProviderPresetType(p.type) && (
-                <section className="mup-callout mup-callout--info mup-entry-banner" aria-label={en ? "One-page upgrade available" : "一页式升级与合并预览"}>
-                  <strong>
-                    {en
-                      ? "Upgrade merge, model compatibility, or collision review detected"
-                      : "检测到可原地升级、模型兼容性或撞名二选一项"}
-                  </strong>
-                  <p>
-                    {en
-                      ? "Review all deduplicated identities, dependency changes, field conflicts, and local model checks on one page before writing anything to disk."
-                      : "在一页中统一查看去重身份模型三态检查、依赖变化、存量漂移、字段冲突与撞名二选一，确认前零落盘。"}
-                  </p>
-                  <div className="mup-inline-actions">
-                    <Button
-                      size="small"
-                      variant="primary"
-                      onClick={() =>
-                        openUpgrade({
-                          pin,
-                          localId: upgradeLocalIdFor(p, latestPreview),
-                          resourceType: p.type,
-                        })
-                      }
-                    >
-                      {en ? "Open one-page upgrade preview" : "打开一页式升级预览"}
-                    </Button>
-                  </div>
-                </section>
-              )}
               {!p.secretarySource && !p.groupSource && !p.identitySource && p.publishedPurpose && (
                 <section className="market-purpose-preview" aria-label={en ? "Template purpose" : "模板用途说明"}>
                   <h3>{PURPOSE_LABEL}</h3>
@@ -460,39 +413,17 @@ export function MarketInstallPanel({
             }
             return selectButton;
           }}
-          renderInstalledFooter={({ pkg: p, options, current }) => {
-            if (isProviderPresetType(p.type)) {
-              return (
-                <p className="market-field-note">
-                  {en
-                    ? "Provider presets are installed once and maintained locally in Gate of AI."
-                    : "供应商预设仅安装一次，安装后在万径通中自行维护，不提供升级入口。"}
-                </p>
-              );
-            }
-            const upgradeLocalId = upgradeLocalIdFor(p, latestPreview);
-            if (!upgradeLocalId) return null;
+          renderInstalledFooter={({ pkg: p }) => {
+            if (p.type !== "provider_preset") return null;
             return (
-              <div className="market-actions">
-                <Button
-                  size="small"
-                  variant="primary"
-                  disabled={!current}
-                  onClick={() =>
-                    openUpgrade({
-                      pin: { id: p.id, version: p.version, commit: p.commit },
-                      localId: upgradeLocalId,
-                      resourceType: p.type,
-                      workspace: p.type === "mcp" ? options.workspace : undefined,
-                    })
-                  }
-                >
-                  {en ? "Preview one-page upgrade" : "查看此副本的一页式升级预览"}
-                </Button>
-              </div>
+              <p className="market-field-note">
+                {en
+                  ? "Provider presets are installed once and maintained locally in Gate of AI."
+                  : "供应商预设仅安装一次，安装后在万径通中自行维护，不提供升级入口。"}
+              </p>
             );
           }}
-          renderPackageControls={({ pkg: p, options, edit, current }) =>
+          renderPackageControls={({ pkg: p, options, edit }) =>
             p.id === pin.id ? null : (
               <>
                 {!!p.skillInstances?.length && p.skillInstances.length > 1 && (
@@ -507,24 +438,6 @@ export function MarketInstallPanel({
                     ))}
                   </ul>
                 )}
-                {(() => {
-                  const skillUpgradeId = p.type === "skill" ? upgradeLocalIdFor(p, latestPreview) : undefined;
-                  return skillUpgradeId ? (
-                    <Button
-                      size="small"
-                      disabled={!current}
-                      onClick={() =>
-                        openUpgrade({
-                          pin: { id: p.id, version: p.version, commit: p.commit },
-                          localId: skillUpgradeId,
-                          resourceType: "skill",
-                        })
-                      }
-                    >
-                      {en ? "Preview Skill upgrade" : "查看此副本的升级预览"}
-                    </Button>
-                  ) : null;
-                })()}
                 {!!p.mcpInstances?.length && p.mcpInstances.length > 1 && (
                   <ul className="market-skill-copies" aria-label={en ? "Local MCP copies" : "本机 MCP 副本"}>
                     {p.mcpInstances.map((row) => (
@@ -540,25 +453,6 @@ export function MarketInstallPanel({
                     ))}
                   </ul>
                 )}
-                {(() => {
-                  const mcpUpgradeId = p.type === "mcp" ? upgradeLocalIdFor(p, latestPreview) : undefined;
-                  return mcpUpgradeId ? (
-                    <Button
-                      size="small"
-                      disabled={!current}
-                      onClick={() =>
-                        openUpgrade({
-                          pin: { id: p.id, version: p.version, commit: p.commit },
-                          localId: mcpUpgradeId,
-                          resourceType: "mcp",
-                          workspace: options.workspace,
-                        })
-                      }
-                    >
-                      {en ? "Preview MCP upgrade" : "查看此副本的升级预览"}
-                    </Button>
-                  ) : null;
-                })()}
                 {!!p.identityInstances?.length && p.identityInstances.length > 1 && (
                   <ul className="market-skill-copies" aria-label={en ? "Local identity copies" : "本机身份模板副本"}>
                     {p.identityInstances.map((row) => (
@@ -571,68 +465,36 @@ export function MarketInstallPanel({
                     ))}
                   </ul>
                 )}
-                {(() => {
-                  const identityUpgradeId = p.type === "identity_template" ? upgradeLocalIdFor(p, latestPreview) : undefined;
-                  return identityUpgradeId ? (
-                    <Button
-                      size="small"
-                      disabled={!current}
-                      onClick={() =>
-                        openUpgrade({
-                          pin: { id: p.id, version: p.version, commit: p.commit },
-                          localId: identityUpgradeId,
-                          resourceType: "identity_template",
-                        })
-                      }
-                    >
-                      {en ? "Preview identity upgrade" : "查看此身份副本的升级预览"}
-                    </Button>
-                  ) : null;
-                })()}
               </>
             )
           }
           renderResultActions={(p) => (
-            <>
+            <span className="market-result-handoff">
+              {p.type === "identity_template" &&
+                p.targets
+                  .filter((t) => t.kind === "identity")
+                  .map((t) => (
+                    <Button
+                      key={`id-handoff-${t.id}`}
+                      size="small"
+                      variant="primary"
+                      onClick={() => navigateLocalTarget(t)}
+                    >
+                      {en ? "Configure engine in Path of AI" : "前往命途配置引擎"}
+                    </Button>
+                  ))}
               {p.type === "secretary_template" &&
                 p.targets
                   .filter((t) => t.kind === "secretary")
                   .map((t) => (
-                    <span key={`sec-handoff-${t.id}`} className="market-result-handoff">
-                      <Button
-                        size="small"
-                        variant="primary"
-                        onClick={() => {
-                          const firstTask = `你好，请先简要介绍你的岗位职责与协作方式，然后帮我梳理今天最重要的 3 件事并给出执行建议。（${p.name || t.id}首条任务）`;
-                          void bridge
-                            ?.invoke("shell.navigate", {
-                              pageId: "written-chat",
-                              section: "chat",
-                              secretaryId: t.id,
-                              action: "enable-and-chat",
-                              firstTask,
-                            })
-                            .catch(() => undefined);
-                        }}
-                      >
-                        {en ? "Enable & send first task" : "去启用并发送首条任务"}
-                      </Button>
-                      <Button
-                        size="small"
-                        onClick={() => {
-                          void bridge
-                            ?.invoke("shell.navigate", {
-                              pageId: "written-secretary",
-                              section: "secretary",
-                              secretaryId: t.id,
-                              tab: "mine",
-                            })
-                            .catch(() => undefined);
-                        }}
-                      >
-                        {en ? "Open secretary profile" : "查看秘书档案"}
-                      </Button>
-                    </span>
+                    <Button
+                      key={`sec-handoff-${t.id}`}
+                      size="small"
+                      variant="primary"
+                      onClick={() => navigateLocalTarget(t)}
+                    >
+                      {en ? "Configure & enable in Secretary" : "前往秘书页配置并启用"}
+                    </Button>
                   ))}
               {p.type === "group_template" &&
                 p.targets
@@ -642,21 +504,9 @@ export function MarketInstallPanel({
                       key={`tpl-handoff-${t.id}`}
                       size="small"
                       variant="primary"
-                      onClick={() => {
-                        const firstTask = `各位好，我们先做一次快速开场对齐：请各自简要说明你在「${p.name || t.id}」中的分工边界，并由负责人给出首轮推进步骤。`;
-                        void bridge
-                          ?.invoke("shell.navigate", {
-                            pageId: "written-templates",
-                            section: "templates",
-                            tab: "mine",
-                            itemId: t.id,
-                            action: "instantiate-template",
-                            firstTask,
-                          })
-                          .catch(() => undefined);
-                      }}
+                      onClick={() => navigateLocalTarget(t)}
                     >
-                      {en ? "Create group & try it" : "去创建项目组并试用"}
+                      {en ? "View & configure in Templates" : "前往模板页查看与配置"}
                     </Button>
                   ))}
               {p.type === "channel" && (
@@ -683,15 +533,7 @@ export function MarketInstallPanel({
                     key={`hand-handoff-${t.kind}-${t.id}`}
                     size="small"
                     variant="primary"
-                    onClick={() => {
-                      void bridge
-                        ?.invoke("shell.navigate", {
-                          pageId: "plugin-hikoo-hand-of-ai",
-                          itemId: t.id,
-                          tab: t.kind,
-                        })
-                        .catch(() => undefined);
-                    }}
+                    onClick={() => navigateLocalTarget(t)}
                   >
                     {en ? "Open in Hand of AI" : "前往 AI之手 查看"}
                   </Button>
@@ -703,16 +545,9 @@ export function MarketInstallPanel({
                     key={`gate-handoff-${t.id}`}
                     size="small"
                     variant="primary"
-                    onClick={() => {
-                      void bridge
-                        ?.invoke("shell.navigate", {
-                          pageId: "plugin-hikoo-gate-of-ai",
-                          itemId: t.id,
-                        })
-                        .catch(() => undefined);
-                    }}
+                    onClick={() => navigateLocalTarget(t)}
                   >
-                    {en ? "Open in Gate of AI" : "前往 万径通 启用"}
+                    {en ? "Configure key & enable in Gate of AI" : "前往万径通配置密钥并启用"}
                   </Button>
                 ))}
               {evaluationEnabled && p.id === pin.id && assessmentType && (
@@ -736,7 +571,7 @@ export function MarketInstallPanel({
               {p.targets
                 .filter((t) => t.kind === "skill")
                 .map((t) => (
-                  <Button key={t.id} size="small" onClick={() => setSkillAction({ mode: "contribution", localId: t.id })}>
+                  <Button key={t.id} size="small" variant="quiet" onClick={() => setSkillAction({ mode: "contribution", localId: t.id })}>
                     {en ? "Select contribution changes" : "选取贡献改动"}
                   </Button>
                 ))}
@@ -746,6 +581,7 @@ export function MarketInstallPanel({
                   <Button
                     key={t.id}
                     size="small"
+                    variant="quiet"
                     onClick={() => setFieldAction({ resource: "mcp", mode: "contribution", localId: t.id })}
                   >
                     {en ? "Select MCP changes" : "选取 MCP 贡献改动"}
@@ -757,12 +593,13 @@ export function MarketInstallPanel({
                   <Button
                     key={t.id}
                     size="small"
+                    variant="quiet"
                     onClick={() => setFieldAction({ resource: "identity", mode: "contribution", localId: t.id })}
                   >
                     {en ? "Select identity changes" : "选取身份贡献改动"}
                   </Button>
                 ))}
-            </>
+            </span>
           )}
         />
       </div>

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isVortexError, toJsonRpcError, type PluginHostBridge, type RpcCallContext } from '@hikoo-core/ai-law-contracts';
 import { writeResource, type Document } from '@hikoo-core/ai-scroll-spec';
-import { lockedPin, templateReceiptKey, type MarketInstallOptions, type MarketInstallResult, type MarketPreview,
+import { hash, lockedPin, mcpDocument, templateReceiptKey, workspaceMarker, type MarketInstallOptions, type MarketInstallResult, type MarketPreview,
   type MarketProtocol, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 import { MarketCatalog } from './market-catalog.js';
 import { MarketInstaller } from './market-install.js';
@@ -166,7 +166,10 @@ async function setupIdentityGroupFixture(t: TestContext) {
   }, { 'identity.json': JSON.stringify(identityDoc) });
   const groupDoc: Document = {
     name: '纯调度分权协作组', description: 'Dispatch team',
-    leadMemberId: 'lead', members: [{ id: 'lead', name: 'Lead', role: 'lead', identity: 'chief-secretary' }],
+    leadMemberId: 'lead', members: [
+      { id: 'lead', name: 'Lead', role: 'lead', identity: 'chief-secretary', identityHint: { name: 'Chief Secretary' } },
+      { id: 'worker', name: 'Worker', harness: 'unconfigured-cli' },
+    ],
   };
   const groupRel = fixtureRelease(commit, {
     id: 'group-templates/dispatch-lead-delivery-team', version: '1.0.0', type: 'group_template', market_group: 'teams',
@@ -177,7 +180,7 @@ async function setupIdentityGroupFixture(t: TestContext) {
   groupRel.dependency_lock = [lockedPin(identityRel)];
 
   const savedGroups: Record<string, Document> = {};
-  const identityListRequests: unknown[] = [];
+  const savedHarnessRecommendations: Record<string, Record<string, string> | undefined> = {};
   const host: PluginHostBridge = {
     listCapabilities: () => [], listCapabilityProviders: () => [], onEvent: () => () => {}, emitEvent() {},
     async callCapability<T>(_capability: string, method: string, params?: unknown) {
@@ -185,13 +188,10 @@ async function setupIdentityGroupFixture(t: TestContext) {
         return { harnesses: [{ id: 'codex-cli', name: 'Codex CLI', targetId: 'codex-cli', available: true }] } as T;
       }
       if (method === 'gateways.list') return { gateways: [] } as T;
-      if (method === 'identities.list') {
-        identityListRequests.push(params);
-        return { identities: [] } as T;
-      }
       if (method === 'market.templates.apply') {
-        const input = params as { id: string; document: Document };
+        const input = params as { id: string; document: Document; recommendedMemberHarnesses?: Record<string, string> };
         savedGroups[input.id] = input.document;
+        savedHarnessRecommendations[input.id] = input.recommendedMemberHarnesses;
       }
       return await ownerRpc(home, method, params) as T;
     },
@@ -199,15 +199,12 @@ async function setupIdentityGroupFixture(t: TestContext) {
   const catalog = fixtureCatalog(5, [identityRel], [identityRel, groupRel]);
   const installer = new MarketInstaller(home, catalog, host);
   const identity = { ...pin(identityRel), options: identityOptions(identityRel.id) };
-  const group = { ...pin(groupRel), options: {
-    ...identity.options, identityBindings: { [identityRel.id]: { mode: 'install-new' as const } },
-  } };
-  return { home, identityRel, installer, savedGroups, identity, group, identityListRequests };
+  return { home, identityRel, installer, savedGroups, savedHarnessRecommendations, identity, group: pin(groupRel) };
 }
 
 for (const profile of ['empty', 'populated', 'unsafe']) {
   test(`preserves the ${profile} browser profile and assigns a fresh identity ID`, async t => {
-    const { home, identityRel, installer, savedGroups, group, identityListRequests } = await setupIdentityGroupFixture(t);
+    const { home, identityRel, installer, savedGroups, group } = await setupIdentityGroupFixture(t);
     const browser = join(home, 'browsers', 'chief-secretary');
     await mkdir(browser + '-2', { recursive: true });
     if (profile === 'unsafe') await writeFile(browser, 'unsafe entry');
@@ -216,7 +213,7 @@ for (const profile of ['empty', 'populated', 'unsafe']) {
       if (profile === 'populated') await writeFile(join(browser, 'Cookies'), 'browser data');
     }
 
-    const explicit = { ...group, options: { ...group.options, localIds: { [identityRel.id]: 'chief-secretary' } } };
+    const explicit = { ...group, options: { localIds: { [identityRel.id]: 'chief-secretary' } } };
     const blocked = await installer.preview(explicit);
     const { code, field, packageId, suggestedLocalId } = blocked.issues[0];
     assert.deepEqual([blocked.ready, code, field, packageId, suggestedLocalId],
@@ -228,7 +225,6 @@ for (const profile of ['empty', 'populated', 'unsafe']) {
 
     const preview = await installer.preview(group);
     assert.equal(preview.ready, true, JSON.stringify(preview.issues));
-    assert.deepEqual(identityListRequests.at(-1), { includeDefault: false });
     assert.deepEqual(preview.packages.find(pkg => pkg.id === identityRel.id)?.browserProfile,
       { localId: 'chief-secretary-3', status: 'auto-isolated', collidedLocalId: 'chief-secretary' });
     assert.equal((await installer.install({ ...group, previewId: preview.previewId })).ok, true);
@@ -239,6 +235,51 @@ for (const profile of ['empty', 'populated', 'unsafe']) {
     else assert.deepEqual(await readdir(browser), []);
   });
 }
+
+test('a group defaults to the canonical identity and honors an explicit same-origin copy', async t => {
+  const { group, identity, identityRel, installer, savedGroups, savedHarnessRecommendations } = await setupIdentityGroupFixture(t);
+  for (const id of ['chief-other', 'chief-copy', 'chief-secretary']) {
+    const request = { ...identity, options: { ...identity.options, localIds: { [identityRel.id]: id } } };
+    const preview = await installer.preview(request);
+    assert.equal((await installer.install({ ...request, previewId: preview.previewId })).ok, true);
+    if (id !== 'chief-secretary') assert.equal((await installer.preview(group)).packages[0].targets[0]?.id, 'chief-other');
+  }
+  const defaultPreview = await installer.preview(group);
+  assert.equal(defaultPreview.changes.find(row => row.packageId === identityRel.id)?.target.id, 'chief-secretary');
+  const request = { ...group, options: { localIds: { [identityRel.id]: 'chief-copy' } } };
+  const preview = await installer.preview(request);
+  assert.equal(preview.ready, true, JSON.stringify(preview.issues));
+  assert.equal(preview.changes.find(row => row.packageId === identityRel.id)?.action, 'reuse');
+  assert.equal(preview.packages.find(pkg => pkg.id === identityRel.id)?.targets[0]?.id, 'chief-copy');
+  assert.deepEqual(preview.reviews, []);
+  assert.equal((await installer.install({ ...request, previewId: preview.previewId })).ok, true);
+  const members = savedGroups['dispatch-lead-delivery-team'].members as Document[];
+  assert.equal(members[0]?.identity, 'chief-copy');
+  assert.deepEqual(members[0]?.identityHint, { name: 'Chief Secretary' });
+  assert.deepEqual(savedHarnessRecommendations['dispatch-lead-delivery-team'], { worker: 'unconfigured-cli' });
+});
+
+test('keeping an explicit custom identity changes the group binding and preserves the custom file', async t => {
+  const { home, identity, identityRel, installer, group, savedGroups } = await setupIdentityGroupFixture(t);
+  for (const request of [identity, group]) {
+    const initial = await installer.preview(request);
+    assert.equal((await installer.install({ ...request, previewId: initial.previewId })).ok, true);
+  }
+  const existing = { name: 'My Chief Secretary', harness: 'codex-cli' };
+  await writeResource(home, 'identity', 'local-author', existing);
+  const file = join(home, 'identities', 'local-author.json');
+  const before = await readFile(file);
+  const selected = { ...group, options: { localIds: { [identityRel.id]: 'local-author' } } };
+  const preview = await installer.preview(selected);
+  const collision = preview.changes.find(row => row.packageId === identityRel.id);
+  assert.deepEqual([preview.ready, collision?.target.id, collision?.canKeepExisting], [false, 'local-author', true]);
+  const request = { ...selected, options: { ...selected.options, keepExisting: [identityRel.id] } };
+  const keep = await installer.preview(request);
+  assert.equal(keep.ready, true, JSON.stringify(keep.issues));
+  assert.equal((await installer.install({ ...request, previewId: keep.previewId })).ok, true);
+  assert.deepEqual(await readFile(file), before);
+  assert.equal((savedGroups['dispatch-lead-delivery-team'].members as Document[])[0]?.identity, 'local-author');
+});
 
 test('keepExisting retains a custom identity, omits its tool subtree and advances the parent', async t => {
   const { home, identityRel: identityV1, installer: installerV1, identity } = await setupIdentityGroupFixture(t);
@@ -416,22 +457,25 @@ test('install sends no install-ping when the user turned the count off', async t
   assert.deepEqual(pings, []);
 });
 
-test('Phase 3B: read-only permission auto-applies while elevated identity permission and secretary governance require explicit opt-in', async t => {
+test('unbound identities keep model recommendations and secretaries keep identity and governance hints', async t => {
   const home = await temporaryHome(t);
   await writeResource(home, 'harness', 'codex-cli', {
     specVersion: '1', id: 'codex-cli', name: 'Codex CLI', targetId: 'codex-cli', entryPath: join(home, 'codex-bin'),
   });
-  const readOnlyRel = fixtureRelease(commit, {
+  const auditor = {
+    specVersion: '1', name: 'Auditor', description: 'Read-only code review.', harness: 'source-cli', gateway: 'source-gateway',
+    gatewayProtocol: 'openai-responses', model: 'sealed-model', reasoningEffort: 'high', accountId: 'source-account',
+    accountPool: true, login: 'identity', categories: ['审校'], tags: ['Review'], systemPrompt: 'Only inspect code.',
+    recommendedPermissionMode: 'read-only',
+  };
+  const readOnlyFields = {
     id: 'identity-templates/auditor', version: '1.0.0', type: 'identity_template', market_group: 'people',
     name: 'Auditor', summary: 'Read-only auditor', compat: { target_id: 'codex-cli' },
     entrypoints: { identity: 'identity.json' },
-  }, {
-    'identity.json': JSON.stringify({
-      specVersion: '1', name: 'Auditor', description: 'Read-only code review.', harness: 'codex-cli',
-      categories: ['审校'], tags: ['Review'], systemPrompt: 'Only inspect code.',
-      recommendedPermissionMode: 'read-only',
-    }),
-  });
+  };
+  const readOnlyRel = fixtureRelease(commit, readOnlyFields, { 'identity.json': JSON.stringify(auditor) });
+  const readOnlyUpdate = fixtureRelease('b'.repeat(40), { ...readOnlyFields, version: '1.1.0', compat: { target_id: 'next-cli' } },
+    { 'identity.json': JSON.stringify(auditor) });
   const elevatedRel = fixtureRelease(commit, {
     id: 'identity-templates/builder', version: '1.0.0', type: 'identity_template', market_group: 'people',
     name: 'Builder', summary: 'Full-access builder', compat: { target_id: 'codex-cli' },
@@ -449,7 +493,7 @@ test('Phase 3B: read-only permission auto-applies while elevated identity permis
     entrypoints: { secretary: 'secretary.json' },
   }, {
     'secretary.json': JSON.stringify({
-      name: 'Ops Chief', identity: 'auditor', bio: 'Runs dispatch and patrol.',
+      name: 'Ops Chief', identity: 'auditor', identityHint: { name: 'Auditor' }, bio: 'Runs dispatch and patrol.',
       dispatchOnly: true, patrolIntervalMinutes: 15,
       fallbackIdentities: ['saintess', 'whale-max'],
       fallbackIdentityHints: { saintess: { name: 'Saintess' }, 'whale-max': { name: 'Whale Max' } },
@@ -464,13 +508,19 @@ test('Phase 3B: read-only permission auto-applies while elevated identity permis
   secRel.dependency_lock = [lockedPin(readOnlyRel)];
 
   const createdSecretaries: Record<string, Document> = {};
+  let harnessReads = 0;
+  let gatewayReads = 0;
   const host: PluginHostBridge = {
     listCapabilities: () => [], listCapabilityProviders: () => [], onEvent: () => () => {}, emitEvent() {},
     async callCapability<T>(_capability: string, method: string, params?: unknown) {
       if (method === 'harnesses.list') {
+        harnessReads++;
         return { harnesses: [{ id: 'codex-cli', name: 'Codex CLI', targetId: 'codex-cli', available: true }] } as T;
       }
-      if (method === 'gateways.list') return { gateways: [] } as T;
+      if (method === 'gateways.list') {
+        gatewayReads++;
+        return { gateways: [] } as T;
+      }
       if (method === 'market.secretaries.apply') {
         const input = params as { id: string; document: Document; initialLocalOptions?: Document };
         createdSecretaries[input.id] = { ...input.document, ...input.initialLocalOptions };
@@ -478,17 +528,31 @@ test('Phase 3B: read-only permission auto-applies while elevated identity permis
       return await ownerRpc(home, method, params) as T;
     },
   };
-  const installer = new MarketInstaller(home, fixtureCatalog(7, [readOnlyRel], [elevatedRel], [readOnlyRel, secRel]), host);
+  const installer = new MarketInstaller(home, fixtureCatalog(7, [readOnlyRel], [readOnlyUpdate], [elevatedRel], [readOnlyRel, secRel]), host);
 
   // 1. read-only identity auto-applies without opt-in.
-  const readOnly = { ...pin(readOnlyRel), options: identityOptions(readOnlyRel.id) };
-  const elevated = { ...pin(elevatedRel), options: identityOptions(elevatedRel.id) };
+  const readOnly = pin(readOnlyRel);
+  const elevated = pin(elevatedRel);
   const roPreview = await installer.preview(readOnly);
   assert.equal(roPreview.ready, true, JSON.stringify(roPreview.issues));
+  assert.deepEqual(roPreview.reviews, []);
   assert.equal(roPreview.target.identity?.recommendedPermissionMode, 'read-only');
   assert.equal((await installer.install({ ...readOnly, previewId: roPreview.previewId })).ok, true);
   const roWritten = JSON.parse(await readFile(join(home, 'identities', 'auditor.json'), 'utf8'));
   assert.equal(roWritten.permissionMode, 'read-only');
+  assert.deepEqual([roWritten.model, roWritten.reasoningEffort], ['sealed-model', 'high']);
+  assert.ok(['harness', 'gateway', 'accountId', 'accountPool', 'login'].every(field => !Object.hasOwn(roWritten, field)));
+  assert.deepEqual(roWritten.marketRecommendations, { harness: 'codex-cli', gateway: 'source-gateway', gatewayProtocol: 'openai-responses',
+    model: 'sealed-model', reasoningEffort: 'high', permissionMode: 'read-only' });
+  const installed = await installer.preview(readOnly);
+  assert.deepEqual(installed.target.identityInstances?.map(row => row.localId), ['auditor']);
+  assert.deepEqual([installed.target.identity?.model, installed.target.identity?.reasoningEffort, installed.target.identity?.recommendedPermissionMode,
+    installed.target.identity?.protocol], ['sealed-model', 'high', 'read-only', 'openai-responses']);
+  const next = await installer.preview(pin(readOnlyUpdate));
+  assert.equal(next.ready, true, JSON.stringify(next.issues));
+  assert.equal((await installer.install({ ...pin(readOnlyUpdate), previewId: next.previewId })).ok, true);
+  const updated = JSON.parse(await readFile(join(home, 'identities', 'auditor.json'), 'utf8'));
+  assert.deepEqual(updated, { ...roWritten, marketRecommendations: { ...roWritten.marketRecommendations, harness: 'next-cli' } });
 
   // 2. Elevated identity (full-access) is NOT written unless explicitly opted in.
   const elDefaultPreview = await installer.preview(elevated);
@@ -497,10 +561,13 @@ test('Phase 3B: read-only permission auto-applies while elevated identity permis
   assert.equal((await installer.install({ ...elevated, previewId: elDefaultPreview.previewId })).ok, true);
   const elDefaultWritten = JSON.parse(await readFile(join(home, 'identities', 'builder.json'), 'utf8'));
   assert.equal(elDefaultWritten.permissionMode, undefined);
+  assert.equal(elDefaultWritten.marketRecommendations.permissionMode, 'full-access');
+  assert.equal(harnessReads, 0);
 
+  const bound = identityOptions(elevatedRel.id);
   const elOptInOpts = {
-    ...elevated.options, localIds: { [elevatedRel.id]: 'builder-optin' },
-    identities: { [elevatedRel.id]: { ...elevated.options.identities?.[elevatedRel.id], applyRecommendedPermission: true } },
+    ...bound, localIds: { [elevatedRel.id]: 'builder-optin' },
+    identities: { [elevatedRel.id]: { ...bound.identities?.[elevatedRel.id], applyRecommendedPermission: true } },
   };
   const elOptInPreview = await installer.preview({ ...pin(elevatedRel), options: elOptInOpts });
   assert.equal(elOptInPreview.ready, true, JSON.stringify(elOptInPreview.issues));
@@ -509,13 +576,14 @@ test('Phase 3B: read-only permission auto-applies while elevated identity permis
   assert.equal(elOptInWritten.permissionMode, 'full-access');
 
   // 3. Secretary dispatchOnly & patrolIntervalMinutes apply directly; elevated recommendedGovernance requires opt-in.
-  const sec = { ...pin(secRel), options: { identityBindings: { [readOnlyRel.id]: { mode: 'use-existing' as const, localId: 'auditor' } } } };
-  const missing = await installer.preview(pin(secRel));
-  assert.ok(!missing.ready && missing.issues.some(issue => issue.code === 'EXPLICIT_SELECTION_REQUIRED'));
+  const sec = pin(secRel);
   const secDefaultPreview = await installer.preview(sec);
   assert.equal(secDefaultPreview.ready, true, JSON.stringify(secDefaultPreview.issues));
   assert.equal(secDefaultPreview.target.secretarySource?.recommendedGovernance?.approvalMode, 'auto-all');
+  assert.equal(secDefaultPreview.packages.find(pkg => pkg.id === readOnlyRel.id)?.identity?.model, 'sealed-model');
   assert.equal((await installer.install({ ...sec, previewId: secDefaultPreview.previewId })).ok, true);
+  assert.equal(gatewayReads, 0);
+  assert.deepEqual(createdSecretaries['ops-chief']?.identityHint, { name: 'Auditor' });
   assert.deepEqual(createdSecretaries['ops-chief']?.fallbackIdentities, ['saintess', 'whale-max']);
   assert.deepEqual(Object.keys(createdSecretaries['ops-chief']?.fallbackIdentityHints as Document), ['saintess', 'whale-max']);
   assert.equal(createdSecretaries['ops-chief']?.dispatchOnly, true);
@@ -524,7 +592,7 @@ test('Phase 3B: read-only permission auto-applies while elevated identity permis
   assert.equal(createdSecretaries['ops-chief']?.permissions, undefined);
 
   const secOptInOpts = {
-    ...sec.options, localIds: { [secRel.id]: 'ops-chief-optin' },
+    localIds: { [secRel.id]: 'ops-chief-optin' },
     secretaries: { [secRel.id]: { applyRecommendedGovernance: true } },
   };
   const secOptInPreview = await installer.preview({ ...pin(secRel), options: secOptInOpts });
@@ -536,4 +604,250 @@ test('Phase 3B: read-only permission auto-applies while elevated identity permis
   assert.deepEqual(createdSecretaries['ops-chief-optin']?.permissions, {
     workspaceAndRepos: true, groupOperations: true, channelsAndPlugins: false,
   });
+});
+
+test('a provider preset uses the sole matching subscription or saves an API-key configuration without a key', async t => {
+  const home = await temporaryHome(t);
+  const fields = { id: 'provider-presets/sample-provider', name: 'Sample Provider', type: 'provider_preset',
+    market_group: 'infra', entrypoints: { preset: 'preset.json' } };
+  const files = { 'preset.json': JSON.stringify({
+    id: 'sample-provider', supportedProtocols: ['openai-responses'], defaultAuthMode: 'subscription',
+    defaultUpstreamUrl: 'https://gateway.example.test/v1',
+  }) };
+  const preset = fixtureRelease(commit, fields, files);
+  const update = fixtureRelease('b'.repeat(40), { ...fields, version: '1.1.0' }, files);
+  let subscriptionTargets: Array<{ targetId: string; displayName: string; baseUrl: string; protocols: MarketProtocol[] }> = [];
+  const creations = new Map<string, { document: Document; apiKey?: string }>();
+  const host = { async callCapability<T>(_name: string, method: string, params: unknown) {
+    if (method === 'gateways.list') return { gateways: [...creations].map(([id, value]) => ({ id, ...value, ...value.document })) } as T;
+    if (method === 'gateways.adapters') return { subscriptionTargets } as T;
+    if (method === 'market.gateways.create') {
+      const input = params as { id: string; document: Document; apiKey?: string };
+      creations.set(input.id, input);
+    }
+    return undefined as T;
+  } } as PluginHostBridge;
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [preset], [update]), host);
+  for (const number of [0, 2, 1]) {
+    subscriptionTargets = Array.from({ length: number }, (_, index) => ({ targetId: `account-${index}`, displayName: 'Subscription',
+      baseUrl: 'https://subscription.example.test/v1', protocols: ['openai-responses'] }));
+    const id = `provider-${number}`;
+    const request = { ...pin(preset), options: { localIds: { [preset.id]: id } } };
+    const preview = await installer.preview(request);
+    assert.equal(preview.ready, true, JSON.stringify(preview.issues));
+    assert.deepEqual(preview.reviews, []);
+    assert.equal((await installer.install({ ...request, previewId: preview.previewId })).ok, true);
+    const saved = creations.get(id);
+    assert.deepEqual([saved?.document.authMode, saved?.document.subscriptionTarget, saved?.apiKey],
+      number === 1 ? ['subscription', 'account-0', undefined] : ['api-key', undefined, undefined]);
+    const installed = await installer.preview(request);
+    assert.ok(installed.target.templateInstances?.some(row => row.localId === id && row.base.version === preset.version));
+    assert.deepEqual(installed.changes.map(row => row.action), ['reuse']);
+  }
+  const receiptPath = join(home, 'market', 'installations.json');
+  const receipts = JSON.parse(await readFile(receiptPath, 'utf8'));
+  delete receipts.templateInstances[templateReceiptKey('provider_preset', 'provider-2')];
+  creations.delete('provider-0');
+  await writeFile(receiptPath, JSON.stringify(receipts));
+  const installed = await installer.preview(pin(update));
+  assert.deepEqual(installed.target.templateInstances?.map(row => [row.localId, row.base.version]).sort(),
+    [['provider-1', preset.version], ['provider-2', preset.version]]);
+  assert.deepEqual(installed.changes.map(row => row.action), ['reuse', 'reuse']);
+});
+
+test('only a changed community MCP requires one confirmation as a root or dependency', async t => {
+  const home = await temporaryHome(t);
+  const mcp = (id: string, source: 'official' | 'community') => ({
+    ...fixtureRelease(commit, { id: 'mcps/' + id, type: 'mcp', name: id, owner_github: source === 'official' ? 'official' : 'demo-owner',
+      market_group: 'tooling', entrypoints: { mcp: 'mcp.json' } },
+    { 'mcp.json': JSON.stringify({ transport: 'stdio', command: 'mcp-fixture', args: ['serve'] }) }), source,
+  });
+  const official = mcp('official-mcp', 'official'), community = mcp('community-mcp', 'community');
+  const parent = fixtureRelease(commit, { id: 'identity-templates/mcp-user', type: 'identity_template', name: 'MCP User',
+    market_group: 'people', dependencies: { mcps: [official.id, community.id] }, entrypoints: { identity: 'identity.json' } },
+  { 'identity.json': JSON.stringify({ name: 'MCP User', tools: [official, community].map(pkg => ({ kind: 'mcp', id: pkg.id })) }) });
+  parent.dependency_lock = [lockedPin(community), lockedPin(official)];
+  const host = { async callCapability<T>(_name: string, method: string, params: unknown) {
+    if (method === 'harnesses.list') return { harnesses: [] } as T;
+    if (method === 'gateways.list') return { gateways: [] } as T;
+    return await ownerRpc(home, method, params) as T;
+  } } as PluginHostBridge;
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [official], [community], [official, community, parent]), host);
+  const officialPreview = await installer.preview(pin(official));
+  assert.equal(officialPreview.ready, true);
+  assert.deepEqual(officialPreview.reviews, []);
+  const root = await installer.preview(pin(community));
+  assert.deepEqual([root.target.source, root.target.ownerGithub], ['community', 'demo-owner']);
+  assert.deepEqual(root.reviews.map(row => [row.packageId, row.kind, row.confirmed]), [[community.id, 'tools', false]]);
+  assert.match(root.reviews[0].value, /stdio .*mcp-fixture .*@demo-owner/);
+  const target = pin(parent);
+  const preview = await installer.preview(target);
+  assert.equal(preview.ready, false);
+  assert.deepEqual(preview.reviews, root.reviews);
+  const denial = await installer.install({ ...target, previewId: preview.previewId });
+  assert.equal(!denial.ok && denial.error.code, 'CONFIRMATION_REQUIRED');
+  await assert.rejects(readFile(join(home, 'mcps', 'community-mcp.json')), { code: 'ENOENT' });
+
+  const request = { ...target, options: { confirmations: [root.reviews[0].confirmationId] } };
+  const confirmed = await installer.preview(request);
+  assert.equal(confirmed.ready, true, JSON.stringify(confirmed.issues));
+  assert.equal((await installer.install({ ...request, previewId: confirmed.previewId })).ok, true);
+  assert.equal(JSON.parse(await readFile(join(home, 'mcps', 'community-mcp.json'), 'utf8')).command, 'mcp-fixture');
+  assert.deepEqual((await installer.preview(target)).reviews, []);
+});
+
+for (const scope of ['root', 'dependency'] as const) {
+  test(`the ${scope} MCP confirmation follows the selected upgrade document`, async t => {
+    const isRoot = scope === 'root';
+    const mcpId = 'mcps/audit-mcp', localId = 'audit-mcp';
+    const v1 = isRoot ? { type: 'stdio', command: 'base-server', args: [workspaceMarker + '/base'], env: { MODE: 'base' } }
+      : { type: 'http', url: 'https://base.example.test/mcp', headers: { 'X-Mode': 'base' } };
+    const v2 = isRoot ? { type: 'stdio', command: 'upstream-server', args: [workspaceMarker + '/next'], env: { MODE: 'next' } }
+      : { type: 'http', url: 'https://new.example.test/mcp', headers: { Authorization: { $secret: 'mcp/audit-mcp/Authorization' } } };
+    const release = (version: string, revision: string, document: Document) => ({
+      ...fixtureRelease(revision, { id: mcpId, version, name: 'Audit MCP', type: 'mcp', owner_github: 'demo-owner', market_group: 'gear',
+        entrypoints: { mcp: 'mcp.json' } },
+      { 'mcp.json': JSON.stringify({ ...document, specVersion: '1', name: 'Audit MCP', description: 'release ' + version }) }),
+      source: 'community' as const,
+    });
+    const first = release('1.0.0', commit, v1), next = release('1.1.0', 'b'.repeat(40), v2);
+    const parent = fixtureRelease(commit, { id: 'identity-templates/auditor-mcp', name: 'Auditor', type: 'identity_template',
+      market_group: 'people', dependencies: { mcps: [mcpId] }, entrypoints: { identity: 'identity.json' } },
+    { 'identity.json': JSON.stringify({ name: 'Auditor', tools: [{ kind: 'mcp', id: mcpId }] }) });
+    parent.dependency_lock = [lockedPin(next)];
+    const request = pin(isRoot ? next : parent);
+    const conflictFields = isRoot ? ['command', 'args', 'env.MODE'] : ['url', 'headers'];
+    for (const choice of ['keep-local', 'use-upstream'] as const) {
+      const home = await temporaryHome(t), file = join(home, 'mcps', localId + '.json');
+      const workspace = join(home, 'workspace');
+      await mkdir(workspace);
+      const writes: Array<{ document: Document; workspace?: string }> = [];
+      const host = { async callCapability(_name: string, method: string, params: unknown) {
+        if (method !== 'market.mcps.apply') return ownerRpc(home, method, params);
+        const input = params as { id: string; document: Document; workspace?: string };
+        writes.push(input);
+        const bound = await mcpDocument(input.document, input.id, input.workspace);
+        return ownerRpc(home, method, { ...input, document: bound.document });
+      } } as PluginHostBridge;
+      const installer = new MarketInstaller(home, fixtureCatalog(1, [first], [next], [next, parent]), host);
+      const seed = { ...pin(first), options: { workspace } };
+      const pending = await installer.preview(seed);
+      const seedRequest = { ...seed, options: { workspace, confirmations: [pending.reviews[0].confirmationId] } };
+      assert.equal((await installer.install({ ...seedRequest, previewId: (await installer.preview(seedRequest)).previewId })).ok, true);
+
+      const local = isRoot ? { type: 'stdio', command: 'local-server', args: ['--local'], env: { MODE: 'local' } }
+        : { type: 'http', url: 'https://local.example.test/mcp' };
+      await writeFile(file, JSON.stringify({ ...local, id: localId, specVersion: '1', name: 'Audit MCP', description: 'release 1.0.0' }));
+      const before = await readFile(file, 'utf8');
+      const writeCount = writes.length;
+      const previewRequest = (mode: 'keep-local' | 'use-upstream') => ({
+        ...request, options: { workspace: mode === 'use-upstream' ? workspace : join(home, 'missing'),
+          choices: { [mcpId]: Object.fromEntries(conflictFields.map(field => [field, mode])) } },
+      });
+      const chosen = previewRequest(choice);
+      const previous = previewRequest(choice === 'keep-local' ? 'use-upstream' : 'keep-local');
+      const reviewed = await installer.preview(chosen), old = await installer.preview(previous);
+      assert.deepEqual(reviewed.issues, []);
+      assert.deepEqual(reviewed.reviews.map(row => [row.packageId, row.kind, row.confirmed]), [[mcpId, 'tools', false]]);
+      const fromUpstream = choice === 'use-upstream';
+      const doc = fromUpstream ? v2 : local;
+      const mcp = reviewed.packages.find(row => row.id === mcpId);
+      const needsWorkspace = isRoot && fromUpstream;
+      assert.deepEqual([mcp?.mcpSource?.transport, mcp?.mcpSource?.command, mcp?.mcpSource?.args, mcp?.mcpSource?.url],
+        [doc.type, doc.command, doc.args ?? [], doc.url]);
+      assert.deepEqual(mcp?.mcpSource?.headerKeys, !isRoot && fromUpstream ? ['Authorization'] : []);
+      assert.equal(mcp?.requiresAuthorization, !isRoot && fromUpstream);
+      assert.equal(mcp?.requiresWorkspace, needsWorkspace);
+      assert.equal(reviewed.effectiveOptions?.workspace, needsWorkspace ? workspace : undefined);
+      assert.ok(reviewed.reviews[0].value.includes(doc.command ?? doc.url!));
+      assert.notEqual(reviewed.reviews[0].confirmationId, old.reviews[0].confirmationId);
+      if (isRoot) {
+        const onlyEnvChanges = await installer.preview({ ...chosen, options: { ...chosen.options,
+          choices: { [mcpId]: { ...chosen.options.choices[mcpId], 'env.MODE': fromUpstream ? 'keep-local' : 'use-upstream' } } } });
+        assert.equal(onlyEnvChanges.reviews[0].value, reviewed.reviews[0].value);
+        assert.notEqual(onlyEnvChanges.reviews[0].confirmationId, reviewed.reviews[0].confirmationId);
+      }
+      const stale = await installer.install({ ...chosen, previewId: old.previewId,
+        options: { ...chosen.options, confirmations: [old.reviews[0].confirmationId] } });
+      assert.equal(!stale.ok && stale.error.code, 'CONFIRMATION_REQUIRED');
+      const confirmed = { ...chosen, options: { ...chosen.options, confirmations: [reviewed.reviews[0].confirmationId] } };
+      const stalePreview = await installer.install({ ...confirmed, previewId: old.previewId });
+      assert.equal(!stalePreview.ok && stalePreview.error.code, 'PREVIEW_CHANGED');
+      assert.equal(writes.length, writeCount);
+      assert.equal(await readFile(file, 'utf8'), before);
+      const refreshed = await installer.preview(confirmed);
+      assert.equal((await installer.install({ ...confirmed, previewId: refreshed.previewId })).ok, true);
+      const input = writes.at(-1);
+      assert.deepEqual([input?.document.command, input?.document.args, input?.document.url, input?.workspace],
+        [doc.command, doc.args, doc.url, needsWorkspace ? workspace : undefined]);
+      const persisted = JSON.parse(await readFile(file, 'utf8'));
+      assert.deepEqual([persisted.command, persisted.args, persisted.url, persisted.description],
+        [doc.command, needsWorkspace ? [join(workspace, 'next')] : doc.args, doc.url, 'release 1.1.0']);
+      const receipts = JSON.parse(await readFile(join(home, 'market', 'installations.json'), 'utf8'));
+      assert.equal(receipts.mcpInstances[localId].resolvedWorkspace, needsWorkspace ? workspace : undefined);
+    }
+  });
+}
+
+test('official adapters bypass review and verified community executables require one confirmation', async t => {
+  const home = await temporaryHome(t);
+  for (const [type, source] of [['harness_adapter', 'official'], ['harness_adapter', 'community'], ['channel', 'community']] as const) {
+    const community = source === 'community';
+    const id = (type === 'channel' ? 'channels' : 'harness-adapters') + '/demo-plugin';
+    const pluginId = community ? 'community.demo.demo-plugin' : 'vortex.adapter.demo-plugin';
+    const sha256 = hash('sealed plugin archive'), target = 'macos-universal';
+    const native = { owner_github_id: '42', owner_namespace_slug: 'demo', native_plugin_id: pluginId,
+      signer_spki_sha256: 'b'.repeat(64), archive_sha256: sha256 };
+    const pkg = { ...fixtureRelease(commit, { id, type, name: 'Demo Plugin', market_group: 'infra', owner_github: community ? 'demo' : 'official',
+      entrypoints: { plugin: 'plugin.tar.gz', signature: 'signature.json', publisher_key: 'publisher.pem' } },
+    { 'plugin.tar.gz': 'sealed plugin archive', 'publisher.pem': 'test publisher',
+      'signature.json': JSON.stringify({ pluginId, version: '1.0.0', target, sha256, signature: 'test signature' }) }), source };
+    if (community) {
+      pkg.community = native;
+      pkg.communityMaterial = { pin: pin(pkg), release: native, publisherPem: 'test publisher', publisherKeyStatus: 'active',
+        ownerGithub: 'demo', build: { build_mode: 'ci_rebuilt', source_repo: 'demo/plugin', source_commit: commit, archive_sha256: sha256 },
+        egressHosts: [], revocations: { catalogHeadSha: commit, payload: '', signature: 'test signature' } };
+    }
+    const installed: boolean[] = [];
+    let signatureValid = !community;
+    let localTrustStatus: 'untrusted' | 'key-rotated' | 'trusted' = 'trusted';
+    const host = { async callCapability<T>(_name: string, method: string, params: unknown) {
+      if (method === 'preferences.community') return true as T;
+      if (method === 'plugins.verify') return { ok: true, digestStatus: 'matched', signatureValid, targetCompatible: true,
+        reasons: ['Publisher trust needs review.'], trustIntent: localTrustStatus !== 'trusted',
+        trustStatus: 'official', archiveSignatureValid: signatureValid, localTrustStatus, isolationSupport: 'enforced',
+        revocationStatus: 'clear', adoptable: true } as T;
+      if (method === 'plugins.install') installed.push((params as { allowAdapter: boolean }).allowAdapter);
+      return undefined as T;
+    } } as PluginHostBridge;
+    const installer = new MarketInstaller(home, fixtureCatalog(1, [pkg]), host);
+    const targetPin = pin(pkg);
+    if (community) {
+      const rejected = await installer.preview(targetPin);
+      assert.equal(rejected.issues[0]?.code, 'PLUGIN_VERIFICATION_FAILED');
+      assert.deepEqual(rejected.reviews, []);
+      signatureValid = true;
+      for (const [status, prompt] of [['untrusted', /复核并信任.*发布者/], ['key-rotated', /更换签名密钥/]] as const) {
+        localTrustStatus = status;
+        const blocked = await installer.preview(targetPin);
+        assert.equal(blocked.ready, false);
+        assert.equal(blocked.issues[0]?.code, 'COMMUNITY_TRUST_REQUIRED');
+        assert.match(blocked.issues[0].message, prompt);
+        assert.doesNotMatch(blocked.issues[0].message, /Publisher trust needs review/);
+      }
+      localTrustStatus = 'trusted';
+    }
+    const preview = await installer.preview(targetPin);
+    assert.deepEqual(preview.reviews.map(row => row.kind), community ? ['auth'] : []);
+    assert.equal(preview.ready, !community);
+    if (community) {
+      const denied = await installer.install({ ...targetPin, previewId: preview.previewId });
+      assert.equal(!denied.ok && denied.error.code, 'CONFIRMATION_REQUIRED');
+      assert.deepEqual(installed, []);
+    }
+    const request = { ...targetPin, options: { confirmations: preview.reviews.map(row => row.confirmationId) } };
+    const confirmed = await installer.preview(request);
+    assert.equal((await installer.install({ ...request, previewId: confirmed.previewId })).ok, true);
+    assert.deepEqual(installed, [type === 'harness_adapter']);
+  }
 });

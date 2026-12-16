@@ -288,6 +288,7 @@ test('limits catalog retries, deduplicates in-flight calls and recovers on a coa
     await sync.sync();
   }
   const exhausted = list.mock.callCount();
+  assert.ok(list.mock.calls.slice(1).every(call => call.arguments[0] === false));
   t.mock.timers.tick(900_000);
   assert.equal(list.mock.callCount(), exhausted);
   offline = false;
@@ -354,7 +355,7 @@ test('a preview requiring user selection or conflict resolution does not retry',
     ...await preview(request), ready: false,
     issues: codes.map(code => ({ code, message: 'Fixture preview issue', packageId: request.id, retryable: true })),
   }));
-  for (codes of [['EXPLICIT_SELECTION_REQUIRED'], ['MARKET_CHOICE_REQUIRED', 'UNAVAILABLE']]) {
+  for (codes of [['WORKSPACE_REQUIRED'], ['MARKET_CHOICE_REQUIRED', 'UNAVAILABLE']]) {
     const before = list.mock.callCount();
     await sync.sync();
     t.mock.timers.tick(30_000);
@@ -524,7 +525,7 @@ test('the activated plugin starts asynchronously, syncs after refresh and clears
 
   await instance.methods['market.list']({ refresh: true }, caller);
   await runs[1];
-  assert.deepEqual(list.mock.calls.map(call => call.arguments[0]), [true, true, false]);
+  assert.deepEqual(list.mock.calls.map(call => call.arguments[0]), [false, true, false]);
   assert.deepEqual((await readState(home)).dismissedIds, [browser.id]);
   assert.equal((await rpcInstall(instance, pin(pkg))).ok, true);
   assert.deepEqual((await readState(home)).dismissedIds, []);
@@ -599,8 +600,9 @@ test('manual RPC preserves a reused tombstone and clears only the adopted step o
 
   await rm(dirname(local), { recursive: true });
   const proposed = await instance.methods['market.preview']({ ...pin(root) }, caller) as MarketPreview;
-  assert.ok(proposed.reviews.some(review => review.packageId === dep.id));
-  const partial = await rpcInstall(instance, { ...pin(root), options: { confirmations: proposed.reviews.map(review => review.confirmationId) } });
+  assert.equal(proposed.ready, true);
+  assert.deepEqual(proposed.reviews, []);
+  const partial = await rpcInstall(instance, pin(root));
   assert.ok(!partial.ok);
   assert.equal(partial.failed?.packageId, root.id);
   assert.deepEqual(partial.succeeded?.map(step => step.packageId), [dep.id]);

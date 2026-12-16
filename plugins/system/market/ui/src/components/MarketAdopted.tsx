@@ -16,8 +16,7 @@ import { assessmentSubjectType, type MarketAdoptedCopy, type MarketPin } from "@
 import type { useMarketAdopted } from "../useMarketAdopted.js";
 import { errorText } from "../identity-model.js";
 import { pt } from "../i18n.js";
-import { MarketOnePageUpgradePreview } from "./MarketOnePageUpgradePreview.js";
-import { isProviderPresetType } from "./market-upgrade-model.js";
+import { MarketInstallPanel } from "./MarketInstallPanel.js";
 
 interface Props {
   adopted: ReturnType<typeof useMarketAdopted>;
@@ -29,6 +28,10 @@ interface Props {
   onBusy: (busy: boolean) => void;
   onMarket: (pin?: MarketPin) => void;
   onViewLocalIdentity?: (localId: string) => void;
+}
+
+function isProviderPresetType(type: string | undefined): boolean {
+  return type === "provider_preset";
 }
 
 function copyKey(copy: MarketAdoptedCopy): string {
@@ -76,7 +79,6 @@ export function MarketAdopted({
     setRemoveBrowsers(false);
   }, [activeCopy?.type, activeCopy?.localId]);
 
-  const closeLabel = en ? "Back to copy details" : "返回详情";
   const activeIsPreset = isProviderPresetType(activeCopy?.type);
   const activeCanUpgrade = hasUpgradeAvailable(activeCopy);
   const previewKey =
@@ -109,14 +111,56 @@ export function MarketAdopted({
       .catch(() => void bridge.invoke("shell.navigate", { pageId: "evaluation" }).catch(() => undefined));
   };
 
-  const openLocalGateway = (localId: string) => {
+  const openLocalResource = (copy: MarketAdoptedCopy) => {
+    if (copy.type === "identity_template") {
+      if (onViewLocalIdentity) {
+        onViewLocalIdentity(copy.localId);
+        return;
+      }
+      void bridge
+        ?.invoke("shell.navigate", {
+          pageId: "plugin-hikoo-path-of-ai",
+          tab: "identities",
+          itemId: copy.localId,
+        })
+        .catch(() => undefined);
+      return;
+    }
     if (!bridge) return;
-    void bridge
-      .invoke("shell.navigate", {
-        pageId: "plugin-hikoo-gate-of-ai",
-        itemId: localId,
-      })
-      .catch(() => undefined);
+    if (copy.type === "provider_preset") {
+      void bridge
+        .invoke("shell.navigate", {
+          pageId: "plugin-hikoo-gate-of-ai",
+          itemId: copy.localId,
+        })
+        .catch(() => undefined);
+    } else if (copy.type === "group_template") {
+      void bridge
+        .invoke("shell.navigate", {
+          pageId: "written-templates",
+          section: "templates",
+          tab: "mine",
+          itemId: copy.localId,
+        })
+        .catch(() => undefined);
+    } else if (copy.type === "secretary_template") {
+      void bridge
+        .invoke("shell.navigate", {
+          pageId: "written-secretary",
+          section: "secretary",
+          secretaryId: copy.localId,
+          tab: "mine",
+        })
+        .catch(() => undefined);
+    } else if (copy.type === "skill" || copy.type === "mcp") {
+      void bridge
+        .invoke("shell.navigate", {
+          pageId: "plugin-hikoo-hand-of-ai",
+          itemId: copy.localId,
+          tab: copy.type,
+        })
+        .catch(() => undefined);
+    }
   };
 
   async function handleUninstall(copy: MarketAdoptedCopy) {
@@ -155,15 +199,16 @@ export function MarketAdopted({
       }
     />
   ) : showUpgradePreview && activeCanUpgrade && activeCopy.update ? (
-    <MarketOnePageUpgradePreview
+    <MarketInstallPanel
       key={previewKey}
       pin={activeCopy.update}
-      localId={activeCopy.localId}
-      resourceType={activeCopy.type}
-      expectedBase={activeCopy.base}
-      closeLabel={closeLabel}
-      onClose={() => setShowUpgradePreview(false)}
-      onApplied={() => {
+      subjectMeta={{ id: activeCopy.update.id, name: activeCopy.name, type: activeCopy.type }}
+      initialLocalId={activeCopy.localId}
+      versions={[]}
+      active
+      onSelect={() => undefined}
+      onCancel={() => setShowUpgradePreview(false)}
+      onInstalled={() => {
         setShowUpgradePreview(false);
         onApplied();
       }}
@@ -197,7 +242,7 @@ export function MarketAdopted({
         <dt>{en ? "Local copy" : "本机副本"}</dt>
         <dd><code>{activeCopy.localId}</code></dd>
         <dt>{en ? "Installed version" : "当前版本"}</dt>
-        <dd className="mup-num">
+        <dd className="market-num">
           v{activeCopy.base.version}
           {activeCanUpgrade && activeCopy.update && <> → v{activeCopy.update.version}</>}
         </dd>
@@ -229,24 +274,35 @@ export function MarketAdopted({
             size="small"
             variant="primary"
             disabled={busy}
-            onClick={() => openLocalGateway(activeCopy.localId)}
+            onClick={() => openLocalResource(activeCopy)}
           >
             {en ? "Manage in Gate of AI ↗" : "前往万径通查看 ↗"}
+          </Button>
+        )}
+        {!activeIsPreset && (bridge || (activeCopy.type === "identity_template" && onViewLocalIdentity)) && (
+          <Button
+            size="small"
+            variant={activeCanUpgrade ? "quiet" : "primary"}
+            disabled={busy}
+            onClick={() => openLocalResource(activeCopy)}
+          >
+            {activeCopy.type === "identity_template"
+              ? (en ? "Configure in Path of AI" : "前往命途查看")
+              : activeCopy.type === "group_template"
+                ? (en ? "View in Templates" : "前往模板页查看")
+                : activeCopy.type === "secretary_template"
+                  ? (en ? "View in Secretary" : "前往秘书页查看")
+                  : (en ? "Open in Hand of AI" : "前往 AI之手 查看")}
           </Button>
         )}
         {evaluationEnabled && assessmentSubjectType(activeCopy.base.id) && (
           <Button
             size="small"
-            variant={activeCanUpgrade ? "quiet" : "primary"}
+            variant="quiet"
             disabled={busy}
             onClick={() => openCopyEvaluation(activeCopy)}
           >
             {en ? "Evaluate" : "评测"}
-          </Button>
-        )}
-        {activeCopy.type === "identity_template" && onViewLocalIdentity && (
-          <Button size="small" variant="quiet" disabled={busy} onClick={() => onViewLocalIdentity(activeCopy.localId)}>
-            {en ? "View local" : "去本地查看"}
           </Button>
         )}
         <Button
@@ -346,6 +402,7 @@ export function MarketAdopted({
                     return (
                       <li
                         key={key}
+                        tabIndex={busy ? -1 : 0}
                         className={isSelected ? "is-selected" : undefined}
                         aria-current={isSelected ? "true" : undefined}
                         onClick={() => {
@@ -354,10 +411,17 @@ export function MarketAdopted({
                           setMobileView("detail");
                           if (viewMode === "list") setViewMode("split");
                         }}
+                        onKeyDown={(event) => {
+                          if (busy || (event.key !== "Enter" && event.key !== " ")) return;
+                          event.preventDefault();
+                          onPreview(copy);
+                          setMobileView("detail");
+                          if (viewMode === "list") setViewMode("split");
+                        }}
                       >
                         <div>
                           <strong>{copy.name ?? copy.base.id}</strong>
-                          <p className="mup-num">
+                          <p className="market-num">
                             {marketTypeName(copy.type, en)} · <code>{copy.localId}</code> · v{copy.base.version}
                             {upgradable && copy.update && <> → v{copy.update.version}</>}
                           </p>

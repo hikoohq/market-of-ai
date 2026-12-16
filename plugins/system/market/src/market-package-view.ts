@@ -1,11 +1,29 @@
 import { resolveIdentityNameTemplate } from '@hikoo-core/ai-law-contracts';
 import type { Document } from '@hikoo-core/ai-scroll-spec';
-import { fields, text, type MarketInstallOptions, type MarketPreviewPackage, type MarketSecretaryGovernance } from '@hikoo-plugins/system-shared';
+import { fields, text, type MarketInstallOptions, type MarketPreviewPackage, type MarketSecretaryGovernance,
+  type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 
 const list = (value: unknown) => Array.isArray(value) ? value : [];
 const strings = (value: unknown) => list(value).filter((value): value is string => typeof value === 'string');
 const references = (value: unknown) => list(value).map(fields).flatMap(row =>
   typeof row.kind === 'string' && typeof row.id === 'string' ? [{ kind: row.kind, id: row.id }] : []);
+
+export function instanceView<T extends { baseDocument?: Document; bindings?: Document; dependencyLock?: unknown; installedFor?: string }>(
+  { baseDocument: _base, bindings: _bindings, dependencyLock: _lock, installedFor: _install, ...view }: T,
+) { return view; }
+
+export function describeMcpSource(doc: Document): NonNullable<MarketPreviewPackage['mcpSource']> {
+  const command = text(doc.command);
+  return { description: text(doc.description), transport: text(doc.type) ?? (command ? 'stdio' : text(doc.transport)),
+    command, args: strings(doc.args), url: text(doc.url), envKeys: Object.keys(fields(doc.env)), headerKeys: Object.keys(fields(doc.headers)) };
+}
+
+export function packageView(release: VerifiedMarketPackage): MarketPreviewPackage {
+  const { id, version, commit_sha, content_sha256, dependency_lock, manifest, source, upstream } = release;
+  return { id, version, commit: commit_sha, content_sha256, dependency_lock, type: manifest.type,
+    name: manifest.name, summary: manifest.summary, source, ownerGithub: manifest.owner_github, targets: [],
+    ...(upstream ? { upstream } : {}) };
+}
 
 export function describePackage(pkg: MarketPreviewPackage, source: Document, packages: MarketPreviewPackage[], options: MarketInstallOptions) {
   const description = text(source.description);
@@ -20,8 +38,7 @@ export function describePackage(pkg: MarketPreviewPackage, source: Document, pac
       break;
     }
     case 'mcp':
-      pkg.mcpSource = { description, transport: text(source.transport ?? source.type), command: text(source.command),
-        args: strings(source.args), url: text(source.url), envKeys: Object.keys(fields(source.env)), headerKeys: Object.keys(fields(source.headers)) };
+      pkg.mcpSource = describeMcpSource(source);
       break;
     case 'identity_template':
       pkg.identitySource = { description, avatar: text(source.avatar), systemPrompt: text(source.systemPrompt), tools: references(source.tools) };

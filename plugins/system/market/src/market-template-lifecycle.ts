@@ -9,7 +9,7 @@ import {
   type TemplateCopy, type TemplateFieldChange, type TemplateInstanceReceipt, type TemplateType,
 } from '@hikoo-plugins/system-shared';
 import { exportMarketTemplate } from './market-resource-adapters.js';
-import { instanceView } from './market-install-plan.js';
+import { instanceView } from './market-package-view.js';
 
 const stale = () => error('LOCAL_RESOURCE_CHANGED', '本机副本或安装记录在预览后发生变化，请重新预览。');
 const noBase = () => error('BASE_SNAPSHOT_UNAVAILABLE_OFFLINE', '无法核对该模板副本的封存基线。');

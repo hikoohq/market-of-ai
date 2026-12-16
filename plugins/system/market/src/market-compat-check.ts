@@ -1,6 +1,6 @@
 import type { HarnessCapabilities, PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import type {
-  CanRunModelResult, IdentityReferencesView, MarketCompatFieldCheck, MarketProtocol, MarketUpgradeCompatibility,
+  CanRunModelResult, MarketCompatFieldCheck, MarketProtocol, MarketUpgradeCompatibility,
 } from '@hikoo-plugins/system-shared';
 import type { IdentityBindings } from './market-resource-adapters.js';
 
@@ -47,22 +47,4 @@ export function checkReasoningEffort(currentValue: string | undefined, targetVal
   return { status: supported ? 'supported' : 'unsupported', reasonCode: supported ? 'HARNESS_REASONING_EFFORT_MATCH' : 'HARNESS_REASONING_EFFORT_MISS',
     currentValue, targetValue, supportedValues: [...supportedValues],
     message: supported ? undefined : `当前引擎不支持推理强度「${targetValue}」。` };
-}
-
-export async function identityReferences(host: PluginHostBridge, localId: string): Promise<IdentityReferencesView> {
-  try {
-    const response = await host.callCapability<unknown>('hikoo.core', 'identities.references', { identity: localId }, { pluginId: 'vortex.core' });
-    const source = response as { items?: unknown; references?: unknown; available?: unknown } | null;
-    const rows = Array.isArray(source) ? source : source?.items ?? source?.references;
-    if (source?.available === false || !Array.isArray(rows)) return { available: false, items: [] };
-    const items: IdentityReferencesView['items'] = rows.flatMap(value => {
-      if (!value || typeof value !== 'object' || typeof value.label !== 'string' || !value.label.trim()) return [];
-      const kinds = ['group-member', 'group-fallback', 'secretary', 'secretary-fallback'] as const;
-      const kind: IdentityReferencesView['items'][number]['kind'] = kinds.find(kind => kind === value.kind) ?? 'other';
-      return [{ kind, label: value.label, ...(typeof value.seatName === 'string' ? { seatName: value.seatName } : {}) }];
-    });
-    return { available: true, items };
-  } catch {
-    return { available: false, items: [] };
-  }
 }

@@ -242,6 +242,8 @@ export interface MarketProviderSource {
 }
 
 export interface MarketPreviewPackage extends MarketPin {
+  source?: 'official' | 'community';
+  ownerGithub?: string;
   upstream?: MarketRelease['upstream'];
   summary?: string;
   publishedPurpose?: string;

@@ -1,14 +1,10 @@
 import { useEffect, useState } from "react";
 import { Button, usePaperToast, useUiBridge, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
-import type { MarketPin } from "@hikoo-plugins/system-shared/browser";
 import type { SkillContribution, SkillContributionPreview, SkillHunk } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
 import { MarketContributionOutput } from "./MarketContributionOutput.js";
-import { MarketOnePageUpgradePreview } from "./MarketOnePageUpgradePreview.js";
 
-export type SkillAction =
-  | { localId: string; mode: "merge"; target: MarketPin; expectedBase?: MarketPin }
-  | { localId: string; mode: "contribution" };
+export type SkillAction = { localId: string; mode: "contribution" };
 
 function Diff({ hunk, en }: { hunk: SkillHunk; en: boolean }) {
   return (
@@ -28,39 +24,19 @@ function Diff({ hunk, en }: { hunk: SkillHunk; en: boolean }) {
 export function MarketSkillLifecycle({
   action,
   onClose,
-  onApplied,
   onBusy,
   onContribution,
-  onViewLocalIdentity,
   closeLabel,
   inline = false,
 }: {
   action: SkillAction;
   onClose?: () => void;
-  onApplied?: () => void;
   onBusy: (busy: boolean) => void;
   onContribution?: () => void;
-  onViewLocalIdentity?: (localId: string) => void;
   closeLabel?: string;
   inline?: boolean;
 }) {
   const en = useUiLocale().startsWith("en");
-
-  if (action.mode === "merge") {
-    return (
-      <MarketOnePageUpgradePreview
-        pin={action.target}
-        localId={action.localId}
-        resourceType="skill"
-        expectedBase={action.expectedBase}
-        closeLabel={closeLabel ?? (en ? "Back to preview" : "返回安装预览")}
-        onClose={onClose}
-        onApplied={onApplied}
-        onBusy={onBusy}
-        onViewLocalIdentity={onViewLocalIdentity}
-      />
-    );
-  }
 
   return (
     <MarketSkillContributionPicker

@@ -118,7 +118,7 @@ export class MarketDefaultSync {
   private schedule(delay: number) {
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.sync();
+      void this.sync({ refresh: false });
     }, delay).unref();
   }
 

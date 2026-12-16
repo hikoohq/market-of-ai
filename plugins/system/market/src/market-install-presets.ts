@@ -1,7 +1,9 @@
 import { checkId, isGatewayGroup, isProviderGateway, object, validateGateway, type Document } from '@hikoo-core/ai-scroll-spec';
-import type { MarketAuthMode, MarketInstallErrorCode, MarketPreviewPackage, MarketProtocol, MarketResourceRef } from '@hikoo-plugins/system-shared';
+import type { MarketAuthMode, MarketInstallErrorCode, MarketPreviewPackage, MarketProtocol, MarketResourceRef,
+  TemplateInstanceReceipt } from '@hikoo-plugins/system-shared';
 import type { MarketInstallPlan } from './market-install-plan.js';
-import { error, fields, groupRoutes, localSlug, text, type GatewayChoiceSource } from '@hikoo-plugins/system-shared';
+import { instanceView } from './market-package-view.js';
+import { error, fields, groupRoutes, localSlug, templateReceiptKey, text, type GatewayChoiceSource } from '@hikoo-plugins/system-shared';
 
 export interface SubscriptionTarget { targetId: string; displayName: string; baseUrl: string; protocols: MarketProtocol[] }
 
@@ -85,8 +87,10 @@ async function provider(plan: MarketInstallPlan, pkg: MarketPreviewPackage, docu
       id, async () => undefined, {});
     return;
   }
-  const authMode = selection?.authMode ?? defaultAuth;
-  const subscription = subscriptions.find(row => row.targetId === selection?.subscriptionTarget);
+  const subscription = selection?.subscriptionTarget
+    ? subscriptions.find(row => row.targetId === selection.subscriptionTarget)
+    : subscriptions.length === 1 ? subscriptions[0] : undefined;
+  const authMode = selection?.authMode ?? (defaultAuth === 'subscription' && !subscription ? 'api-key' : defaultAuth);
   const nextProtocol = selection?.protocol ?? (authMode === 'subscription' && subscription
     ? subscription.protocols.find(value => protocols.includes(value)) ?? protocols[0] : protocols[0]);
   const urls = fields(document.protocolUpstreamUrls);
@@ -94,7 +98,7 @@ async function provider(plan: MarketInstallPlan, pkg: MarketPreviewPackage, docu
     : text(urls[nextProtocol]) ?? text(document.defaultUpstreamUrl));
   const defaultModel = text(selection?.defaultModel ?? document.defaultModel);
   plan.providerSelections[pkg.id] = { protocol: nextProtocol, upstreamUrl: upstream, authMode,
-    subscriptionTarget: authMode === 'subscription' ? selection?.subscriptionTarget : undefined, defaultModel };
+    subscriptionTarget: authMode === 'subscription' ? subscription?.targetId : undefined, defaultModel };
   pkg.provider = { supportedProtocols: protocols, defaultProtocol: protocols[0], defaultUpstreamUrl: text(document.defaultUpstreamUrl),
     defaultAuthMode: defaultAuth, authModes, subscriptionTargets: subscriptions.map(row => ({ id: row.targetId, name: row.displayName })) };
   if (!protocols.includes(nextProtocol)) {
@@ -172,16 +176,33 @@ async function modelGroups(plan: MarketInstallPlan, pkg: MarketPreviewPackage, d
 export function preparePreset(plan: MarketInstallPlan, pkg: MarketPreviewPackage, document: Document) {
   const prior = plan.state.packages[pkg.id];
   const explicit = plan.options.localIds?.[pkg.id];
-  const live = prior?.targets.filter(target => target.kind === 'gateway' && plan.gatewayRows.some(row => row.id === target.id)) ?? [];
-  if (prior?.version !== pkg.version && live.length && (!explicit || live.some(target => target.id === explicit))) {
-    pkg.defaultGatewayId = live.find(target => target.id === prior?.choices?.defaultGatewayId)?.id ?? live[0].id;
-    for (const ref of live) {
+  const liveIds = new Set(plan.gatewayRows.filter(row => !plan.plannedGateways.has(row.id)).map(row => row.id));
+  const receipts = plan.state.templateInstances;
+  const copies = new Map<string, TemplateInstanceReceipt>();
+  for (const row of Object.values(receipts)) {
+    if (row?.resourceType === 'provider_preset' && row.marketId === pkg.id && liveIds.has(row.localId))
+      copies.set(row.localId, row);
+  }
+  if (prior) {
+    const { version, commit, content_sha256 } = prior;
+    for (const { kind, id } of prior.targets) {
+      if (kind === 'gateway' && liveIds.has(id) && !copies.has(id) && !receipts[templateReceiptKey('provider_preset', id)])
+        copies.set(id, { resourceType: 'provider_preset', marketId: pkg.id, localId: id, base: { version, commit, content_sha256 } });
+    }
+  }
+  const live = [...copies.values()];
+  pkg.templateInstances = live.map(instanceView);
+  const defaultId = live.find(row => row.localId === prior?.choices?.defaultGatewayId)?.localId ?? live[0]?.localId;
+  if (defaultId && live.some(row => row.base.version !== pkg.version) && (!explicit || copies.has(explicit))) {
+    pkg.defaultGatewayId = defaultId;
+    for (const instance of live) {
+      const ref = { kind: 'gateway', id: instance.localId } as const;
       plan.claim(pkg, ref);
       plan.change(pkg, ref, 'reuse');
-      plan.step(pkg, ref, 'reuse', prior?.version);
+      plan.step(pkg, ref, 'reuse', instance.base.version);
     }
     return;
   }
-  const id = checkId(explicit ?? prior?.targets[0]?.id ?? localSlug(pkg.id));
+  const id = checkId(explicit ?? defaultId ?? prior?.targets.find(target => target.kind === 'gateway')?.id ?? localSlug(pkg.id));
   return document.tiers !== undefined ? modelGroups(plan, pkg, document, id) : provider(plan, pkg, document, id);
 }

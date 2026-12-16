@@ -1,13 +1,13 @@
-import { forbidden, isVortexError, type HarnessAccountsListResult, type IdentitiesListResult, type MarketCaller, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
+import { forbidden, isVortexError, type MarketCaller, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { matchCommunityRevocation, writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import {
-  error, fingerprint, MarketInstallError, receiptPath, receiptState, resourceSnapshot, type CatalogRelease, type GatewayChoiceSource,
+  error, fingerprint, MarketInstallError, receiptPath, receiptState, resourceSnapshot, type CatalogRelease,
   type Installations, type MarketAdoptedType, type MarketAdoptedView, type MarketCatalogView, type MarketInstallRequest, type MarketInstallResult,
   type MarketIssue, type MarketPackageType, type MarketPin, type MarketPreview, type MarketPreviewRequest, type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
-import { adoptedVersions, forgetAdoptedCopy, localAdoptedCopies, pruneMissingPresets } from './market-adopted.js';
+import { adoptedVersions, forgetAdoptedCopy, localAdoptedCopies } from './market-adopted.js';
 import type { MarketCatalog } from './market-catalog.js';
-import { MarketInstallPlan, type MarketHarnesses } from './market-install-plan.js';
+import { MarketInstallPlan } from './market-install-plan.js';
 import { marketHost } from './market-install-plugins.js';
 import type { SubscriptionTarget } from './market-install-presets.js';
 import { executeMarketSteps } from './market-install-steps.js';
@@ -137,20 +137,11 @@ export class MarketInstaller {
         throw forbidden('当前市场书签无权采用该资源或其锁定依赖。');
     }
 
-    const types = packages.map(pkg => pkg.manifest.type);
-    const usesHarness = types.includes('identity_template') || types.includes('group_template');
-    const usesPreset = types.includes('provider_preset');
-    const template = root.manifest.type === 'group_template' || root.manifest.type === 'secretary_template';
-    const callCore = <T>(method: string, params = {}) => this.host.callCapability<T>('hikoo.core', method, params, { pluginId: CORE });
-    const [state, harnesses, gateways, adapters, identities, accounts, allowCommunity] = await Promise.all([
+    const usesPreset = packages.some(pkg => pkg.manifest.type === 'provider_preset');
+    const [state, adapters, allowCommunity] = await Promise.all([
       this.state(),
-      usesHarness ? callCore<MarketHarnesses>('harnesses.list') : { harnesses: [] },
-      usesHarness || usesPreset ? this.host.callCapability<{ gateways: GatewayChoiceSource[] }>('gateway', 'gateways.list', {})
-        .catch(() => undefined) : undefined,
       usesPreset ? this.host.callCapability<{ subscriptionTargets: SubscriptionTarget[] }>('gateway', 'gateways.adapters', {})
         .catch(() => ({ subscriptionTargets: [] })) : { subscriptionTargets: [] },
-      template ? callCore<IdentitiesListResult>('identities.list', { includeDefault: false }).catch(() => ({ identities: [] })) : { identities: [] },
-      types.includes('identity_template') ? callCore<HarnessAccountsListResult>('harnessAccounts.list').catch(() => ({ accounts: [] })) : { accounts: [] },
       packages.some(pkg => pkg.community) && marketHost<boolean>(this.host, 'preferences.community'),
     ]);
     const commit = async (update: (next: Installations) => void) => {
@@ -159,10 +150,8 @@ export class MarketInstaller {
       await this.persistReceipt(next);
       Object.assign(state, next);
     };
-    const prunedPresets = Boolean(gateways && pruneMissingPresets(state, gateways.gateways));
-    const plan = new MarketInstallPlan(this.home, this.host, request.options ?? {}, harnesses, gateways?.gateways ?? [],
-      adapters.subscriptionTargets ?? [], state, this.catalog, commit, allowCommunity, root.id, identities.identities ?? [],
-      (accounts.accounts ?? []).map(({ id, label, targetId, lastAuthState }) => ({ id, label, targetId, status: lastAuthState })));
+    const plan = new MarketInstallPlan(this.home, this.host, request.options ?? {},
+      adapters.subscriptionTargets ?? [], state, this.catalog, commit, allowCommunity);
     await plan.addAll(topologicalPackages(packages), root);
     const target = plan.packages.find(pkg => pkg.id === root.id)!;
     const issues = plan.issues.map(issue => {
@@ -172,14 +161,14 @@ export class MarketInstaller {
     });
     const ready = !issues.length && plan.reviews.every(row => row.confirmed) && plan.changes.every(row => row.confirmed);
     const preview: MarketPreview = {
-      pin, catalog_revision, target, packages: plan.packages, harnesses: plan.harnesses, reviews: plan.reviews, changes: plan.changes,
+      pin, catalog_revision, target, packages: plan.packages, harnesses: [], reviews: plan.reviews, changes: plan.changes,
       issues, ready, previewId: '', effectiveOptions: plan.displayOptions(), gateways: plan.gateways(), upgrades: plan.upgrades,
-      dependencies: plan.dependencyChanges, initialSelections: plan.initialSelections,
+      dependencies: plan.dependencyChanges,
     };
     const { catalog_revision: _revision, ...review } = preview;
     const choices = Object.fromEntries(Object.entries(request.options?.choices ?? {}).filter(([, fields]) => Object.keys(fields).length));
     preview.previewId = fingerprint([review, scope, plan.revisions, choices]);
-    return { preview, plan, prunedReceipts: prunedPresets || plan.prunedReceipts };
+    return { preview, plan, prunedReceipts: plan.prunedReceipts };
   }
 
   private secrets(request: MarketPreviewRequest) {
@@ -195,8 +184,6 @@ export class MarketInstaller {
     const secrets = this.secrets(request);
     try {
       const { preview, plan, prunedReceipts } = await this.plan(request, scope, secrets);
-      const missing = preview.issues.find(issue => issue.code === 'EXPLICIT_SELECTION_REQUIRED');
-      if (missing) return { ok: false, error: missing };
       if (!preview.ready) return { ok: false, error: preview.issues[0] ?? {
         code: 'CONFIRMATION_REQUIRED', message: '请完成预览中的待确认项。', retryable: true,
       } };

@@ -40,7 +40,7 @@ export function useMarketAdopted() {
   }, [bridge, toast]);
 
   useEffect(() => {
-    void reload(true);
+    void reload(false);
     return () => { sequence.current++; };
   }, [reload]);
   return { ...view, error, loading, reload };

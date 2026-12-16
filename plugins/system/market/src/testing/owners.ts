@@ -5,16 +5,18 @@ import { fingerprint, jsonFile, readSnapshot, type MarketInstallOptions } from '
 import { assertIdentityIdAvailable, type Document } from '@hikoo-core/ai-scroll-spec';
 
 const owners: Record<string, [string, string[]]> = {
-  identities: ['identities', ['harness', 'gateway', 'accountId', 'permissionMode', 'login']],
+  identities: ['identities', ['harness', 'gateway', 'accountId', 'accountPool', 'permissionMode', 'login', 'marketRecommendations']],
   templates: ['templates/groups', ['members[].harness']],
   secretaries: ['secretaries', ['memory', 'harness', 'approvalMode', 'permissions']],
   skills: ['skills', []],
+  mcps: ['mcps', []],
 };
 
 export async function ownerRpc(home: string, method: string, params: unknown) {
   const [, noun, verb] = method.split('.');
   if (!owners[noun] || (verb !== 'export' && verb !== 'apply')) return {};
-  const input = params as { id: string; document: Document; expectedRevision: string | null; initialBindings?: Document; initialLocalOptions?: Document };
+  const input = params as { id: string; document: Document; expectedRevision: string | null; initialBindings?: Document;
+    initialLocalOptions?: Document; marketRecommendations?: Document };
   const [dir, excludedFields] = owners[noun], skill = noun === 'skills';
   const path = join(home, dir, input.id + (skill ? '' : '.json'));
   const stored = await readSnapshot(path);
@@ -25,7 +27,8 @@ export async function ownerRpc(home: string, method: string, params: unknown) {
   if (noun === 'identities' && input.expectedRevision === null) await assertIdentityIdAvailable(home, input.id);
   assert.equal(input.expectedRevision, revision);
   const retained = current && Object.fromEntries(excludedFields.filter(key => Object.hasOwn(current, key)).map(key => [key, current[key]]));
-  const document = { ...input.document, ...input.initialBindings, ...input.initialLocalOptions, ...retained };
+  const document: Document = { ...input.document, ...input.initialBindings, ...input.initialLocalOptions, ...retained,
+    ...(input.marketRecommendations && { marketRecommendations: input.marketRecommendations }) };
   if (skill) {
     for (const [name, file] of Object.entries(document.files as Record<string, { contentBase64: string }>)) {
       await mkdir(dirname(join(path, name)), { recursive: true });

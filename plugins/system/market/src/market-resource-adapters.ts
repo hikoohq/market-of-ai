@@ -1,8 +1,9 @@
 import { posix } from 'node:path';
-import type { PluginHostBridge } from '@hikoo-core/ai-law-contracts';
-import { checkId, type Document } from '@hikoo-core/ai-scroll-spec';
+import { isIdentityPermissionMode, type IdentityMarketRecommendations, type IdentityPermissionMode,
+  type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
+import { checkId, GATEWAY_PROTOCOL_ORDER, type Document } from '@hikoo-core/ai-scroll-spec';
 import {
-  error, fields, localOnly, packageDocument, qualify, templateSource,
+  error, fields, localOnly, packageDocument, qualify, templateSource, text,
   type MarketSecretaryGovernance, type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
 
@@ -28,8 +29,10 @@ export interface MarketResourceExportResult {
 }
 export interface MarketResourceApplyResult { revision: string; warning?: string; secretKeys?: string[] }
 export type ResourceApplyOptions = {
-  initialBindings?: { harness: string; gateway?: string; accountId?: string; permissionMode?: string };
+  initialBindings?: { harness: string; gateway?: string; accountId?: string; permissionMode?: IdentityPermissionMode };
+  marketRecommendations?: IdentityMarketRecommendations;
   initialMemberHarnesses?: Record<string, string>;
+  recommendedMemberHarnesses?: Record<string, string>;
   initialLocalOptions?: MarketSecretaryGovernance & { memory?: string };
   metadata?: { name?: string; description?: string; targetId?: string };
   workspace?: string;
@@ -72,6 +75,21 @@ export function packageResourceDocument(pkg: VerifiedMarketPackage, type: Resour
 }
 
 export type ResourceBindings = Readonly<Record<string, string>>;
+
+export function identityRecommendations(release: VerifiedMarketPackage, source: Document, bindings: ResourceBindings): IdentityMarketRecommendations {
+  const protocol = fields(release.manifest.gateway_requirements).protocol ?? source.gatewayProtocol;
+  const permission = source.recommendedPermissionMode;
+  const preset = text(fields(release.manifest.model_tier_binding).recommended_config);
+  return {
+    harness: text(release.manifest.compat.target_id) ?? text(source.harness),
+    model: text(source.model),
+    reasoningEffort: text(source.reasoningEffort),
+    gateway: (preset && Object.hasOwn(bindings, preset) ? bindings[preset] : undefined) ?? text(source.gateway),
+    gatewayProtocol: GATEWAY_PROTOCOL_ORDER.find(value => value === protocol),
+    permissionMode: isIdentityPermissionMode(permission) && permission !== 'inherit' ? permission : undefined,
+  };
+}
+
 export const dependenciesOf = (pkg: VerifiedMarketPackage) => {
   const ids = new Set(Object.values(pkg.manifest.dependencies).flat());
   return pkg.dependency_lock.filter(entry => ids.has(entry.id));
