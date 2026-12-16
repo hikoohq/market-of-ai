@@ -18,6 +18,7 @@ import {
 } from '@hikoo-plugins/system-shared';
 import { MarketAuthorRevision } from './market-author-revision.js';
 import { MarketCatalog } from './market-catalog.js';
+import { MarketDefaultSync } from './market-default-sync.js';
 import { MarketFieldContribution } from './market-field-contribution.js';
 import { MarketIdentities } from './market-identity-lifecycle.js';
 import { MarketIdentityPublication, MarketIdentityRevision, identityPublicationForm } from './market-identity-publication.js';
@@ -145,6 +146,13 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
 
   const catalog = new MarketCatalog(home, undefined, revocations => marketHost(context.host, 'revocations.sync', revocations));
   const market = new MarketInstaller(home, catalog, context.host);
+  const defaultSync = new MarketDefaultSync(home, catalog, market, context.host, {
+    logger: context.logger,
+    serialize: work => kit.queue.run('__default__', work),
+  });
+  const hasTooling = () => Boolean(context.host.listCapabilityProviders?.('tooling').length);
+  if (hasTooling()) defaultSync.start();
+  kit.onDispose(() => defaultSync.dispose());
   const skills = new MarketSkills(home, catalog, context.host);
   const publication = new MarketSkillPublication(home, context.host);
   const openedSkill = new MarketPublication<PublicationDraft>(home, context.host, 'opened-skill-review.json', () => ({}));
@@ -196,7 +204,11 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
     methods: kit.rpc({
       'market.list': rpcMethod({
         access: marketReadAccess, input: z.strictObject({ refresh: z.boolean().optional(), types: z.array(z.enum(packageTypes)).optional() }).optional(),
-        handler: (params, caller) => market.list(params?.refresh, caller?.marketCaller, params?.types),
+        handler: async (params, caller) => {
+          const result = await market.list(params?.refresh, caller?.marketCaller, params?.types);
+          if (params?.refresh && hasTooling()) defaultSync.onCatalogRefreshed();
+          return result;
+        },
       }),
       'market.adopted.list': rpcMethod({
         access: marketReadAccess, serialize: true, input: z.strictObject({ refresh: z.boolean().optional() }).optional(),
@@ -212,7 +224,15 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
         handler: (params, caller) => lifecycleRpc(() => market.preview(params, caller?.marketCaller)),
       }),
       'market.install': rpcMethod({
-        access: marketCallerAccess, serialize: true, input: installSchema, handler: (params, caller) => market.install(params, caller?.marketCaller),
+        access: marketCallerAccess, serialize: true, input: installSchema,
+        handler: async (params, caller) => {
+          const result = await market.install(params, caller?.marketCaller);
+          const installedIds = (result.succeeded ?? [])
+            .filter(step => step.action === 'install' || step.action === 'upgrade')
+            .map(step => step.packageId);
+          if (installedIds.length) await defaultSync.onManualInstall(installedIds);
+          return result;
+        },
       }),
       'market.community.stage': rpcMethod({
         access: 'host', input: communityPinSchema, handler: input => lifecycleRpc(async () => {
