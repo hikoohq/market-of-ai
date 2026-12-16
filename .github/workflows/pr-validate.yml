@@ -238,7 +238,7 @@ jobs:
       failure_kind: ${{ steps.check.outputs.failure_kind }}
       status_description: ${{ steps.check.outputs.status_description }}
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Fetch trusted base rules anonymously (zero credentials, no fork files on host)
