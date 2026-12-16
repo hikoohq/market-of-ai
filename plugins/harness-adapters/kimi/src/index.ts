@@ -178,10 +178,10 @@ export class KimiAdapter implements HarnessAdapter {
       const label = asString(row?.displayName);
       const efforts = row?.supportEfforts;
       return [{ id, ...(providerId && { providerId }), ...(label && { label }), ...(Array.isArray(efforts) && {
-        reasoningEfforts: efforts.flatMap(value => asString(value) ?? []),
+        reasoningEfforts: [...new Set(efforts.flatMap(value => asString(value) ?? []))],
       }) }];
     });
-    return { models, source: desktop ? "config" : "cli" };
+    return { models, grouping: "provider", source: desktop ? "config" : "cli" };
   }
 
   async discover(): Promise<HarnessInstallation[]> {

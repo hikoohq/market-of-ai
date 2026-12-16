@@ -209,9 +209,10 @@ export class DshAdapter implements HarnessAdapter {
       const row = asRecord(value);
       const id = asString(row?.id);
       const label = asString(row?.name);
-      return id ? [{ id: `${providerId}/${id}`, providerId, ...(label && { label }) }] : [];
+      return id ? [{ id: `${providerId}/${id}`, providerId, ...(label && { label }),
+        ...(row?.reasoning === false && { reasoningEfforts: [] }) }] : [];
     }));
-    return { models, source: "config" };
+    return { models, grouping: "provider", source: "config" };
   }
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {

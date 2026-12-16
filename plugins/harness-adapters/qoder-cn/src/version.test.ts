@@ -34,7 +34,7 @@ test("qoder-cn reads the model list from its selected CLI configuration", async 
     'console.log("Available models:\\n  auto  Automatic routing\\n  fixture-model - Preview\\n")',
   ].join("\n"), { mode: 0o755 });
   assert.deepEqual(await createQoderCnAdapter().listModels({ entryPath, environment: { homeDir, configDir: homeDir } }), {
-    source: "cli", models: [{ id: "auto" }, { id: "fixture-model" }],
+    grouping: "none", source: "cli", models: [{ id: "auto" }, { id: "fixture-model" }],
   });
 });
 

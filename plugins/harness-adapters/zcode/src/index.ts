@@ -254,7 +254,8 @@ export class ZcodeAdapter implements HarnessAdapter {
   }
 
   async listModels({ entryPath, environment }: HarnessListModelsOptions): Promise<HarnessListModelsResult> {
-    return { models: await listZcodeModels(zcodeEnv(entryPath, environment).ZCODE_STORAGE_DIR), source: "config" };
+    const models = await listZcodeModels(zcodeEnv(entryPath, environment).ZCODE_STORAGE_DIR);
+    return { models, grouping: "provider", source: "config" };
   }
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {

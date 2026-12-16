@@ -120,7 +120,7 @@ export async function listCodebuddyModels({ environment }: HarnessListModelsOpti
     const label = names.get(id);
     return [{ id, ...(label && label !== id && { label }) }];
   });
-  return { models, source: "config" };
+  return { models, grouping: "none", source: "config" };
 }
 
 const MAX_WRAPPER_BYTES = 32 * 1024;

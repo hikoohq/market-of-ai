@@ -325,7 +325,7 @@ export class GrokAdapter implements HarnessAdapter {
       const entry = /^\s+[-*]\s+(\S+)(?:\s+\(default\))?\s*$/.exec(line);
       return entry && !(unauthenticated && entry[1] === "default") ? [{ id: entry[1] }] : [];
     });
-    return { models, source: "cli" };
+    return { models, grouping: "none", source: "cli" };
   }
 
   async prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions) {

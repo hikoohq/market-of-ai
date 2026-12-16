@@ -131,17 +131,17 @@ export function parseClaudeModels(raw: unknown): HarnessListModelsResult["models
       : resolved && resolved !== id
         ? resolved
         : undefined;
-    const rawEfforts = row?.supportsEffort === false ? undefined : row?.supportedEffortLevels;
+    const rawEfforts = row?.supportsEffort === false ? [] : row?.supportedEffortLevels;
     const efforts = Array.isArray(rawEfforts)
       ? [...new Set(rawEfforts.flatMap((value) => {
           const effort = asString(value);
           return effort ? [effort] : [];
         }))]
-      : undefined;
+      : [];
     models.push({
       id,
       ...(label && label !== id ? { label } : {}),
-      ...(efforts?.length ? { reasoningEfforts: efforts } : {}),
+      reasoningEfforts: efforts,
     });
   }
   return models;
@@ -255,7 +255,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
           finish(error instanceof Error ? error : unavailable("Failed to send Claude Code initialize request."));
         }
       });
-      return { models, source: "protocol" };
+      return { models, grouping: "none", source: "protocol" };
     } finally {
       clearTimeout(timer);
       transport.close();

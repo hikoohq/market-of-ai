@@ -22,7 +22,8 @@ test("OpenCode lists provider-qualified models with the selected profile", async
     'else process.exit(4)',
   ].join("\n"), { mode: 0o755 });
   assert.deepEqual(await new OpenCodeAdapter().listModels({ entryPath, environment: { homeDir: root, configDir: root } }), {
-    source: "cli", models: [{ id: "fixture/base", providerId: "fixture" }, { id: "router/vendor/other", providerId: "router" }],
+    grouping: "provider", source: "cli",
+    models: [{ id: "fixture/base", providerId: "fixture" }, { id: "router/vendor/other", providerId: "router" }],
   });
 });
 

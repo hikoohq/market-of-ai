@@ -187,7 +187,7 @@ export class QoderAdapter implements HarnessAdapter {
       if (!entry || /^(model|models|name|id)$/i.test(entry[1])) return [];
       return [entry[1]];
     });
-    return { models: [...new Set(ids)].map(id => ({ id })), source: "cli" };
+    return { models: [...new Set(ids)].map(id => ({ id })), grouping: "none", source: "cli" };
   }
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {

@@ -151,16 +151,37 @@ export async function listQwenModels({ environment }: HarnessListModelsOptions):
   const env = qwenEnv(environment);
   const root = env.QWEN_HOME ?? (environment?.homeDir || environment?.env?.HOME ? join(env.HOME, ".qwen") : nativeQwenHome());
   const settings = await readJsonObject(join(root, SETTINGS_FILE));
-  const models = Object.entries(asRecord(settings?.modelProviders) ?? {}).flatMap(([providerId, rows]) => {
-    if (!Array.isArray(rows)) return [];
-    return rows.flatMap(value => {
+  const selectedType = asNonEmptyString(asRecord(asRecord(settings?.security)?.auth)?.selectedType);
+  const byId = new Map<string, Array<{ id: string; providerId: string; label?: string }>>();
+  for (const [providerId, rows] of Object.entries(asRecord(settings?.modelProviders) ?? {})) {
+    if (!Array.isArray(rows)) continue;
+    for (const value of rows) {
       const row = asRecord(value);
       const id = asNonEmptyString(row?.id);
+      if (!id) continue;
       const label = asNonEmptyString(row?.name);
-      return id ? [{ id, providerId, ...(label && { label }) }] : [];
-    });
-  });
-  return { models, source: "config" };
+      const entries = byId.get(id) ?? [];
+      entries.push({ id, providerId, ...(label && { label }) });
+      byId.set(id, entries);
+    }
+  }
+  const models: HarnessListModelsResult["models"] = [];
+  for (const [id, entries] of byId) {
+    const distinctProviders = new Set(entries.map(entry => entry.providerId));
+    if (distinctProviders.size === 1) {
+      const picked = entries[0]!;
+      models.push({ id, providerId: picked.providerId, ...(picked.label && { label: picked.label }) });
+      continue;
+    }
+    const matched = selectedType ? entries.find(entry => entry.providerId === selectedType) : undefined;
+    if (matched) {
+      models.push({ id, providerId: matched.providerId, ...(matched.label && { label: matched.label }) });
+    } else {
+      const label = entries.find(entry => entry.label)?.label;
+      models.push({ id, ...(label && { label }) });
+    }
+  }
+  return { models, grouping: "provider", source: "config" };
 }
 
 function extractStringMap(value: unknown): Record<string, string> {

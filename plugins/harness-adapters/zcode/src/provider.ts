@@ -62,7 +62,7 @@ export async function listZcodeModels(storageDir: string): Promise<HarnessListMo
       const label = asString(model.name);
       const variants = asRecord(asRecord(model.reasoning)?.variants);
       return [{ id: `${providerId}/${modelId}`, providerId, ...(label && { label }),
-        ...(variants && { reasoningEfforts: Object.keys(variants).filter(value => value.trim()) }) }];
+        ...(variants && { reasoningEfforts: [...new Set(Object.keys(variants).map(value => value.trim()).filter(Boolean))] }) }];
     });
   });
 }

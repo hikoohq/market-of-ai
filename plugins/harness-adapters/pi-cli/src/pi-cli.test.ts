@@ -14,10 +14,20 @@ test("pi-cli version, help, and models parser work cleanly", () => {
   assert.equal(isSupportedPiVersion("0.20.0"), false);
   assert.equal(isSupportedPiHelp("Usage: pi [options]\n  --mode <mode>  text, json, or rpc\n"), true);
   assert.deepEqual(
-    parsePiModels("anthropic/claude-sonnet-4\nopenai  gpt-5\n"),
+    parsePiModels([
+      "Available models:",
+      "provider  model  context  max-out",
+      "anthropic/claude-sonnet-4",
+      "openai  gpt-5",
+      "modelscope/code-1",
+      "provider-dev  test-v1",
+      "Total: 4",
+    ].join("\n")),
     [
       { id: "anthropic/claude-sonnet-4", providerId: "anthropic" },
       { id: "openai/gpt-5", providerId: "openai" },
+      { id: "modelscope/code-1", providerId: "modelscope" },
+      { id: "provider-dev/test-v1", providerId: "provider-dev" },
     ],
   );
 });
@@ -187,7 +197,12 @@ process.stdin.on("data", async (chunk) => {
 
   const probed = await adapter.probe(fakeBin);
   assert.equal(probed.available, true);
-  assert.equal((await adapter.listModels({ entryPath: fakeBin })).models.length, 2);
+  assert.deepEqual(await adapter.listModels({ entryPath: fakeBin, environment: { homeDir: root, configDir: root } }), {
+    grouping: "provider", source: "cli", models: [
+      { id: "anthropic/claude-sonnet-4", providerId: "anthropic" },
+      { id: "openai/gpt-5", providerId: "openai" },
+    ],
+  });
 
   // Test U+2028 safe framing + live steer without gateway
   const baseLoc = await adapter.resolveLocation({ installation: probed, identityProfileDir: join(root, "plain") });

@@ -74,13 +74,19 @@ test("Codex lists model-specific efforts across pages without opening a thread",
 read(msg => {
   if (msg.method === "initialized") return;
   if (msg.method !== "model/list") throw Error("unexpected method " + msg.method);
-  reply(msg, msg.params.cursor === "second" ? { data: [{ id: "other" }] } : {
-    data: [{ id: "alias", model: "model-a", displayName: "Model A", supportedReasoningEfforts: [{ reasoningEffort: "high" }] },
+  reply(msg, msg.params.cursor === "second" ? { data: [{ id: "other" }, { id: "plain", supportedReasoningEfforts: [] }] } : {
+    data: [{ id: "alias", model: "model-a", displayName: "Model A", supportedReasoningEfforts: [{ reasoningEffort: "high" }, { reasoningEffort: "high" }] },
       { id: "hidden", hidden: true }], nextCursor: "second",
   });
 });`);
   assert.deepEqual(await new CodexAdapter().listModels({ entryPath, environment: { homeDir: root, configDir: root } }), {
-    source: "protocol", models: [{ id: "model-a", label: "Model A", reasoningEfforts: ["high"] }, { id: "other" }],
+    grouping: "none",
+    source: "protocol",
+    models: [
+      { id: "model-a", label: "Model A", reasoningEfforts: ["high"] },
+      { id: "other", reasoningEfforts: [] },
+      { id: "plain", reasoningEfforts: [] },
+    ],
   });
 });
 

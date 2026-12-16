@@ -397,18 +397,19 @@ export class CodexAdapter implements HarnessAdapter {
           const row = asRecord(raw), id = asString(row?.model) ?? asString(row?.id), label = asString(row?.displayName);
           if (!id || row?.hidden === true) continue;
           const efforts = row?.supportedReasoningEfforts;
-          models.push({ id, ...(label && { label }), ...(Array.isArray(efforts) && {
-            reasoningEfforts: efforts.flatMap(value => {
-              const effort = asString(asRecord(value)?.reasoningEffort);
-              return effort ? [effort] : [];
-            }),
-          }) });
+          const reasoningEfforts = Array.isArray(efforts)
+            ? [...new Set(efforts.flatMap(value => {
+                const effort = asString(asRecord(value)?.reasoningEffort);
+                return effort ? [effort] : [];
+              }))]
+            : [];
+          models.push({ id, ...(label && { label }), reasoningEfforts });
         }
         cursor = asString(page.nextCursor) ?? undefined;
         if (cursor && cursors.has(cursor)) throw unavailable("Codex repeated a model list cursor.");
         if (cursor) cursors.add(cursor);
       } while (cursor);
-      return { models, source: "protocol" };
+      return { models, grouping: "none", source: "protocol" };
     } finally {
       peer.close();
       await stopOwned(child);

@@ -14,8 +14,11 @@ const MODELS_JSON = JSON.stringify({
   command: { name: "models", data: { models: [
     { id: "gemini-3-pro", label: "Gemini 3 Pro" },
     { id: "gemini-3-flash", label: "Gemini 3 Flash" },
-    { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
     { id: "gemini-4-hydrogen-xhigh", label: "Gemini 4 Hydrogen (xhigh)" },
+    { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
+    { id: "gemini-4-hydrogen-low", label: "Gemini 4 Hydrogen (low)" },
+    { id: "claude-sonnet-4-6-high", label: "Claude Sonnet 4.6 (High)" },
+    { id: "claude-sonnet-4-6-low", label: "Claude Sonnet 4.6 - low" },
   ] } },
 });
 
@@ -157,21 +160,70 @@ test("antigravity-cli probes agy --version and rejects builds without agy acp", 
   assert.deepEqual([rejected.version, rejected.available, rejected.reason], ["1.5.0", false, "ACP_UNSUPPORTED"]);
 });
 
-test("antigravity-cli reads command.data.models and degrades empty on CLI failure", async (t) => {
+test("antigravity-cli aggregates per-model efforts with grouping none and degrades empty on CLI failure", async (t) => {
   const adapter = createAntigravityCliAdapter();
   const good = await fakeAgy(t);
   const listed = await adapter.listModels({ entryPath: good.script, environment: { env: {} }, timeoutMs: 3_000 });
   assert.equal(await readFile(good.argvFile, "utf8"), "--output-format json models");
-  assert.deepEqual(listed.models.map((model) => [model.id, model.label]),
-    [["gemini-3-pro", "Gemini 3 Pro"], ["gemini-3-flash", "Gemini 3 Flash"],
-      ["gemini-4-hydrogen", "Gemini 4 Hydrogen"], ["gemini-4-hydrogen-xhigh", "Gemini 4 Hydrogen (xhigh)"]]);
-  assert.equal(listed.source, "cli");
-  assert.equal(listed.models.some((model) => "reasoningEfforts" in model), false);
+  assert.deepEqual(listed, {
+    grouping: "none",
+    source: "cli",
+    models: [
+      { id: "gemini-3-pro", label: "Gemini 3 Pro", reasoningEfforts: [] },
+      { id: "gemini-3-flash", label: "Gemini 3 Flash", reasoningEfforts: [] },
+      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", reasoningEfforts: ["low", "xhigh"] },
+      { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", reasoningEfforts: ["low", "high"] },
+    ],
+  });
   assert.deepEqual(parseAntigravityModels('{"models":[{"id":"root-shape"}]}'), []);
+  // Chained known suffixes must not fold twice so catalog selection matches legacy raw-ID launch.
+  assert.deepEqual(
+    parseAntigravityModels(JSON.stringify({
+      status: "SUCCESS",
+      command: { name: "models", data: { models: [
+        { id: "a-b-max-high", label: "A B Max High" },
+        { id: "bare-no-label" },
+        { id: "bare-no-label-high", label: "Bare No Label (high)" },
+      ] } },
+    })),
+    [
+      { id: "a-b-max-high", label: "A B Max High", reasoningEfforts: [] },
+      { id: "bare-no-label", label: "Bare No Label", reasoningEfforts: ["high"] },
+    ],
+  );
+  const tuiChained = await adapter.prepareTuiLaunch({
+    options: { entryPath: good.script, cwd: good.root, action: "new", model: "a-b-max-high", environment: { homeDir: good.root } },
+  });
+  await tuiChained.cleanup?.();
+  assert.deepEqual(tuiChained.args, ["--model", "a-b-max", "--effort", "high"]);
 
   const failing = await fakeAgy(t, { modelsExit: 1 });
   const empty = await adapter.listModels({ entryPath: failing.script, environment: { env: {} }, timeoutMs: 3_000 });
-  assert.deepEqual(empty.models, []);
+  assert.deepEqual(empty, { models: [], grouping: "none", source: "cli" });
+
+  const tuiNew = await adapter.prepareTuiLaunch({
+    options: { entryPath: good.script, cwd: good.root, action: "new", model: "gemini-4-hydrogen", reasoningEffort: "xhigh", environment: { homeDir: good.root } },
+  });
+  await tuiNew.cleanup?.();
+  assert.deepEqual(tuiNew.args, ["--model", "gemini-4-hydrogen", "--effort", "xhigh"]);
+
+  const tuiLegacy = await adapter.prepareTuiLaunch({
+    options: { entryPath: good.script, cwd: good.root, action: "new", model: "gemini-4-hydrogen-xhigh", environment: { homeDir: good.root } },
+  });
+  await tuiLegacy.cleanup?.();
+  assert.deepEqual(tuiLegacy.args, ["--model", "gemini-4-hydrogen", "--effort", "xhigh"]);
+
+  const tuiOverride = await adapter.prepareTuiLaunch({
+    options: { entryPath: good.script, cwd: good.root, action: "new", model: "gemini-4-hydrogen-xhigh", reasoningEffort: "high", environment: { homeDir: good.root } },
+  });
+  await tuiOverride.cleanup?.();
+  assert.deepEqual(tuiOverride.args, ["--model", "gemini-4-hydrogen", "--effort", "high"]);
+
+  const tuiBare = await adapter.prepareTuiLaunch({
+    options: { entryPath: good.script, cwd: good.root, action: "new", model: "gemini-3-pro", reasoningEffort: "default", environment: { homeDir: good.root } },
+  });
+  await tuiBare.cleanup?.();
+  assert.deepEqual(tuiBare.args, ["--model", "gemini-3-pro"]);
 });
 
 test("antigravity-cli applies thought_level after the model switch", async (t) => {

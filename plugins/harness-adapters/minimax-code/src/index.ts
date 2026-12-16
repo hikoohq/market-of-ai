@@ -303,7 +303,7 @@ export class MiniMaxCodeAdapter implements HarnessAdapter {
         return [{ id: `${providerId}/${modelId}`, providerId, ...(label && { label }) }];
       });
     });
-    return { models, source: "cli" };
+    return { models, grouping: "provider", source: "cli" };
   }
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {

@@ -83,21 +83,74 @@ export function isSupportedCursorCliVersion(version: string): boolean {
   return Number.isFinite(major) && (major >= 2025 || (major >= 1 && major < 100));
 }
 
-export function parseCursorModels(output: string): Array<{ id: string; label?: string }> {
-  const models: Array<{ id: string; label?: string }> = [];
+const CURSOR_VARIANT_EFFORTS = ["low", "medium", "high", "xhigh", "max", "thinking", "fast"] as const;
+
+function splitCursorModelVariant(model: string): { base: string; variant?: string } {
+  const lower = model.toLowerCase();
+  for (const variant of CURSOR_VARIANT_EFFORTS) {
+    const suffix = `-${variant}`;
+    if (model.length > suffix.length && lower.endsWith(suffix)) {
+      return { base: model.slice(0, -suffix.length), variant };
+    }
+  }
+  return { base: model };
+}
+
+export function resolveCursorLaunchModel(model?: string, reasoningEffort?: string): string | undefined {
+  const trimmedModel = model?.trim();
+  if (!trimmedModel) return undefined;
+  const effort = reasoningEffort?.trim();
+  if (!effort || effort === "default") return trimmedModel;
+  const { base } = splitCursorModelVariant(trimmedModel);
+  return `${base}-${effort}`;
+}
+
+export function parseCursorModels(output: string): HarnessListModelsResult["models"] {
+  const rawEntries: Array<{ id: string; label?: string; base: string; variant?: string }> = [];
   const seen = new Set<string>();
-  for (const rawLine of output.split(/\r?\n/)) {
+  const bareRootIds = new Set<string>();
+  const cleaned = output.replace(/\u001B\[[0-9;?]*[ -/]*[@-~]/g, "");
+  for (const rawLine of cleaned.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || /^(?:available models|tip:|loading|error|usage)/i.test(line)) continue;
-    const match = /^(?:[-*•]\s+)?([A-Za-z0-9][A-Za-z0-9._:/-]{1,80})(?:\s+[-–—]\s+(.+?))?(?:\s+\((?:default|current)\))?$/.exec(line);
+    const withoutTags = line.replace(/\s+\((?:default|current)(?:,\s*(?:default|current))*\)\s*$/i, "").trim();
+    const match = /^(?:[-*•]\s+)?([A-Za-z0-9][A-Za-z0-9._:/-]{1,80})(?:\s+[-–—]\s+(.+))?$/.exec(withoutTags);
     if (!match) continue;
     const id = match[1];
     if (seen.has(id)) continue;
     seen.add(id);
     const label = match[2]?.trim();
-    models.push({ id, ...(label ? { label } : {}) });
+    const { base, variant } = splitCursorModelVariant(id);
+    if (!variant) bareRootIds.add(id);
+    rawEntries.push({ id, ...(label && label !== id ? { label } : {}), base, variant });
   }
-  return models;
+
+  const effortsByRoot = new Map<string, Set<string>>();
+  const kept: Array<{ id: string; label?: string }> = [];
+  for (const entry of rawEntries) {
+    if (
+      entry.variant &&
+      bareRootIds.has(entry.base) &&
+      resolveCursorLaunchModel(entry.base, entry.variant) === entry.id
+    ) {
+      let set = effortsByRoot.get(entry.base);
+      if (!set) {
+        set = new Set();
+        effortsByRoot.set(entry.base, set);
+      }
+      set.add(entry.variant);
+      continue;
+    }
+    kept.push({ id: entry.id, ...(entry.label ? { label: entry.label } : {}) });
+  }
+
+  return kept.map((entry) => {
+    const set = effortsByRoot.get(entry.id);
+    return {
+      ...entry,
+      reasoningEfforts: set ? CURSOR_VARIANT_EFFORTS.filter((effort) => set.has(effort)) : [],
+    };
+  });
 }
 
 function nativeCursorDir(): string {
@@ -238,7 +291,7 @@ export class CursorCliAdapter implements HarnessAdapter {
     const env = cursorEnv(environment);
     const result = await runProcess(resolve(entryPath), ["models"], { cwd: env.HOME, env, timeoutMs });
     if (result.code !== 0 || result.timedOut) throw unavailable("Cursor Agent CLI could not list models.");
-    return { models: parseCursorModels(result.stdout), source: "cli" };
+    return { models: parseCursorModels(result.stdout), grouping: "none", source: "cli" };
   }
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {
@@ -260,7 +313,8 @@ export class CursorCliAdapter implements HarnessAdapter {
     const env = cursorEnv(options.environment);
     const args: string[] = [];
     if (options.nativeSessionId) args.push("--resume", options.nativeSessionId);
-    if (options.model?.trim()) args.push("--model", options.model.trim());
+    const launchModel = resolveCursorLaunchModel(options.model, options.reasoningEffort);
+    if (launchModel) args.push("--model", launchModel);
     if (options.permissionMode === "read-only") args.push("--mode", "plan");
     if (options.permissionMode === "full-access") args.push("--yolo");
     const cleanup = await prepareTuiMcpProfile(prepareOptions, join(env.HOME, ".cursor", "mcp.json"),
@@ -282,6 +336,7 @@ export class CursorCliAdapter implements HarnessAdapter {
     });
     try {
       const configured = new Set((options.mcpServers ?? []).map((server) => server.name).filter(Boolean));
+      const launchModel = resolveCursorLaunchModel(options.model, options.reasoningEffort);
       return await openAcpSession(connection, {
         label: this.displayName,
         targetId: this.targetId,
@@ -293,7 +348,7 @@ export class CursorCliAdapter implements HarnessAdapter {
         mcpExtraDirs: commonCliExtraDirs(),
         systemPrompt: options.systemPrompt,
         extraDirs: options.extraDirs,
-        model: options.model?.trim() ? { model: options.model.trim() } : undefined,
+        model: launchModel ? { model: launchModel } : undefined,
         usingGateway: false,
         approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
       });

@@ -39,11 +39,12 @@ test("dsh lists configured providers with the selected home settings overriding 
   ].join("\n"));
   await writeFile(join(root, "cordis.patch.yml"), [
     "---", "- id: llm-pi-ai", "  config:", "    providers:",
-    "      chosen:", "        apiKey: fixture-credential", "        models: [{ id: override, name: 'Profile model' }]", "...",
+    "      chosen:", "        apiKey: fixture-credential",
+    "        models: [{ id: override, name: 'Profile model', reasoning: false }]", "...",
   ].join("\n"));
   assert.deepEqual(await createDshAdapter().listModels({ entryPath: process.execPath, environment: { configDir: root } }), {
-    source: "config", models: [
-      { id: "chosen/override", providerId: "chosen", label: "Profile model" },
+    grouping: "provider", source: "config", models: [
+      { id: "chosen/override", providerId: "chosen", label: "Profile model", reasoningEfforts: [] },
       { id: "router/vendor/model", providerId: "router" },
     ],
   });

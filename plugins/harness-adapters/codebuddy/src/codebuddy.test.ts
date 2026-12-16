@@ -17,7 +17,7 @@ test("CodeBuddy lists models in its selected profile and respects availableModel
     availableModels: ["chosen", "known-alias"],
   });
   assert.deepEqual(await createCodebuddyAdapter().listModels({ entryPath: process.execPath, environment: { configDir } }), {
-    source: "config", models: [{ id: "chosen", label: "Chosen model" }, { id: "known-alias" }],
+    grouping: "none", source: "config", models: [{ id: "chosen", label: "Chosen model" }, { id: "known-alias" }],
   });
 });
 

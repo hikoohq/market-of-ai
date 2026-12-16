@@ -28,12 +28,21 @@ test("ZCode lists configured model variants without exposing gateway or provider
   const root = await temporary(t), storage = join(root, ".zcode");
   await mkdir(join(storage, "v2"), { recursive: true });
   await writeFile(join(storage, "v2", "config.json"), JSON.stringify({ provider: {
-    demo: { options: { apiKey: "fixture-key" }, models: { native: { name: "Native", reasoning: { variants: { off: {}, high: {} } } }, disabled: { enabled: false } } },
+    demo: { options: { apiKey: "fixture-key" }, models: {
+      native: { name: "Native", reasoning: { variants: { off: {}, " high ": {}, high: {}, " ": {} } } },
+      empty: { reasoning: { variants: {} } },
+      unknown: {},
+      disabled: { enabled: false },
+    } },
     disabled: { enabled: false, models: { hidden: {} } },
     "hikoo-gateway": { models: { temporary: {} } },
   } }));
   assert.deepEqual(await createZcodeAdapter().listModels({ entryPath: join(root, "zcode"), environment: { homeDir: root } }), {
-    source: "config", models: [{ id: "demo/native", label: "Native", providerId: "demo", reasoningEfforts: ["off", "high"] }],
+    grouping: "provider", source: "config", models: [
+      { id: "demo/native", label: "Native", providerId: "demo", reasoningEfforts: ["off", "high"] },
+      { id: "demo/empty", providerId: "demo", reasoningEfforts: [] },
+      { id: "demo/unknown", providerId: "demo" },
+    ],
   });
 });
 

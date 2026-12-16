@@ -50,14 +50,53 @@ prompt(async sessionId => {
   return entryPath;
 }
 
-test("Qwen lists model IDs from the selected profile and omits credentials", async t => {
+test("Qwen lists model IDs from the selected profile, resolves duplicate IDs by selectedType, and omits credentials", async t => {
   const { adapter, harnessDir } = await profiles(t);
   await json(join(harnessDir, "settings.json"), { modelProviders: { openai: [
-    { id: "fixture", name: "Fixture model", apiKey: "fixture-key" },
+    { id: "fixture", name: "Fixture model", apiKey: "fixture-key", baseUrl: "https://api.example.test/v1" },
     { name: "Missing model ID" },
   ] } });
   assert.deepEqual(await adapter.listModels({ entryPath: process.execPath, environment: { configDir: harnessDir } }), {
-    source: "config", models: [{ id: "fixture", providerId: "openai", label: "Fixture model" }],
+    grouping: "provider", source: "config", models: [{ id: "fixture", providerId: "openai", label: "Fixture model" }],
+  });
+
+  // Duplicate ID across providers follows selectedType regardless of key order and never exposes baseUrl/apiKey.
+  for (const modelProviders of [
+    {
+      openai: [{ id: "same", name: "OpenAI Same", apiKey: "k1", baseUrl: "https://oa.example.test" }, { id: "oa-only" }],
+      anthropic: [{ id: "same", name: "Anthropic Same", apiKey: "k2", baseUrl: "https://an.example.test" }, { id: "an-only" }],
+    },
+    {
+      anthropic: [{ id: "same", name: "Anthropic Same", apiKey: "k2", baseUrl: "https://an.example.test" }, { id: "an-only" }],
+      openai: [{ id: "same", name: "OpenAI Same", apiKey: "k1", baseUrl: "https://oa.example.test" }, { id: "oa-only" }],
+    },
+  ]) {
+    await json(join(harnessDir, "settings.json"), { security: { auth: { selectedType: "anthropic" } }, modelProviders });
+    const listed = await adapter.listModels({ entryPath: process.execPath, environment: { configDir: harnessDir } });
+    assert.equal(listed.grouping, "provider");
+    assert.deepEqual(
+      listed.models.find(model => model.id === "same"),
+      { id: "same", providerId: "anthropic", label: "Anthropic Same" },
+    );
+    assert.equal(listed.models.filter(model => model.id === "same").length, 1);
+    assert.equal(JSON.stringify(listed).includes("example.test"), false);
+  }
+
+  // Without selectedType, ambiguous duplicate ID is deduplicated without claiming an unselectable provider.
+  await json(join(harnessDir, "settings.json"), {
+    modelProviders: {
+      openai: [{ id: "same", name: "OpenAI Same" }, { id: "oa-only" }],
+      anthropic: [{ id: "same", name: "Anthropic Same" }, { id: "an-only" }],
+    },
+  });
+  assert.deepEqual(await adapter.listModels({ entryPath: process.execPath, environment: { configDir: harnessDir } }), {
+    grouping: "provider",
+    source: "config",
+    models: [
+      { id: "same", label: "OpenAI Same" },
+      { id: "oa-only", providerId: "openai" },
+      { id: "an-only", providerId: "anthropic" },
+    ],
   });
 });
 

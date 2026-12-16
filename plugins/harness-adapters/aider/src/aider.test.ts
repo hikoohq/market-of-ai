@@ -63,9 +63,10 @@ test("aider version, help, models parser, --read skill injection, and dual-proto
   assert.equal(isSupportedAiderVersion("0.85.2"), true);
   assert.equal(isSupportedAiderVersion("0.60.0"), false);
   assert.equal(isSupportedAiderHelp("usage: aider [options]\n  --message MSG\n  --yes-always\n"), true);
-  assert.deepEqual(parseAiderModels("Models matching:\n- openai/gpt-4o\n- anthropic/claude-sonnet-4\n"), [
-    { id: "openai/gpt-4o" },
-    { id: "anthropic/claude-sonnet-4" },
+  assert.deepEqual(parseAiderModels("Models matching:\n- openai/gpt-4o\n- router/vendor/model\n- alias\n- openai/gpt-4o\n"), [
+    { id: "openai/gpt-4o", providerId: "openai" },
+    { id: "router/vendor/model", providerId: "router" },
+    { id: "alias" },
   ]);
 
   const root = await mkdtemp(join(tmpdir(), "aider-test-"));
@@ -112,7 +113,12 @@ if (args.includes("--list-models")) { console.log("- openai/gpt-4o\\n- anthropic
   const adapter = createAiderAdapter();
   const probed = await adapter.probe(fakeBin);
   assert.equal(probed.available, true);
-  assert.equal((await adapter.listModels({ entryPath: fakeBin })).models.length, 2);
+  assert.deepEqual(await adapter.listModels({ entryPath: fakeBin, environment: { homeDir: root, configDir: root } }), {
+    grouping: "provider", source: "cli", models: [
+      { id: "openai/gpt-4o", providerId: "openai" },
+      { id: "anthropic/claude-sonnet-4", providerId: "anthropic" },
+    ],
+  });
 
   for (const [protocol, expectedPath] of [
     ["openai-chat", "/v1/chat/completions"],

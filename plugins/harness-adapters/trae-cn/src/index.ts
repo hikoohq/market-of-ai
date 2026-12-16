@@ -204,9 +204,9 @@ export class TraeAdapter implements HarnessAdapter {
   async listModels({ entryPath, environment, timeoutMs = 5_000 }: HarnessListModelsOptions): Promise<HarnessListModelsResult> {
     const env = traeEnv(environment);
     const result = await runProcess(resolve(entryPath), ["models", "--json"], { cwd: env.HOME, env, timeoutMs });
-    if (result.code !== 0 || result.timedOut || result.stdoutTruncated) return { models: [], source: "cli" };
+    if (result.code !== 0 || result.timedOut || result.stdoutTruncated) return { models: [], grouping: "none", source: "cli" };
     let data: unknown;
-    try { data = JSON.parse(result.stdout); } catch { return { models: [], source: "cli" }; }
+    try { data = JSON.parse(result.stdout); } catch { return { models: [], grouping: "none", source: "cli" }; }
     const models = new Map<string, { id: string; label?: string }>();
     if (Array.isArray(data)) for (const row of data) {
       const id = typeof row === "string" ? row : typeof row?.id === "string" ? row.id : undefined;
@@ -214,7 +214,7 @@ export class TraeAdapter implements HarnessAdapter {
       const label = typeof row?.name === "string" && row.name.trim() ? row.name : undefined;
       models.set(id, { id, ...(label && { label }) });
     }
-    return { models: [...models.values()], source: "cli" };
+    return { models: [...models.values()], grouping: "none", source: "cli" };
   }
 
   private async prepareLaunchInternal(options: HarnessSessionOptions, interactive = false): Promise<{ plan: HarnessLaunchPlan; knownRollout?: string }> {

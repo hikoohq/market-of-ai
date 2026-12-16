@@ -25,8 +25,10 @@ test("Kimi lists model aliases and effort from the selected CLI profile", async 
   const entryPath = join(root, "kimi");
   const catalog = {
     models: {
-      "chosen/alias": { provider: "chosen", model: "native-id", displayName: "Native model", supportEfforts: ["low", "high"] },
+      "chosen/alias": { provider: "chosen", model: "native-id", displayName: "Native model",
+        supportEfforts: ["high", "low", " high ", ""] },
       fixed: { model: "fixed", supportEfforts: [] },
+      unknown: { provider: "other", model: "native-unknown" },
     },
     providers: [{ apiKey: "fixture-credential" }],
   };
@@ -37,9 +39,10 @@ test("Kimi lists model aliases and effort from the selected CLI profile", async 
     "console.log(" + JSON.stringify(JSON.stringify(catalog)) + ")",
   ].join("\n"), { mode: 0o755 });
   assert.deepEqual(await createKimiAdapter().listModels({ entryPath, environment: { homeDir: root, configDir: root } }), {
-    source: "cli", models: [
-      { id: "chosen/alias", providerId: "chosen", label: "Native model", reasoningEfforts: ["low", "high"] },
+    grouping: "provider", source: "cli", models: [
+      { id: "chosen/alias", providerId: "chosen", label: "Native model", reasoningEfforts: ["high", "low"] },
       { id: "fixed", reasoningEfforts: [] },
+      { id: "unknown", providerId: "other" },
     ],
   });
 });

@@ -206,7 +206,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       const match = /^([^/\s]+)\/\S+$/.exec(id);
       return match ? [{ id, providerId: match[1] }] : [];
     });
-    return { models, source: "cli" };
+    return { models, grouping: "provider", source: "cli" };
   }
 
   async discover(): Promise<HarnessInstallation[]> {

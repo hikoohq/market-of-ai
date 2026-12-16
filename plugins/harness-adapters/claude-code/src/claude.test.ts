@@ -281,11 +281,13 @@ test("Claude model parser normalizes initialize models and listModels queries st
       { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus Duplicate" },
       { value: "claude-fable-5-2[1m]", resolvedModel: "claude-fable-5-2", displayName: "Fable", supportsEffort: true, supportedEffortLevels: ["high", "max", "high"] },
       { value: "sonnet", resolvedModel: "qwen3.7-plus", displayName: "qwen3.7-plus-Sonnet", supportsEffort: false, supportedEffortLevels: ["low"] },
+      { value: "haiku", resolvedModel: "claude-haiku-4-5", displayName: "Haiku" },
     ]),
     [
       { id: "opus", label: "Opus (claude-opus-5-5)", reasoningEfforts: ["low", "medium", "high", "xhigh", "max"] },
       { id: "claude-fable-5-2[1m]", label: "Fable", reasoningEfforts: ["high", "max"] },
-      { id: "sonnet", label: "qwen3.7-plus-Sonnet" },
+      { id: "sonnet", label: "qwen3.7-plus-Sonnet", reasoningEfforts: [] },
+      { id: "haiku", label: "Haiku (claude-haiku-4-5)", reasoningEfforts: [] },
     ],
   );
 
@@ -319,6 +321,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default" },
           { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus", supportsEffort: true, supportedEffortLevels: ["low", "high"] },
           { value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet", supportsEffort: true, supportedEffortLevels: ["medium", "high"] },
+          { value: "haiku", resolvedModel: "claude-haiku-4-5", displayName: "Haiku", supportsEffort: false, supportedEffortLevels: ["low"] },
         ],
       },
     },
@@ -332,10 +335,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   const adapter = new ClaudeCodeAdapter();
   const listed = await adapter.listModels({ entryPath: fakeCli, environment: { configDir }, timeoutMs: 5_000 });
   assert.deepEqual(listed, {
+    grouping: "none",
     source: "protocol",
     models: [
       { id: "opus", label: "Opus (claude-opus-5-5)", reasoningEfforts: ["low", "high"] },
       { id: "sonnet", label: "Sonnet (claude-sonnet-5-5)", reasoningEfforts: ["medium", "high"] },
+      { id: "haiku", label: "Haiku (claude-haiku-4-5)", reasoningEfforts: [] },
     ],
   });
   const recorded = JSON.parse(await readText(stamp)) as { argv: string[]; configDir: string };

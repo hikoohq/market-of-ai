@@ -96,7 +96,7 @@ test("MiniMax Code lists enabled provider models from its CLI snapshot", async t
     "console.log(" + JSON.stringify(JSON.stringify(snapshot)) + ")",
   ].join("\n"), { mode: 0o755 });
   assert.deepEqual(await createMiniMaxCodeAdapter().listModels({ entryPath, environment: { homeDir } }), {
-    source: "cli", models: [{ id: "byok/fixture", providerId: "byok", label: "Fixture" }],
+    grouping: "provider", source: "cli", models: [{ id: "byok/fixture", providerId: "byok", label: "Fixture" }],
   });
 });
 

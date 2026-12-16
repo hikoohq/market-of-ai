@@ -43,7 +43,7 @@ const BINARIES = ["agy"];
 const CLI_VERSION_RANGE = ">=1.5.0";
 const ACP_ARGS = ["acp"];
 const MODEL_ARGS = ["--output-format", "json", "models"];
-// Google CLI 文档公布的档位；models JSON 只返回 id/label，不据此臆造逐模型档位。
+// Google CLI 档位规范序；parseAntigravityModels 按模型 ID 后缀聚合逐模型真实档位。
 const DOCUMENTED_REASONING_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
@@ -129,8 +129,15 @@ export function isSupportedAntigravityCliVersion(version: string): boolean {
   return Number.isFinite(major) && Number.isFinite(minor) && (major > 1 || (major === 1 && minor >= 5));
 }
 
-/** `agy --output-format json models` 的回包只在 `command.data.models` 下给出 id/label。 */
-export function parseAntigravityModels(output: string): Array<{ id: string; label?: string }> {
+function stripAntigravityEffortLabel(label: string, effort: string): string {
+  const cleaned = label
+    .replace(new RegExp(`(?:\\s*[\\(\\[]\\s*${effort}\\s*[\\)\\]]|\\s*[-–—]\\s*${effort}|\\s+${effort})$`, "i"), "")
+    .trim();
+  return cleaned || label;
+}
+
+/** `agy --output-format json models` 将思考档位拼在模型 ID 末尾；按基础模型聚合为真实档位列表。 */
+export function parseAntigravityModels(output: string): HarnessListModelsResult["models"] {
   let parsed: unknown;
   try { parsed = JSON.parse(output); } catch { return []; }
   const response = asRecord(parsed);
@@ -138,26 +145,48 @@ export function parseAntigravityModels(output: string): Array<{ id: string; labe
   if (response?.status !== "SUCCESS" || command?.name !== "models") return [];
   const rows = asRecord(command.data)?.models;
   if (!Array.isArray(rows)) return [];
-  const models: Array<{ id: string; label?: string }> = [];
+  const groups = new Map<string, { id: string; label?: string; efforts: Set<string> }>();
   for (const row of rows) {
     const record = asRecord(row);
-    const id = asString(record?.id);
-    if (!id) continue;
-    const label = asString(record?.label);
-    models.push({ id, ...(label ? { label } : {}) });
+    const rawId = asString(record?.id);
+    if (!rawId) continue;
+    const rawLabel = asString(record?.label);
+    const parsedId = splitAntigravityModelEffort(rawId);
+    const ambiguous = Boolean(parsedId.effort && splitAntigravityModelEffort(parsedId.model).effort);
+    const baseId = ambiguous ? rawId : parsedId.model;
+    const effort = ambiguous ? undefined : parsedId.effort;
+    let entry = groups.get(baseId);
+    if (!entry) {
+      entry = { id: baseId, efforts: new Set() };
+      groups.set(baseId, entry);
+    }
+    if (effort) {
+      entry.efforts.add(effort);
+      if (!entry.label && rawLabel) {
+        entry.label = stripAntigravityEffortLabel(rawLabel, effort);
+      }
+    } else if (rawLabel) {
+      entry.label = rawLabel;
+    }
   }
-  return models;
+  return [...groups.values()].map((entry) => ({
+    id: entry.id,
+    ...(entry.label && entry.label !== entry.id ? { label: entry.label } : {}),
+    reasoningEfforts: DOCUMENTED_REASONING_EFFORTS.filter((effort) => entry.efforts.has(effort)),
+  }));
 }
 
 /** 公开目录可能把档位编码进模型 ID（如 gemini-4-hydrogen-xhigh），ACP 只认基础 ID。 */
 export function splitAntigravityModelEffort(model: string): { model: string; effort?: string } {
+  const trimmed = model.trim();
+  const lower = trimmed.toLowerCase();
   for (const effort of DOCUMENTED_REASONING_EFFORTS) {
     const suffix = `-${effort}`;
-    if (model.length > suffix.length && model.endsWith(suffix)) {
-      return { model: model.slice(0, -suffix.length), effort };
+    if (trimmed.length > suffix.length && lower.endsWith(suffix)) {
+      return { model: trimmed.slice(0, -suffix.length), effort };
     }
   }
-  return { model };
+  return { model: trimmed };
 }
 
 export class AntigravityCliAdapter implements HarnessAdapter {
@@ -251,8 +280,10 @@ export class AntigravityCliAdapter implements HarnessAdapter {
     const result = await runProcess(resolve(options.entryPath), [...MODEL_ARGS], {
       env: agyEnv(options.environment), timeoutMs: options.timeoutMs ?? 60_000, maxOutputBytes: 256 * 1024,
     });
-    if (result.code !== 0 || result.timedOut || result.stdoutTruncated) return { models: [], source: "cli" };
-    return { models: parseAntigravityModels(result.stdout), source: "cli" };
+    if (result.code !== 0 || result.timedOut || result.stdoutTruncated) {
+      return { models: [], grouping: "none", source: "cli" };
+    }
+    return { models: parseAntigravityModels(result.stdout), grouping: "none", source: "cli" };
   }
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {
@@ -270,8 +301,10 @@ export class AntigravityCliAdapter implements HarnessAdapter {
     const env = agyEnv(options.environment);
     const args: string[] = [];
     if (options.nativeSessionId) args.push("--conversation", options.nativeSessionId);
-    const selection = options.model ? splitAntigravityModelEffort(options.model) : undefined;
-    const effort = options.reasoningEffort && options.reasoningEffort !== "default" ? options.reasoningEffort : selection?.effort;
+    const rawModel = options.model?.trim();
+    const selection = rawModel ? splitAntigravityModelEffort(rawModel) : undefined;
+    const rawEffort = options.reasoningEffort?.trim();
+    const effort = rawEffort && rawEffort !== "default" ? rawEffort : selection?.effort;
     if (selection) args.push("--model", selection.model);
     if (effort) args.push("--effort", effort);
     if (options.permissionMode === "read-only") args.push("--mode", "plan");
@@ -295,9 +328,10 @@ export class AntigravityCliAdapter implements HarnessAdapter {
       onStop: cleanup, label: this.displayName, timeoutMs: options.timeoutMs ?? 20_000 })
       .catch(async error => { await cleanup(); throw error; });
     try {
-      const selection = options.model ? splitAntigravityModelEffort(options.model) : undefined;
-      const effort = options.reasoningEffort && options.reasoningEffort !== "default"
-        ? options.reasoningEffort : selection?.effort;
+      const rawModel = options.model?.trim();
+      const selection = rawModel ? splitAntigravityModelEffort(rawModel) : undefined;
+      const rawEffort = options.reasoningEffort?.trim();
+      const effort = rawEffort && rawEffort !== "default" ? rawEffort : selection?.effort;
       const configured = new Set((options.mcpServers ?? []).map((server) => server.name).filter(Boolean));
       const session = await openAcpSession(connection, {
         label: this.displayName,

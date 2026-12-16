@@ -21,6 +21,27 @@ function setNativeHome(t: TestContext, root: string, cli?: string) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
 }
+
+test("Trae lists models as a flat CLI catalog and preserves that mode when discovery fails", async t => {
+  const root = await temporary(t), entryPath = join(root, "traecli");
+  await writeFile(entryPath, [
+    "#!" + process.execPath,
+    'if (process.argv.slice(2).join(" ") !== "models --json") process.exit(2)',
+    'console.log(process.env.TRAE_TEST_MODELS)',
+    'process.exitCode = Number(process.env.TRAE_TEST_MODELS_EXIT ?? "0")',
+  ].join("\n"), { mode: 0o755 });
+  const adapter = createTraeAdapter();
+  const catalog = JSON.stringify(["default", { id: "custom/preview", name: "Preview" }, { name: "Missing ID" }]);
+  const listModels = (output: string, exitCode = "0") => adapter.listModels({
+    entryPath, environment: { homeDir: root, configDir: root,
+      env: { TRAE_TEST_MODELS: output, TRAE_TEST_MODELS_EXIT: exitCode } },
+  });
+  assert.deepEqual(await listModels(catalog), {
+    grouping: "none", source: "cli", models: [{ id: "default" }, { id: "custom/preview", label: "Preview" }],
+  });
+  assert.deepEqual(await listModels("invalid JSON"), { grouping: "none", source: "cli", models: [] });
+  assert.deepEqual(await listModels(catalog, "1"), { grouping: "none", source: "cli", models: [] });
+});
 test("International Trae does not accept an unverified CLI distribution", async () => {
   assert.deepEqual([versionOutput, "1.2.0", "git version 2.54.0", "v23.11.0"].map(parseTraeVersion), [version, null, null, null]);
   assert.deepEqual(["0.217.9", version, "1.0.0"].map(isSupportedTraeVersion), [false, true, true]);

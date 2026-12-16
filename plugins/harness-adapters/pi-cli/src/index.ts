@@ -108,7 +108,7 @@ export function parsePiModels(output: string): Array<{ id: string; providerId?: 
   const seen = new Set<string>();
   for (const rawLine of output.split(/\r?\n/)) {
     const line = rawLine.trim();
-    if (!line || /^(?:provider|model|available|total|no models|usage)/i.test(line)) continue;
+    if (!line || /^(?:provider|model|available|total|no models|usage)(?:$|[\s:])/i.test(line)) continue;
     const slash = /^(?:[-*•]\s+)?([A-Za-z0-9._-]+)\/([A-Za-z0-9._:/-]+)\b/.exec(line);
     if (slash) {
       const id = `${slash[1]}/${slash[2]}`;
@@ -338,7 +338,7 @@ export class PiCliAdapter implements HarnessAdapter {
     const env = piEnv(environment);
     const result = await runProcess(resolve(entryPath), ["--list-models"], { cwd: env.HOME, env, timeoutMs });
     if (result.code !== 0 || result.timedOut) throw unavailable("Pi Coding Agent could not list models.");
-    return { models: parsePiModels(result.stdout), source: "cli" };
+    return { models: parsePiModels(result.stdout), grouping: "provider", source: "cli" };
   }
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {

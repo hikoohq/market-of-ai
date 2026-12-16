@@ -16,7 +16,7 @@ test("Grok reads the native model roster with scoped CLI credentials", async t =
   ].join("\n"), { mode: 0o755 });
   assert.deepEqual(await createGrokAdapter().listModels({
     entryPath, environment: { homeDir, env: { XAI_API_KEY: "scoped-fixture-key" } },
-  }), { source: "cli", models: [{ id: "default-fixture" }, { id: "alternate-fixture" }] });
+  }), { grouping: "none", source: "cli", models: [{ id: "default-fixture" }, { id: "alternate-fixture" }] });
 });
 
 test("Grok ignores the uncredentialed placeholder without hiding configured models", async t => {
@@ -25,7 +25,7 @@ test("Grok ignores the uncredentialed placeholder without hiding configured mode
   const output = "You are not authenticated.\n\nAvailable models:\n  * default (default)\n  - custom\n";
   await writeFile(entryPath, "#!" + process.execPath + "\nconsole.log(" + JSON.stringify(output) + ")\n", { mode: 0o755 });
   assert.deepEqual(await createGrokAdapter().listModels({ entryPath, environment: { homeDir } }),
-    { source: "cli", models: [{ id: "custom" }] });
+    { grouping: "none", source: "cli", models: [{ id: "custom" }] });
 });
 
 test("Grok gateway protects the live Messages configuration from competing sessions", async t => {

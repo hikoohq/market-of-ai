@@ -96,17 +96,18 @@ export function isSupportedAiderHelp(helpOutput: string): boolean {
   return /\baider\b/i.test(helpOutput) && /(?:^|\s)--message(?:\s|,|$)/m.test(helpOutput) && /(?:^|\s)--yes-always(?:\s|,|$)/m.test(helpOutput);
 }
 
-export function parseAiderModels(output: string): Array<{ id: string }> {
-  const models: Array<{ id: string }> = [];
+export function parseAiderModels(output: string): HarnessListModelsResult["models"] {
+  const models: HarnessListModelsResult["models"] = [];
   const seen = new Set<string>();
   for (const rawLine of output.split(/\r?\n/)) {
     const line = rawLine.trim();
     const match = /^[-*]\s+([A-Za-z0-9._:/-]+)\s*$/.exec(line);
     if (!match) continue;
-    if (!seen.has(match[1])) {
-      seen.add(match[1]);
-      models.push({ id: match[1] });
-    }
+    const id = match[1];
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const providerId = /^([^/\s]+)\/\S+$/.exec(id)?.[1];
+    models.push({ id, ...(providerId && { providerId }) });
   }
   return models;
 }
@@ -418,7 +419,7 @@ export class AiderAdapter implements HarnessAdapter {
     const env = aiderEnv(environment);
     const result = await runProcess(resolve(entryPath), ["--list-models", ""], { cwd: env.HOME, env, timeoutMs });
     if (result.code !== 0 || result.timedOut) throw unavailable("Aider could not list models.");
-    return { models: parseAiderModels(result.stdout), source: "cli" };
+    return { models: parseAiderModels(result.stdout), grouping: "provider", source: "cli" };
   }
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {
