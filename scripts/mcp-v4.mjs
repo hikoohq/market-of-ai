@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { validVersion } from "./catalog.mjs";
+import { githubLogin } from "./skill-v5.mjs";
 
 const string = value => typeof value === "string" && !!value.trim() && !/[\x00-\x1f\x7f]/.test(value);
 const check = (ok, message) => { if (!ok) throw Error(message); };
@@ -116,6 +117,15 @@ export function validateMcpRelease(manifest, doc) {
   }
   check(source.repository === undefined || (typeof source.repository === "string" && /^https:\/\/github\.com\/[a-z0-9-]+\/[a-z0-9_.-]+\/?$/i.test(source.repository)),
     "MCP upstream.repository 必须为 GitHub 仓库 URL");
+  const fork = manifest.forked_from;
+  if (fork !== undefined) {
+    check(fork && typeof fork === "object" && !Array.isArray(fork) &&
+      typeof fork.id === "string" && /^mcps\/[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(fork.id) && fork.id !== manifest.id &&
+      validVersion(fork.version) && typeof fork.commit === "string" && /^[0-9a-f]{40}$/.test(fork.commit) &&
+      typeof fork.owner_github === "string" && githubLogin.test(fork.owner_github),
+    "MCP forked_from 必须保留不同 MCP 的固定版本、提交与原作者");
+    check(Object.keys(fork).every(key => ["id", "version", "commit", "owner_github"].includes(key)), "MCP forked_from 含未知字段");
+  }
   const permissions = manifest.permissions;
   const slug = manifest.id.split("/")[1];
   check(permissions?.network === true && Array.isArray(permissions.env), "MCP 配方必须明确声明网络与环境变量权限");

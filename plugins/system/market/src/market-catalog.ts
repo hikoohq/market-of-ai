@@ -4,12 +4,13 @@ import { constants } from 'node:fs';
 import { access, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
+import { failedPrecondition, unavailable } from '@hikoo-core/ai-law-contracts';
 import { marketCatalogCacheDir, marketPackageCacheDir } from '@hikoo-core/ai-scroll-spec';
 import { communityBuildSchema, communityMaterialSchema, communityPublisherSchema, communityRevocationsSchema, communitySpkiSha256, z,
   type SignedCommunityRevocations } from '@hikoo-core/ai-tide-core';
 import type { MarketCatalogItem, MarketPin } from '@hikoo-plugins/system-shared';
 import {
-  marketRepo, checkClosure, checkManifest, checkSuccessor, fullCommit, hash, manifestSchema, packageDigest, pinSchema,
+  marketRepo, checkClosure, checkManifest, checkSuccessor, fullCommit, hash, manifestSchema, packageDigest, parseCatalogJson, parseCatalogSchema, pinSchema,
   readIndex, releaseKey, requireCatalog, withdrawn, mcpUpstreamSchema, skillForkSchema, skillUpstreamSchema,
   packageId, type MarketManifest, type MarketPackageFile, type MarketResolved, type CatalogIndex, type CatalogRelease, type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
@@ -40,8 +41,6 @@ const frameMagic = Buffer.from('HPK1');
 const frameHeader = z.object({ id: z.string(), version: z.string(), commit_sha: z.string(), content_sha256: z.string(),
   files: z.array(z.object({ path: z.string(), mode: z.string(), length: z.number().int().nonnegative() })),
 });
-export class MarketFetchError extends Error {}
-
 async function git(dir: string, ...args: string[]): Promise<Buffer> {
   const maxBuffer = args[0] === 'cat-file' && args[1] === 'blob' ? maxPackageBytes : 64 * 1024 ** 2;
   const result = await exec('git', ['--no-replace-objects', '-C', dir, ...args], {
@@ -50,6 +49,13 @@ async function git(dir: string, ...args: string[]): Promise<Buffer> {
   });
   return result.stdout;
 }
+
+async function readGitObject(dir: string, message: string, ...args: string[]): Promise<Buffer> {
+  const bytes = await git(dir, ...args).catch(() => undefined);
+  requireCatalog(bytes, message);
+  return bytes;
+}
+
 function safePath(name: string) {
   return !!name && !path.win32.isAbsolute(name) && !/[\\:\x00-\x1f\x7f]/.test(name) &&
     name.split('/').every(part => part !== '' && part !== '.' && part !== '..' && part.toLowerCase() !== '.git');
@@ -109,20 +115,20 @@ function verifyPackageFiles(row: CatalogRelease, files: MarketPackageFile[]): Ve
   const regular = new Map(files.filter(f => f.mode !== '120000').map(f => [f.path, f]));
   const data = regular.get('manifest.json');
   requireCatalog(data, row.id + ' 缺少普通文件 manifest.json');
-  const manifest = manifestSchema.parse(JSON.parse(utf8.decode(data.bytes)));
+  const manifest = parseCatalogJson(manifestSchema, data.bytes, '市场资源清单');
   requireCatalog(manifest.id === row.id && manifest.version === row.version, releaseKey(row) + ' 的包内 id 或 version 不匹配');
   checkManifest(manifest);
   if (manifest.type === 'skill' && manifest.entrypoints.skill === sealedSkillEntry) {
     const payload = files.filter(f => f.path.startsWith('payload/')).map(f => ({ ...f, path: f.path.slice(8) }));
     requireCatalog(regular.has('readme.md') && files.length === payload.length + 2, row.id + ' 的包元数据与 Skill payload 未隔离');
     checkLinks(payload);
-    const upstream = manifest.upstream === undefined ? undefined : skillUpstreamSchema.parse(manifest.upstream);
-    const fork = manifest.forked_from === undefined ? undefined : skillForkSchema.parse(manifest.forked_from);
+    const upstream = manifest.upstream === undefined ? undefined : parseCatalogSchema(skillUpstreamSchema, manifest.upstream, 'Skill upstream');
+    const fork = manifest.forked_from === undefined ? undefined : parseCatalogSchema(skillForkSchema, manifest.forked_from, 'Skill forked_from');
     requireCatalog(isDeepStrictEqual(upstream, row.upstream) && isDeepStrictEqual(fork, row.forked_from) &&
       (!upstream || packageDigest(payload, []) === upstream.subtree_sha256), row.id + ' 的封存来源或 payload 摘要不一致');
   } else if (manifest.type === 'mcp' && ((manifest.upstream && typeof manifest.upstream === 'object' && 'origin' in manifest.upstream) || row.upstream)) {
-    const upstream = mcpUpstreamSchema.parse(manifest.upstream);
-    const fork = manifest.forked_from === undefined ? undefined : skillForkSchema.parse(manifest.forked_from);
+    const upstream = parseCatalogSchema(mcpUpstreamSchema, manifest.upstream, 'MCP upstream');
+    const fork = manifest.forked_from === undefined ? undefined : parseCatalogSchema(skillForkSchema, manifest.forked_from, 'MCP forked_from');
     requireCatalog(isDeepStrictEqual(upstream, row.upstream) && isDeepStrictEqual(fork, row.forked_from), row.id + ' 的 MCP 封存来源与发行不符');
   }
   const source = manifest.owner_github === 'official' ? 'official' : 'community';
@@ -172,15 +178,15 @@ export class MarketCatalog {
   private async document(commit: string): Promise<CatalogIndex> {
     const known = this.documents.get(commit);
     if (known) return known;
-    const [index, taxonomy] = await Promise.all(['manifest.json', 'taxonomy.json'].map(file => git(this.cache, 'cat-file', 'blob', commit + ':' + file)));
+    const read = (file: string) => readGitObject(this.cache, `缺少必需的 ${file}`, 'cat-file', 'blob', commit + ':' + file);
+    const [index, taxonomy] = await Promise.all(['manifest.json', 'taxonomy.json'].map(read));
     const value = readIndex(index, taxonomy);
     let revocations: SignedCommunityRevocations | undefined;
     if (value.revocations) {
-      const [bytes, signature] = await Promise.all(['revocations.json', 'revocations.json.sig']
-        .map(file => git(this.cache, 'cat-file', 'blob', commit + ':' + file)));
+      const [bytes, signature] = await Promise.all(['revocations.json', 'revocations.json.sig'].map(read));
       const { sha256, ...registered } = value.revocations;
       requireCatalog(hash(bytes) === sha256 && signature.length === 64 &&
-        isDeepStrictEqual(registered, communityRevocationsSchema.parse(JSON.parse(utf8.decode(bytes)))),
+        isDeepStrictEqual(registered, parseCatalogJson(communityRevocationsSchema, bytes, '市场吊销清单')),
       'Market 目录和签名吊销载荷不一致');
       revocations = { catalogHeadSha: commit, payload: bytes.toString('base64'), signature: signature.toString('base64') };
     }
@@ -196,11 +202,12 @@ export class MarketCatalog {
       // Fetch into a private ref so simultaneous processes cannot change each other's candidate.
       await git(this.cache, '-c', 'gc.auto=0', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
         '--', this.source, sourceRef + ':' + incoming);
-    } catch (cause) {
-      throw new MarketFetchError('Market Git 取件失败，请检查目录或网络后重试。' + (cause instanceof Error ? ' ' + cause.message : ''), { cause });
+    } catch {
+      throw unavailable('市场目录拉取失败，请检查网络连接或目录源后重试。', { code: 'MARKET_CATALOG_FETCH_FAILED', userFacing: true });
     }
     try {
-      const tip = fullCommit.parse((await git(this.cache, 'rev-parse', '--verify', incoming + '^{commit}')).toString().trim());
+      const commit = await readGitObject(this.cache, '市场目录提交对象无效', 'rev-parse', '--verify', incoming + '^{commit}');
+      const tip = parseCatalogSchema(fullCommit, commit.toString().trim(), '市场目录提交');
       const candidate = await this.document(tip);
       // Compare-and-swap the ref. A competing sync may already have advanced the accepted revision.
       for (;;) {
@@ -319,7 +326,8 @@ export class MarketCatalog {
     return items;
   }
   private async readGitPackage(row: CatalogRelease): Promise<VerifiedMarketPackage> {
-    const tree = await git(this.cache, 'ls-tree', '-r', '-z', row.commit_sha, '--', row.id);
+    const failure = `${releaseKey(row)} 的封存包对象缺失或不可读`;
+    const tree = await readGitObject(this.cache, failure, 'ls-tree', '-r', '-z', row.commit_sha, '--', row.id);
     const prefix = row.id + '/';
     const entries = utf8.decode(tree).split('\0').filter(Boolean).map(line => {
       const tab = line.indexOf('\t');
@@ -332,7 +340,7 @@ export class MarketCatalog {
     const files: MarketPackageFile[] = [];
     for (let i = 0; i < entries.length; i += 8) {
       files.push(...await Promise.all(entries.slice(i, i + 8).map(async f => ({
-        path: f.path, mode: f.mode, bytes: await git(this.cache, 'cat-file', 'blob', f.oid),
+        path: f.path, mode: f.mode, bytes: await readGitObject(this.cache, failure, 'cat-file', 'blob', f.oid),
       }))));
     }
     return verifyPackageFiles(row, files);
@@ -422,8 +430,9 @@ export class MarketCatalog {
     }
     const { manifest, files, source } = pkg;
     requireCatalog(!row.source || source === row.source, row.id + ' 的包来源与发行不符');
+    const { communityMaterial: _unverified, ...release } = row;
     // Callers own their metadata and share the sealed file bytes.
-    return { ...structuredClone({ ...row, manifest }), source, files: files.map(file => ({ ...file })) };
+    return { ...structuredClone({ ...release, manifest }), source, files: files.map(file => ({ ...file })) };
   }
 
   private async communityPackage(verified: VerifiedMarketPackage, root: CatalogIndex) {
@@ -435,8 +444,8 @@ export class MarketCatalog {
     const owner = release.owner_github_id;
     let publisher = ref.publishers.get(owner);
     if (!publisher) {
-      publisher = git(this.cache, 'cat-file', 'blob', ref.tip + ':publishers/' + owner + '.json')
-        .then(bytes => communityPublisherSchema.parse(JSON.parse(utf8.decode(bytes))))
+      publisher = readGitObject(this.cache, '缺少社区发布者登记册 ' + owner, 'cat-file', 'blob', ref.tip + ':publishers/' + owner + '.json')
+        .then(bytes => parseCatalogJson(communityPublisherSchema, bytes, '市场发布者登记册'))
         .catch(error => { ref.publishers.delete(owner); throw error; });
       ref.publishers.set(owner, publisher);
     }
@@ -446,9 +455,10 @@ export class MarketCatalog {
     requireCatalog(registry.owner_github_id === release.owner_github_id && registry.owner_namespace_slug === release.owner_namespace_slug &&
       key && pem && utf8.decode(pem).trim() === key.spki_pem.trim() && communitySpkiSha256(key.spki_pem) === release.signer_spki_sha256,
     '社区发行公钥与发布者登记不符');
-    return communityMaterialSchema.parse({ pin: { id: verified.id, version: verified.version, commit: verified.commit_sha },
-      release, publisherPem: key.spki_pem, publisherKeyStatus: key.status, ownerGithub: registry.owner_github, build: communityBuildSchema.parse(manifest.provenance),
-      egressHosts: manifest.compat.egress_hosts, revocations: ref.revocations });
+    return parseCatalogSchema(communityMaterialSchema, { pin: { id: verified.id, version: verified.version, commit: verified.commit_sha },
+      release, publisherPem: key.spki_pem, publisherKeyStatus: key.status, ownerGithub: registry.owner_github,
+      build: parseCatalogSchema(communityBuildSchema, manifest.provenance, '社区发行构建信息'),
+      egressHosts: manifest.compat.egress_hosts, revocations: ref.revocations }, '社区发行校验材料');
   }
 
   /** Withdrawal does not make an installed merge ancestor unreadable. */
@@ -477,7 +487,9 @@ export class MarketCatalog {
     requireCatalog(active.has(pin.id), 'Market id 未上架或已下架 ' + pin.id);
     const selected = releases.get(key);
     requireCatalog(selected, 'Market version 未发行 ' + key);
-    requireCatalog(selected.commit_sha === pin.commit, 'Market commit 与封存版本不匹配 ' + key);
+    if (selected.commit_sha !== pin.commit) {
+      throw failedPrecondition('Market commit 与封存版本不匹配 ' + key + '。', { code: 'PIN_MISMATCH', userFacing: true });
+    }
     const packages = new Map<string, VerifiedMarketPackage>(), visiting = new Set<string>();
     const visit = async (row: CatalogRelease): Promise<void> => {
       const existing = packages.get(row.id);

@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { failedPrecondition } from '@hikoo-core/ai-law-contracts';
 import { communityReleaseSchema, communityRevocationsSchema, z, type CommunityMaterial } from '@hikoo-core/ai-tide-core';
 import { sealedSkillEntry } from './market-skill-types.js';
 
 const DEFAULT_MARKET_REPO = 'hikoohq/market-of-ai';
+const utf8 = new TextDecoder('utf-8', { fatal: true });
 export function currentMarketRepo() {
   const source = process.env.HIKOO_MARKET_REPO?.trim();
   return source && !isAbsolute(source) ? source : DEFAULT_MARKET_REPO;
@@ -38,13 +40,13 @@ export const version = z.string().refine(value => {
 }, 'version 必须是 Market 发行版本');
 export const pinSchema = z.object({ id: packageId, version, commit: fullCommit });
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const skillUpstreamSchema = z.strictObject({ repository: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i),
+export const skillUpstreamSchema = z.looseObject({ repository: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i),
   path: z.string().refine(value => value === '' || value.split('/').every(part => !!part && part !== '.' && part !== '..' && !/[\\:\x00-\x1f\x7f]/.test(part))),
   commit: fullCommit, subtree_sha256: digest,
   author: z.string().refine(value => !/[\x00-\x1f\x7f]/.test(value) && value.trim().length > 0, 'Skill upstream.author 无效').optional(),
 });
-export const skillForkSchema = z.object({ id: packageId, version, commit: fullCommit, owner_github: z.string().min(1) });
-export const mcpUpstreamSchema = z.strictObject({
+export const skillForkSchema = z.looseObject({ id: packageId, version, commit: fullCommit, owner_github: z.string().min(1) });
+export const mcpUpstreamSchema = z.looseObject({
   origin: z.enum(['npm', 'pypi', 'github', 'mcp-registry', 'remote']), reference: z.string().min(1),
   author: z.string().optional(), package_author: z.string().optional(), package_scope: z.string().optional(),
   repository: z.string().optional(), package_identifier: z.string().optional(), package_version: z.string().optional(),
@@ -52,9 +54,9 @@ export const mcpUpstreamSchema = z.strictObject({
   remote_url: z.string().optional(), remote_type: z.enum(['streamable-http', 'sse']).optional(),
 });
 const source = z.enum(['official', 'community']);
-const locked = z.object({ id: packageId, version, commit_sha: fullCommit, content_sha256: digest });
+const locked = z.looseObject({ id: packageId, version, commit_sha: fullCommit, content_sha256: digest });
 const deps = z.record(z.string(), z.array(packageId));
-const release = locked.extend({
+const release = z.looseObject({ ...locked.shape,
   id: catalogId, path: catalogId, dependency_lock: z.array(locked), source: source.optional(), compat: z.record(z.string(), z.unknown()).optional(),
   upstream: z.union([skillUpstreamSchema, mcpUpstreamSchema]).optional(), forked_from: skillForkSchema.optional(),
   core_checks: z.record(z.string(), z.array(z.enum(['secretary', 'identity', 'team']))).optional(),
@@ -69,11 +71,11 @@ const meta = {
 };
 export const manifestSchema = z.looseObject(meta);
 const item = z.looseObject({ ...release.shape, ...meta, id: catalogId, type: z.enum([...types, 'scenario', 'judge']), source, upstream: z.unknown().optional() });
-const rollback = z.object({
+const rollback = z.looseObject({
   id: catalogId, from_version: version, to_version: version, reason: z.string().trim().min(1), revision: z.number().int().positive(),
 });
 const taxonomy = z.looseObject({ version: z.string().min(1), officialCategories: z.array(z.string()), allowedLicenses: z.array(z.string()) });
-const index = z.object({
+const index = z.looseObject({
   schema_version: z.literal('1.1'),
   repo: z.string().refine(v => v === currentMarketRepo(), 'repo 必须是受信任的官方市场仓库'),
   catalog_revision: z.number().int().positive(),
@@ -87,11 +89,36 @@ type Dependency = z.infer<typeof locked>;
 type Rollback = z.infer<typeof rollback>;
 export type CatalogIndex = z.infer<typeof index> & { taxonomy: z.infer<typeof taxonomy> };
 export interface MarketPackageFile { path: string; mode: string; bytes: Buffer }
-export type VerifiedMarketPackage = CatalogRelease & { manifest: MarketManifest; files: MarketPackageFile[]; communityMaterial?: CommunityMaterial };
+export type VerifiedMarketPackage<File = MarketPackageFile> = CatalogRelease & { manifest: MarketManifest; files: File[]; communityMaterial?: CommunityMaterial };
 export interface MarketResolved { catalog_revision: number; packages: VerifiedMarketPackage[] }
 
+function incompatible(message: string): never {
+  throw failedPrecondition(`${message}，请升级 Hikoo 客户端后重试。`, { code: 'MARKET_CATALOG_INCOMPATIBLE', userFacing: true });
+}
+
+export function parseCatalogSchema<T>(schema: z.ZodType<T>, raw: unknown, label: string): T {
+  const parsed = schema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  const { path, message } = parsed.error.issues[0];
+  const detail = (path.length ? path.map(String).join('.') + ': ' + message : message).replace(/\s+/g, ' ').slice(0, 160);
+  incompatible(`${label}版本或字段格式与当前客户端不兼容（${detail}）`);
+}
+
+export function parseCatalogJson<T>(schema: z.ZodType<T>, bytes: Uint8Array, label: string): T {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(utf8.decode(bytes));
+  } catch {
+    incompatible(`${label}格式无法解析，可能是目录版本过新或数据损坏`);
+  }
+  return parseCatalogSchema(schema, raw, label);
+}
+
 export function requireCatalog(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message);
+  if (!ok) {
+    throw failedPrecondition(`市场目录校验未通过（${message}），可能是目录版本不兼容或源目录异常，请刷新或升级 Hikoo 客户端后重试。`,
+      { code: 'MARKET_CATALOG_INVALID', userFacing: true });
+  }
 }
 export function hash(value: string | Buffer) { return createHash('sha256').update(value).digest('hex'); }
 export function compareText(a: string, b: string) { return a < b ? -1 : a === b ? 0 : 1; }
@@ -138,14 +165,15 @@ export function checkClosure(row: Pick<CatalogRelease, 'id' | 'version' | 'depen
     requireCatalog(pin, releaseKey(row) + ' 的 dependency_lock 缺少依赖 ' + id);
     reached.add(id);
     for (const dep of releases.get(releaseKey(pin))!.dependency_lock) {
-      requireCatalog(isDeepStrictEqual(lockedById.get(dep.id), dep), releaseKey(row) + ' 的传递依赖锁不一致 ' + dep.id);
+      const own = lockedById.get(dep.id);
+      requireCatalog(own && isDeepStrictEqual(lockedPin(own), lockedPin(dep)), releaseKey(row) + ' 的传递依赖锁不一致 ' + dep.id);
       reached.add(dep.id);
     }
   }
   requireCatalog(reached.size === lockedById.size, releaseKey(row) + ' 的 dependency_lock 含未声明的依赖');
 }
 export function readIndex(indexBytes: Buffer, taxonomyBytes: Buffer): CatalogIndex {
-  const root = index.parse(JSON.parse(indexBytes.toString('utf8')));
+  const root = parseCatalogJson(index, indexBytes, '市场目录');
   requireCatalog(hash(taxonomyBytes).slice(0, 16) === root.taxonomy_sha, 'Market taxonomy 摘要不匹配');
   const releases = new Map(root.releases.map(row => [releaseKey(row), row]));
   requireCatalog(releases.size === root.releases.length, 'Market 发行历史重复');
@@ -168,7 +196,7 @@ export function readIndex(indexBytes: Buffer, taxonomyBytes: Buffer): CatalogInd
     let previous = '';
     for (const pin of row.dependency_lock) {
       const dep = releases.get(releaseKey(pin));
-      requireCatalog(pin.id > previous && pin.id !== row.id && dep && !dep.community && isDeepStrictEqual(lockedPin(dep), pin),
+      requireCatalog(pin.id > previous && pin.id !== row.id && dep && !dep.community && isDeepStrictEqual(lockedPin(dep), lockedPin(pin)),
         releaseKey(row) + ' 的 dependency_lock 与封存发行不符 ' + pin.id);
       previous = pin.id;
     }
@@ -195,7 +223,7 @@ export function readIndex(indexBytes: Buffer, taxonomyBytes: Buffer): CatalogInd
     checkManifest(active);
     checkClosure(active, active, releases);
   }
-  return { ...root, taxonomy: taxonomy.parse(JSON.parse(taxonomyBytes.toString('utf8'))) };
+  return { ...root, taxonomy: parseCatalogJson(taxonomy, taxonomyBytes, '市场分类表') };
 }
 export function checkSuccessor(previous: CatalogIndex, next: CatalogIndex) {
   requireCatalog(next.catalog_revision >= previous.catalog_revision, 'Market 目录修订过期，请刷新源后重试');

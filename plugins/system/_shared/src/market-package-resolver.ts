@@ -28,9 +28,7 @@ export interface WireMarketPackageFile {
   bytesBase64: string;
 }
 
-export interface WireVerifiedMarketPackage extends Omit<VerifiedMarketPackage, 'files'> {
-  files: WireMarketPackageFile[];
-}
+export type WireVerifiedMarketPackage = VerifiedMarketPackage<WireMarketPackageFile>;
 
 export interface WireMarketResolved {
   catalog_revision: number;

@@ -78,6 +78,7 @@ export function sealedSkillPayload(manifest, files) {
     check(record(source) && typeof source.id === "string" && skillId.test(source.id) && source.id !== manifest.id &&
       validVersion(source.version) && typeof source.commit === "string" && sha.test(source.commit) &&
       typeof source.owner_github === "string" && githubLogin.test(source.owner_github), "forked_from 必须保留不同资源的固定版本、提交与原作者");
+    check(Object.keys(source).every(key => ["id", "version", "commit", "owner_github"].includes(key)), "Skill forked_from 含未知字段");
   }
   return payload;
 }

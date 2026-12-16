@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -57,6 +57,9 @@ test("sealed Skill authors are optional and validated without changing the autho
   assert.equal(authored.author, "  Notes Team  ");
   assert.throws(() => sealedSkillPayload({ ...manifest, upstream: { ...upstream, author: "Notes Team\n" } }, files), /upstream\.author/);
   assert.throws(() => sealedSkillPayload({ ...manifest, upstream: { ...upstream, typo: "Notes Team" } }, files), /未知字段/);
+  const fork = { id: "skills/original-notes", version: "1.0.0", commit: "b".repeat(40), owner_github: "example" };
+  assert.deepEqual(sealedSkillPayload({ ...manifest, upstream, forked_from: fork }, files), [entry]);
+  assert.throws(() => sealedSkillPayload({ ...manifest, forked_from: { ...fork, typo: true } }, files), /forked_from 含未知字段/);
 });
 
 test("reviewed remote MCP sources allow attribution alongside the recipe endpoint", () => {
@@ -67,6 +70,59 @@ test("reviewed remote MCP sources allow attribution alongside the recipe endpoin
   assert.doesNotThrow(() => validateMcpRelease({ ...manifest, upstream }, recipe));
   assert.throws(() => validateMcpRelease({ ...manifest, upstream: { ...upstream, repository: "https://docs.example.com/source" } }, recipe), /GitHub/);
   assert.throws(() => validateMcpRelease({ ...manifest, upstream: { ...upstream, package_scope: "@docs" } }, recipe), /裸远程来源/);
+  assert.throws(() => validateMcpRelease({ ...manifest, upstream: { ...upstream, typo: true } }, recipe), /upstream 含未知/);
+  const fork = { id: "mcps/original-docs", version: "1.0.0", commit: "b".repeat(40), owner_github: "example" };
+  assert.doesNotThrow(() => validateMcpRelease({ ...manifest, upstream, forked_from: fork }, recipe));
+  assert.throws(() => validateMcpRelease({ ...manifest, upstream, forked_from: { ...fork, typo: true } }, recipe), /forked_from 含未知字段/);
+  assert.throws(() => validateMcpRelease({ ...manifest, upstream, forked_from: { ...fork, id: manifest.id } }, recipe), /不同 MCP/);
+});
+
+test("the publication validator rejects undeclared fields and invalid tags or fork metadata", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "market-schema-test-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, "taxonomy.json"), JSON.stringify({ officialCategories: ["研发"], allowedLicenses: ["MIT"] }));
+  const common = { schema_version: "1.0", version: "1.0.0", owner_github: "official", categories: ["研发"], license: "MIT" };
+  const permissions = { shell: false, network: false, filesystem: "workspace", filesystem_access: "read-only", env: [] };
+  const skill = { ...common, id: "skills/fixture-notes", type: "skill", market_group: "gear", name: "Fixture notes", summary: "Review notes",
+    entrypoints: { skill: "SKILL.md" }, permissions };
+  const legacyMcp = { ...common, id: "mcps/fixture-legacy", type: "mcp", market_group: "gear", name: "Legacy MCP", summary: "Connect to an MCP server",
+    entrypoints: { mcp: "mcp.json" }, permissions: { ...permissions, network: true } };
+  const preset = { ...common, id: "provider-presets/fixture-provider", type: "provider_preset", market_group: "infra", name: "Fixture provider",
+    summary: "Configure a provider", entrypoints: { preset: "preset.json" } };
+  const writeManifest = manifest => fs.writeFileSync(path.join(root, manifest.id, "manifest.json"), JSON.stringify(manifest));
+  for (const [manifest, payload] of [
+    [skill, "---\nname: fixture-notes\ndescription: Review notes\n---\n"],
+    [legacyMcp, JSON.stringify({ specVersion: "1", name: "Legacy MCP", type: "http", url: "https://example.com/mcp" })],
+    [preset, JSON.stringify({ specVersion: "1", name: "Fixture provider", supportedProtocols: ["openai-chat"], defaultAuthMode: "none", capabilities: {} })],
+  ]) {
+    const pkg = path.join(root, manifest.id);
+    fs.mkdirSync(pkg, { recursive: true });
+    fs.writeFileSync(path.join(pkg, "readme.md"), `# ${manifest.name}\n`);
+    fs.writeFileSync(path.join(pkg, Object.values(manifest.entrypoints)[0]), payload);
+    writeManifest(manifest);
+  }
+  const validate = () => {
+    return spawnSync(process.execPath, [fileURLToPath(new URL("./validate.mjs", import.meta.url)), "--all", "--root", root], { encoding: "utf8" });
+  };
+  const valid = validate();
+  assert.equal(valid.status, 0, valid.stderr);
+  writeManifest({ ...skill, categorise: ["研发"], permissions: { ...permissions, netwrok: true }, tags: "研发" });
+  for (const manifest of [legacyMcp, preset]) {
+    writeManifest({ ...manifest, forked_from: {
+      id: manifest.id.replace("fixture-", "original-"), version: "1.0.0", commit: "b".repeat(40), owner_github: "example",
+    } });
+  }
+  const invalid = validate();
+  assert.equal(invalid.status, 1, invalid.stderr);
+  for (const message of [
+    /manifest\.json 含未知字段 categorise/,
+    /permissions 含未知字段 netwrok/,
+    /tags 必须为字符串数组/,
+    /mcps\/fixture-legacy:[^\n]*支持 forked_from/,
+    /provider-presets\/fixture-provider:[^\n]*支持 forked_from/,
+  ]) {
+    assert.match(invalid.stderr, message);
+  }
 });
 
 test("immutable releases prevent overwriting published version and support declared rollback", () => {

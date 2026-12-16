@@ -35,6 +35,12 @@ export const CATEGORY_MAP = {
 };
 
 const GENERATED_ROOT_FILES = new Set(["manifest.json", "owners.json", "release-assets.json"]);
+const ALLOWED_MANIFEST_KEYS = new Set([
+  "schema_version", "id", "type", "market_group", "name", "summary", "version", "owner_github", "owner_github_id",
+  "license", "categories", "tags", "compat", "dependencies", "entrypoints", "permissions", "upstream", "forked_from",
+  "model_tier_binding", "owner_namespace_slug", "native_plugin_id", "provenance",
+]);
+const ALLOWED_PERMISSION_KEYS = new Set(["shell", "network", "filesystem", "filesystem_access", "env"]);
 const TEMPLATE_ENTRIES = { identity_template: "identity", group_template: "group", secretary_template: "secretary", provider_preset: "preset" };
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -210,6 +216,9 @@ function validatePermissions(id, permissions) {
     fail(`${id}: 可执行装备必须声明 permissions 对象`);
     return;
   }
+  for (const key of Object.keys(permissions)) {
+    if (!ALLOWED_PERMISSION_KEYS.has(key)) fail(`${id}: permissions 含未知字段 ${key}`);
+  }
   if (typeof permissions.shell !== "boolean") fail(`${id}: permissions.shell 必须是布尔值`);
   if (typeof permissions.network !== "boolean") fail(`${id}: permissions.network 必须是布尔值`);
   if (!["none", "workspace", "full"].includes(permissions.filesystem)) {
@@ -237,6 +246,9 @@ function validateItem(item, taxonomy, allIds, released, activeItems) {
 
   const manifest = fs.existsSync(manifestPath) ? readJson(manifestPath, `${id}/manifest.json`) : null;
   if (manifest) {
+    for (const key of Object.keys(manifest)) {
+      if (!ALLOWED_MANIFEST_KEYS.has(key)) fail(`${id}: manifest.json 含未知字段 ${key}`);
+    }
     if (manifest.schema_version !== "1.0") fail(`${id}: schema_version 必须为 "1.0"`);
     if (manifest.id !== id) fail(`${id}: manifest.id (${manifest.id}) 必须与目录路径 "${id}" 一致`);
     if (manifest.type !== expected.type) fail(`${id}: type 必须为 "${expected.type}"`);
@@ -250,6 +262,9 @@ function validateItem(item, taxonomy, allIds, released, activeItems) {
     }
     if (!manifest.owner_github || typeof manifest.owner_github !== "string") fail(`${id}: 缺少有效 owner_github`);
     if (!validVersion(manifest.version)) fail(`${id}: version (${manifest.version}) 必须符合 SemVer，市场版本不含构建元数据`);
+    if (manifest.forked_from !== undefined && !v5Skill(manifest) && !v4Mcp(manifest)) {
+      fail(`${id}: 仅封存 Skill (payload/SKILL.md) 与声明 upstream.origin 的 MCP 支持 forked_from`);
+    }
 
     if (!manifest.license || !taxonomy.allowedLicenses.has(manifest.license)) {
       fail(`${id}: license (${manifest.license}) 必须在 taxonomy.json allowedLicenses 白名单内`);
@@ -263,6 +278,9 @@ function validateItem(item, taxonomy, allIds, released, activeItems) {
           fail(`${id}: categories 包含未在 taxonomy.json 登记的值 "${cat}"`);
         }
       }
+    }
+    if (manifest.tags !== undefined && (!Array.isArray(manifest.tags) || !manifest.tags.every(tag => typeof tag === "string"))) {
+      fail(`${id}: tags 必须为字符串数组`);
     }
 
     if (expected.executable) {

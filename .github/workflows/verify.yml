@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "plugins/**"
+      - "scripts/**"
+      - "manifest.json"
+      - "taxonomy.json"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -13,6 +16,9 @@ on:
   pull_request:
     paths:
       - "plugins/**"
+      - "scripts/**"
+      - "manifest.json"
+      - "taxonomy.json"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -60,4 +66,4 @@ jobs:
 
       - name: Verify plugins
         working-directory: repo
-        run: pnpm install --frozen-lockfile && pnpm verify
+        run: pnpm install --frozen-lockfile && pnpm verify && node --test scripts/catalog.test.mjs

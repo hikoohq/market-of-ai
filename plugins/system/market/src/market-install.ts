@@ -22,7 +22,9 @@ function safeIssue(cause: unknown, packageId: string, secrets: string[]): Market
     : cause instanceof MarketInstallError || isVortexError(cause) ? cause.code : 'INSTALL_FAILED';
   let message = cause instanceof Error ? cause.message : '市场操作失败，请重试。';
   for (const secret of secrets) message = message.replaceAll(secret, '[密钥]');
-  return { code, message, packageId, retryable: !['INVALID_ARGUMENT', 'LOCAL_RESOURCE_UNSAFE'].includes(code) };
+  return { code, message, packageId, retryable: ![
+    'INVALID_ARGUMENT', 'LOCAL_RESOURCE_UNSAFE', 'PIN_MISMATCH', 'MARKET_CATALOG_INCOMPATIBLE', 'MARKET_CATALOG_INVALID',
+  ].includes(code) };
 }
 
 const tier: Record<MarketPackageType, number> = {
