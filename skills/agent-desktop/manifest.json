@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "id": "skills/agent-desktop",
+  "type": "skill",
+  "market_group": "gear",
+  "name": "Agent Desktop",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "通过 Vercel Labs Agent Desktop 操作桌面应用。依赖 macOS Accessibility（截图另需 Screen Recording）、Windows UI Automation 或 Linux AT-SPI。Hikoo 隔离工作区的 Seatbelt 沙箱默认限制这些能力。",
+  "categories": [
+    "研发",
+    "审校"
+  ],
+  "tags": [
+    "桌面",
+    "自动化"
+  ],
+  "license": "Apache-2.0",
+  "compat": {
+    "desktop_min": "0.1.0",
+    "external_clients": [
+      "claude-code"
+    ]
+  },
+  "permissions": {
+    "shell": true,
+    "network": false,
+    "filesystem": "none",
+    "env": []
+  },
+  "dependencies": {},
+  "entrypoints": {
+    "readme": "readme.md",
+    "skill": "payload/SKILL.md"
+  },
+  "upstream": {
+    "repository": "vercel-labs/agent-desktop",
+    "path": "skills/agent-desktop",
+    "commit": "e00ed7ab4b53e5dbbe2a01600783b33ca97fbd29",
+    "subtree_sha256": "18512fade76cf2bd98f8fc4db8c2d7df72d25a9075f8d2947d5d2a22b8b61922",
+    "author": "Vercel Labs"
+  }
+}

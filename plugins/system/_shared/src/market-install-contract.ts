@@ -42,7 +42,7 @@ export interface MarketCatalogItem extends Omit<MarketRelease, 'upstream'> {
   summary: string;
   source: 'official' | 'community';
   owner_github?: string;
-  upstream?: unknown;
+  upstream?: SkillUpstream | McpUpstream | Record<string, unknown>;
   categories?: string[];
   tags?: string[];
   compat?: Record<string, unknown>;
@@ -242,6 +242,7 @@ export interface MarketProviderSource {
 }
 
 export interface MarketPreviewPackage extends MarketPin {
+  upstream?: MarketRelease['upstream'];
   publishedPurpose?: string;
   secretarySource?: {
     name?: string; resolvedName?: string; description?: string; avatar?: string; soul?: string; memory?: string;

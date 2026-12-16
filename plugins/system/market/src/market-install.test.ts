@@ -106,6 +106,25 @@ test('groups plugin RPC installs a skill only with the reviewed market preview',
   assert.equal(await readFile(skillFile, 'utf8'), content);
 });
 
+test('market preview exposes the upstream of the selected historical release', async t => {
+  const home = await temporaryHome(t);
+  const upstream = { repository: 'example/skills', path: 'notes', commit: 'b'.repeat(40), subtree_sha256: 'c'.repeat(64), author: 'Notes Team' };
+  const fields = { id: 'skills/notes', name: 'Notes', type: 'skill', market_group: 'gear', entrypoints: { skill: 'SKILL.md' } };
+  const payload = { 'SKILL.md': '---\nname: notes\ndescription: Review notes\n---\n' };
+  const older = { ...fixtureRelease(commit, fields, payload), upstream };
+  const latest = { ...fixtureRelease('d'.repeat(40), { ...fields, version: '1.0.1' }, payload), upstream: { ...upstream, author: 'New Team' } };
+  const host: PluginHostBridge = {
+    listCapabilities: () => [], listCapabilityProviders: () => [], onEvent: () => () => {}, emitEvent() {},
+    async callCapability<T>(_provider: string, method: string, params?: unknown) {
+      assert.equal(method, 'market.skills.export');
+      return await ownerRpc(home, method, params) as T;
+    },
+  };
+  const installer = new MarketInstaller(home, fixtureCatalog(2, [latest], [older]), host);
+  const preview = await installer.preview(pin(older));
+  assert.deepEqual(preview.packages[0]?.upstream, upstream);
+});
+
 test('Hand rejects a locked executable dependency before consulting Throne or writing a receipt', async t => {
   const home = await temporaryHome(t);
   const channel = fixtureRelease(commit, { id: 'channels/telegram', name: 'Telegram', type: 'channel',

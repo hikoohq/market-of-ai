@@ -170,8 +170,8 @@ export function validateMcpRelease(manifest, doc) {
   check(permissions.shell === false && permissions.filesystem === "none" && permissions.env.length === 0 &&
     ["command", "args", "cwd", "env"].every(key => doc[key] === undefined), "远程配方仅包含网络连接与请求头");
   if (source.origin === "remote") {
-    check(remoteMcpUrl(source.reference) === url && Object.keys(source).every(key => ["origin", "reference"].includes(key)),
-      "裸远程来源仅声明与配方一致的 URL");
+    check(remoteMcpUrl(source.reference) === url && Object.keys(source).every(key => ["origin", "reference", "author", "repository"].includes(key)),
+      "裸远程来源须使用与配方一致的 URL，并仅可附加作者与仓库");
   } else if (source.origin === "mcp-registry") {
     check(registryRecord(source.reference) && remoteMcpUrl(source.remote_url) === url &&
       (source.remote_type === "streamable-http" && doc.type === "http" || source.remote_type === "sse" && doc.type === "sse") &&

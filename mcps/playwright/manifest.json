@@ -4,7 +4,7 @@
   "type": "mcp",
   "market_group": "gear",
   "name": "Playwright 浏览器 MCP",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "owner_github": "official",
   "summary": "固定使用 @playwright/mcp@0.0.77，支持在 Hikoo 工作区沙箱内进行页面检查与端到端验证。",
   "categories": [
@@ -34,5 +34,12 @@
   "entrypoints": {
     "mcp": "mcp.json",
     "readme": "readme.md"
+  },
+  "upstream": {
+    "origin": "npm",
+    "reference": "@playwright/mcp@0.0.77",
+    "author": "Microsoft",
+    "package_scope": "@playwright",
+    "repository": "https://github.com/microsoft/playwright-mcp"
   }
 }

@@ -67,6 +67,10 @@ export function sealedSkillPayload(manifest, files) {
     check(record(upstream) && match && githubLogin.test(match[1]) && ![".", ".."].includes(match[2]) &&
       (upstream.path === "" || safeSkillPath(upstream.path)) && typeof upstream.commit === "string" && sha.test(upstream.commit) &&
       typeof upstream.subtree_sha256 === "string" && digest.test(upstream.subtree_sha256), "Skill upstream 必须为 GitHub 固定提交、相对路径与子树摘要");
+    check(Object.keys(upstream).every(key => ["repository", "path", "commit", "subtree_sha256", "author"].includes(key)),
+      "Skill upstream 含未知字段");
+    check(upstream.author === undefined || (typeof upstream.author === "string" &&
+      !/[\x00-\x1f\x7f]/.test(upstream.author) && upstream.author.trim().length > 0), "Skill upstream.author 无效");
     check(skillSubtreeDigest(payload) === upstream.subtree_sha256, "Skill upstream.subtree_sha256 与 payload 不一致");
   }
   if (manifest.forked_from !== undefined) {

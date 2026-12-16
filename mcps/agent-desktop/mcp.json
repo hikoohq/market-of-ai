@@ -1,0 +1,23 @@
+{
+  "specVersion": "1",
+  "id": "agent-desktop",
+  "name": "Agent Desktop MCP",
+  "description": "使用 Vercel Labs Agent Desktop 的原生 stdio MCP 读取和操作桌面应用，需要系统辅助功能权限。",
+  "categories": [
+    "研发",
+    "审校"
+  ],
+  "tags": [
+    "桌面",
+    "自动化",
+    "MCP",
+    "stdio"
+  ],
+  "type": "stdio",
+  "command": "npx",
+  "args": [
+    "-y",
+    "agent-desktop@1.4.1",
+    "mcp"
+  ]
+}

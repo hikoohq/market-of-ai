@@ -2,7 +2,7 @@
   "specVersion": "1",
   "id": "playwright",
   "name": "Playwright 浏览器 MCP",
-  "description": "官方 Playwright MCP：通过可访问性树操作浏览器，支持页面检查与端到端验证。首次运行由 npx 拉取固定版本 0.0.77，支持 Hikoo 工作区沙箱。",
+  "description": "Microsoft Playwright MCP：通过可访问性树操作浏览器，支持页面检查与端到端验证。首次运行由 npx 拉取固定版本 0.0.77，支持 Hikoo 工作区沙箱。",
   "categories": [
     "审校",
     "研发"

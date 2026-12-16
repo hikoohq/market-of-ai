@@ -4,9 +4,9 @@
   "type": "mcp",
   "market_group": "gear",
   "name": "时间与时区换算",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "owner_github": "official",
-  "summary": "通过官方 Time MCP Server 查询当前时间、计算相对时间并换算 IANA 时区，适用于跨时区排期。",
+  "summary": "通过Model Context Protocol 的 Time MCP 查询当前时间、计算相对时间并换算 IANA 时区，适用于跨时区排期。",
   "categories": [
     "秘书",
     "协作管理"
@@ -33,5 +33,11 @@
   "entrypoints": {
     "mcp": "mcp.json",
     "readme": "readme.md"
+  },
+  "upstream": {
+    "origin": "pypi",
+    "reference": "mcp-server-time==2026.11.18",
+    "author": "Model Context Protocol",
+    "repository": "https://github.com/modelcontextprotocol/servers"
   }
 }

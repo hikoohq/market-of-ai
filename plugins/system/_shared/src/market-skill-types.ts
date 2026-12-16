@@ -1,7 +1,7 @@
 import type { MarketPin } from './market-install-contract.js';
 import type { MarketResourceBaseline } from './market-identity-types.js';
 
-export interface SkillUpstream { repository: string; path: string; commit: string; subtree_sha256: string }
+export interface SkillUpstream { repository: string; path: string; commit: string; subtree_sha256: string; author?: string }
 export interface SkillFork { id: string; version: string; commit: string; owner_github: string }
 export interface SkillBase {
   version: string;

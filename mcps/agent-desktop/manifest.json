@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "id": "mcps/agent-desktop",
+  "type": "mcp",
+  "market_group": "gear",
+  "name": "Agent Desktop MCP",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "通过 Vercel Labs Agent Desktop 的原生 stdio MCP 操作桌面应用。依赖 macOS Accessibility（截图另需 Screen Recording）、Windows UI Automation 或 Linux AT-SPI。Hikoo 隔离工作区的 Seatbelt 沙箱默认限制这些能力。",
+  "categories": [
+    "研发",
+    "审校"
+  ],
+  "tags": [
+    "桌面",
+    "自动化",
+    "MCP",
+    "stdio"
+  ],
+  "license": "Apache-2.0",
+  "compat": {
+    "desktop_min": "0.1.0",
+    "external_clients": [
+      "claude-code"
+    ]
+  },
+  "permissions": {
+    "shell": true,
+    "network": true,
+    "filesystem": "none",
+    "env": []
+  },
+  "dependencies": {},
+  "entrypoints": {
+    "mcp": "mcp.json",
+    "readme": "readme.md"
+  },
+  "upstream": {
+    "origin": "npm",
+    "reference": "agent-desktop@1.4.1",
+    "author": "Vercel Labs",
+    "repository": "https://github.com/vercel-labs/agent-desktop"
+  }
+}

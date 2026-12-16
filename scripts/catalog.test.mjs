@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compareVersions, makeCatalog, packageFilesHash, validVersion } from "./catalog.mjs";
+import { validateMcpRelease } from "./mcp-v4.mjs";
+import { sealedSkillPayload, skillSubtreeDigest } from "./skill-v5.mjs";
 import { verifyIndexCommit } from "./verify-index-commit.mjs";
 
 function snap(pkgs, rollbackIntents = {}) {
@@ -40,6 +42,31 @@ test("SemVer validation and ordering", () => {
   assert.equal(validVersion("v1.0.0"), false);
   assert.equal(compareVersions("1.0.0-beta.1", "1.0.0") < 0, true);
   assert.equal(compareVersions("1.10.0", "1.2.0") > 0, true);
+});
+
+test("sealed Skill authors are optional and validated without changing the author bytes", () => {
+  const entry = { path: "SKILL.md", mode: "100644", bytes: Buffer.from("---\nname: notes\ndescription: Review notes\n---\n") };
+  const files = [{ path: "readme.md", mode: "100644", bytes: Buffer.from("# Notes\n") }, { ...entry, path: "payload/SKILL.md" }];
+  const upstream = {
+    repository: "example/skills", path: "skills/notes", commit: "a".repeat(40), subtree_sha256: skillSubtreeDigest([entry]),
+  };
+  const manifest = { id: "skills/notes", type: "skill", owner_github: "official", entrypoints: { skill: "payload/SKILL.md" } };
+  assert.deepEqual(sealedSkillPayload({ ...manifest, upstream }, files), [entry]);
+  const authored = { ...upstream, author: "  Notes Team  " };
+  assert.deepEqual(sealedSkillPayload({ ...manifest, upstream: authored }, files), [entry]);
+  assert.equal(authored.author, "  Notes Team  ");
+  assert.throws(() => sealedSkillPayload({ ...manifest, upstream: { ...upstream, author: "Notes Team\n" } }, files), /upstream\.author/);
+  assert.throws(() => sealedSkillPayload({ ...manifest, upstream: { ...upstream, typo: "Notes Team" } }, files), /未知字段/);
+});
+
+test("reviewed remote MCP sources allow attribution alongside the recipe endpoint", () => {
+  const url = "https://docs.example.com/mcp";
+  const upstream = { origin: "remote", reference: url, author: "Docs Team", repository: "https://github.com/example/docs-mcp" };
+  const manifest = { id: "mcps/docs", type: "mcp", permissions: { shell: false, network: true, filesystem: "none", env: [] } };
+  const recipe = { type: "http", url };
+  assert.doesNotThrow(() => validateMcpRelease({ ...manifest, upstream }, recipe));
+  assert.throws(() => validateMcpRelease({ ...manifest, upstream: { ...upstream, repository: "https://docs.example.com/source" } }, recipe), /GitHub/);
+  assert.throws(() => validateMcpRelease({ ...manifest, upstream: { ...upstream, package_scope: "@docs" } }, recipe), /裸远程来源/);
 });
 
 test("immutable releases prevent overwriting published version and support declared rollback", () => {

@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
+import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { communityReleaseSchema, communityRevocationsSchema, z, type CommunityMaterial } from '@hikoo-core/ai-tide-core';
 import { sealedSkillEntry } from './market-skill-types.js';
 
 const DEFAULT_MARKET_REPO = 'hikoohq/market-of-ai';
 export function currentMarketRepo() {
-  return (process.env.HIKOO_MARKET_REPO || DEFAULT_MARKET_REPO).trim() || DEFAULT_MARKET_REPO;
+  const source = process.env.HIKOO_MARKET_REPO?.trim();
+  return source && !isAbsolute(source) ? source : DEFAULT_MARKET_REPO;
 }
 export const marketRepo = currentMarketRepo();
 const categoryType = {
@@ -36,9 +38,11 @@ export const version = z.string().refine(value => {
 }, 'version 必须是 Market 发行版本');
 export const pinSchema = z.object({ id: packageId, version, commit: fullCommit });
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const skillUpstreamSchema = z.object({ repository: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i),
+export const skillUpstreamSchema = z.strictObject({ repository: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i),
   path: z.string().refine(value => value === '' || value.split('/').every(part => !!part && part !== '.' && part !== '..' && !/[\\:\x00-\x1f\x7f]/.test(part))),
-  commit: fullCommit, subtree_sha256: digest });
+  commit: fullCommit, subtree_sha256: digest,
+  author: z.string().refine(value => !/[\x00-\x1f\x7f]/.test(value) && value.trim().length > 0, 'Skill upstream.author 无效').optional(),
+});
 export const skillForkSchema = z.object({ id: packageId, version, commit: fullCommit, owner_github: z.string().min(1) });
 export const mcpUpstreamSchema = z.strictObject({
   origin: z.enum(['npm', 'pypi', 'github', 'mcp-registry', 'remote']), reference: z.string().min(1),

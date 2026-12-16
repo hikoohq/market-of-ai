@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "id": "skills/agent-browser",
+  "type": "skill",
+  "market_group": "gear",
+  "name": "Agent Browser",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "通过 Vercel Labs Agent Browser 命令行检查网页、执行浏览器操作和验证端到端流程。",
+  "categories": [
+    "研发",
+    "审校"
+  ],
+  "tags": [
+    "浏览器",
+    "自动化"
+  ],
+  "license": "Apache-2.0",
+  "compat": {
+    "desktop_min": "0.1.0",
+    "external_clients": [
+      "claude-code"
+    ]
+  },
+  "permissions": {
+    "shell": true,
+    "network": true,
+    "filesystem": "workspace",
+    "env": []
+  },
+  "dependencies": {},
+  "entrypoints": {
+    "readme": "readme.md",
+    "skill": "payload/SKILL.md"
+  },
+  "upstream": {
+    "repository": "vercel-labs/agent-browser",
+    "path": "skills/agent-browser",
+    "commit": "d0f06133e8e30f699c6ac7d435e4dd04c899beea",
+    "subtree_sha256": "722afaf11d2169905801bef74dff19a4d6ad0ea46b7c247482ea42bc881c09a4",
+    "author": "Vercel Labs"
+  }
+}

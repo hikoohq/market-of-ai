@@ -6,7 +6,7 @@ import { isDeepStrictEqual, promisify } from 'node:util';
 import { marketCatalogCacheDir } from '@hikoo-core/ai-scroll-spec';
 import { communityBuildSchema, communityMaterialSchema, communityPublisherSchema, communityRevocationsSchema, communitySpkiSha256,
   type SignedCommunityRevocations } from '@hikoo-core/ai-tide-core';
-import type { MarketPin } from '@hikoo-plugins/system-shared';
+import type { MarketCatalogItem, MarketPin } from '@hikoo-plugins/system-shared';
 import {
   marketRepo, checkClosure, checkManifest, checkSuccessor, fullCommit, hash, manifestSchema, packageDigest, pinSchema,
   readIndex, releaseKey, requireCatalog, withdrawn, mcpUpstreamSchema, skillForkSchema, skillUpstreamSchema,
@@ -18,7 +18,7 @@ import { isPurposeTemplate } from '@hikoo-plugins/system-shared';
 import type { TemplateType } from '@hikoo-plugins/system-shared';
 
 export type { MarketManifest, MarketPackageFile, MarketResolved, VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
-type InstallationItem = CatalogIndex['items'][number] & { type: MarketManifest['type'] };
+type InstallationItem = CatalogIndex['items'][number] & Pick<MarketCatalogItem, 'type' | 'upstream'>;
 type CatalogItemWithProfile = InstallationItem & { card_profile?: MarketCardProfile };
 export type { MarketPin } from '@hikoo-plugins/system-shared';
 
@@ -197,21 +197,26 @@ export class MarketCatalog {
     const items: CatalogItemWithProfile[] = [];
     for (const row of index.items) {
       if (row.type === 'scenario' || row.type === 'judge') continue;
-      const { card_profile: _unverified, ...metadata } = row;
+      const { card_profile: _unverified, upstream: rawUpstream, ...metadata } = row;
+      const release = releases.get(releaseKey(row));
       const item: InstallationItem = { ...metadata, type: row.type };
+      if (row.type === 'skill' || row.type === 'mcp') {
+        if (release?.upstream) item.upstream = release.upstream;
+      } else if (rawUpstream && typeof rawUpstream === 'object' && !Array.isArray(rawUpstream)) {
+        item.upstream = rawUpstream as Record<string, unknown>;
+      }
       let profile: MarketCardProfile | undefined;
       if (isPurposeTemplate(item.type)) {
         try {
-          const row = releases.get(releaseKey(item));
-          requireCatalog(row && row.commit_sha === item.commit_sha && row.content_sha256 === item.content_sha256,
+          requireCatalog(release && release.commit_sha === item.commit_sha && release.content_sha256 === item.content_sha256,
             '卡片对应的活动版本与发行记录不一致');
-          const pkg = await packageAt(row);
+          const pkg = await packageAt(release);
           requireCatalog(pkg.manifest.type === item.type, '卡片资源类型与封存原件不一致');
-          checkClosure(row, pkg.manifest, releases);
+          checkClosure(release, pkg.manifest, releases);
           profile = deriveCardProfile(pkg);
           if (profile?.kind === 'secretary_template') {
             const identityId = profile.identity_id;
-            const pin = row.dependency_lock.find(dep => dep.id === identityId);
+            const pin = release.dependency_lock.find(dep => dep.id === identityId);
             const locked = pin && releases.get(releaseKey(pin));
             if (locked && locked.commit_sha === pin.commit_sha && locked.content_sha256 === pin.content_sha256) {
               const identityPkg = await packageAt(locked).catch(() => undefined);

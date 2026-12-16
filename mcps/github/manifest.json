@@ -4,9 +4,9 @@
   "type": "mcp",
   "market_group": "gear",
   "name": "GitHub MCP",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "owner_github": "official",
-  "summary": "GitHub 官方远程 MCP（Streamable HTTP）：检索仓库、Issue、Pull Request 与代码。密钥使用 Authorization 头，值为「Bearer <个人访问令牌>」。",
+  "summary": "GitHub 远程 MCP（Streamable HTTP）：检索仓库、Issue、Pull Request 与代码。密钥使用 Authorization 头，值为「Bearer <个人访问令牌>」。",
   "categories": [
     "研发",
     "工程"
@@ -34,5 +34,11 @@
   "entrypoints": {
     "mcp": "mcp.json",
     "readme": "readme.md"
+  },
+  "upstream": {
+    "origin": "remote",
+    "reference": "https://api.githubcopilot.com/mcp/",
+    "author": "GitHub",
+    "repository": "https://github.com/github/github-mcp-server"
   }
 }

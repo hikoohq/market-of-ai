@@ -1,12 +1,13 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import { temporaryHome } from './testing/home.js';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { MarketCatalog } from './market-catalog.js';
 import { hash, lockedPin, packageDigest } from '@hikoo-plugins/system-shared';
+import { fixtureRelease } from './testing/catalog.js';
 
 function git(dir: string, ...args: string[]) {
   return execFileSync('git', ['-C', dir, '-c', 'user.name=Market test', '-c', 'user.email=market@invalid.test',
@@ -17,6 +18,55 @@ function commit(dir: string, message: string) {
   return git(dir, 'rev-parse', 'HEAD');
 }
 type TestPin = { id: string; version: string; commit_sha: string; content_sha256: string };
+
+test('the default local Git source serves sealed authors and preserves legacy provider provenance', async t => {
+  const dir = await temporaryHome(t), repo = join(dir, 'repo');
+  git(dir, 'init', '-q', repo);
+  const previous = process.env.HIKOO_MARKET_REPO;
+  process.env.HIKOO_MARKET_REPO = repo;
+  t.after(() => {
+    if (previous === undefined) delete process.env.HIKOO_MARKET_REPO;
+    else process.env.HIKOO_MARKET_REPO = previous;
+  });
+  const taxonomyFile = join(repo, 'taxonomy.json');
+  await writeJsonAtomic(taxonomyFile, { version: '1.0.0', officialCategories: [], allowedLicenses: ['Apache-2.0'] });
+  const skillText = '---\nname: demo-notes\ndescription: Review notes\n---\n';
+  const upstream = { repository: 'example/skills', path: 'notes', commit: 'b'.repeat(40), author: '  Notes Team  ',
+    subtree_sha256: packageDigest([{ path: 'SKILL.md', mode: '100644', bytes: Buffer.from(skillText) }], []) };
+  const legacy = { repo: 'hikoohq/market-of-ai', maintainer: 'hikoohq', commit_sha: 'c'.repeat(40) };
+  const skill = fixtureRelease(upstream.commit, { id: 'skills/demo-notes', name: 'Notes', type: 'skill', market_group: 'gear', upstream,
+    entrypoints: { skill: 'payload/SKILL.md', readme: 'readme.md' } }, { 'payload/SKILL.md': skillText, 'readme.md': '# Notes\n' });
+  const preset = fixtureRelease(legacy.commit_sha, { id: 'provider-presets/demo-provider', name: 'Demo Provider', type: 'provider_preset',
+    market_group: 'infra', upstream: legacy, entrypoints: { preset: 'provider.json' } }, { 'provider.json': '{}' });
+  const packages = [skill, preset];
+  for (const pkg of packages) {
+    for (const file of pkg.files) {
+      const path = join(repo, pkg.id, file.path);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, file.bytes);
+    }
+  }
+  const head = commit(repo, 'Seal Skill and provider packages');
+  const sealed = (pkg: typeof skill) => ({ ...lockedPin(pkg), commit_sha: head, dependency_lock: [], path: pkg.id, source: 'official' });
+  const releases = [{ ...sealed(skill), upstream }, sealed(preset)];
+  const items = packages.map((pkg, index) => ({ ...releases[index], ...pkg.manifest }));
+  const index = { schema_version: '1.1', repo: 'hikoohq/market-of-ai', catalog_revision: 1, head_sha: head,
+    taxonomy_sha: hash(await readFile(taxonomyFile)).slice(0, 16), item_count: items.length, releases, rollbacks: [], items };
+  const indexFile = join(repo, 'manifest.json');
+  await writeJsonAtomic(indexFile, index);
+  commit(repo, 'Publish the catalog');
+
+  const catalog = new MarketCatalog(join(dir, 'home'));
+  const listed = (await catalog.list()).items;
+  assert.deepEqual(listed.find(row => row.id === skill.id)?.upstream, upstream);
+  assert.deepEqual(listed.find(row => row.id === preset.id)?.upstream, legacy);
+  const resolved = await catalog.resolve({ id: skill.id, version: skill.version, commit: head });
+  assert.deepEqual(resolved.packages[0]?.upstream, upstream);
+
+  await writeJsonAtomic(indexFile, { ...index, repo: 'example/different-market' });
+  commit(repo, 'Read a different catalog identity');
+  await assert.rejects(catalog.list(true), /受信任的官方市场仓库/);
+});
 
 test('cards use their sealed payload and a secretary keeps the identity name at its locked version', async t => {
   const dir = await temporaryHome(t), repo = join(dir, 'repo');
