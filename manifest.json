@@ -855,7 +855,7 @@
       "type": "mcp",
       "market_group": "gear",
       "name": "Agent Desktop MCP",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "owner_github": "official",
       "summary": "通过 Vercel Labs Agent Desktop 的原生 stdio MCP 操作桌面应用。依赖 macOS Accessibility（截图另需 Screen Recording）、Windows UI Automation 或 Linux AT-SPI。Hikoo 隔离工作区的 Seatbelt 沙箱默认限制这些能力。",
       "categories": [
@@ -893,10 +893,10 @@
         "repository": "https://github.com/vercel-labs/agent-desktop"
       },
       "path": "mcps/agent-desktop",
-      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
-      "updated_at": "2026-12-16T04:55:01-05:00",
+      "commit_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
+      "updated_at": "2026-12-16T04:55:27-05:00",
       "source": "official",
-      "content_sha256": "9f177a8b08645e2e453638a705ef8d11267025e6acbcbc251675bec652e8aa39",
+      "content_sha256": "0b5d5672940112442d4df35925aed8634617cdaf925219cd51671914ce9b7332",
       "dependency_lock": []
     },
     {
@@ -904,7 +904,7 @@
       "type": "mcp",
       "market_group": "gear",
       "name": "Context7 文档 MCP",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "owner_github": "official",
       "summary": "通过 Upstash Context7 按库名检索最新文档与代码示例。安装时在 CONTEXT7_API_KEY 中填入上游要求的 API Key。",
       "categories": [
@@ -942,10 +942,10 @@
         "repository": "https://github.com/upstash/context7"
       },
       "path": "mcps/context7",
-      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
-      "updated_at": "2026-12-16T04:55:01-05:00",
+      "commit_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
+      "updated_at": "2026-12-16T04:55:27-05:00",
       "source": "official",
-      "content_sha256": "569b257fc4eea6c49a29640d410370090495f868d44cab187d95b1c115235ab0",
+      "content_sha256": "a0d0d1eade735833f1aedc89780f46d4bfd8de5bd13f06b499e6659c2f61f9a3",
       "dependency_lock": []
     },
     {
@@ -4232,6 +4232,27 @@
       "source": "official"
     },
     {
+      "id": "mcps/agent-desktop",
+      "version": "1.0.1",
+      "path": "mcps/agent-desktop",
+      "commit_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
+      "content_sha256": "0b5d5672940112442d4df35925aed8634617cdaf925219cd51671914ce9b7332",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "upstream": {
+        "origin": "npm",
+        "reference": "agent-desktop@1.4.1",
+        "author": "Vercel Labs",
+        "repository": "https://github.com/vercel-labs/agent-desktop"
+      },
+      "source": "official"
+    },
+    {
       "id": "mcps/context7",
       "version": "1.0.0",
       "path": "mcps/context7",
@@ -4252,6 +4273,27 @@
       "path": "mcps/context7",
       "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
       "content_sha256": "569b257fc4eea6c49a29640d410370090495f868d44cab187d95b1c115235ab0",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "upstream": {
+        "origin": "remote",
+        "reference": "https://mcp.context7.com/mcp",
+        "author": "Upstash",
+        "repository": "https://github.com/upstash/context7"
+      },
+      "source": "official"
+    },
+    {
+      "id": "mcps/context7",
+      "version": "1.0.2",
+      "path": "mcps/context7",
+      "commit_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
+      "content_sha256": "a0d0d1eade735833f1aedc89780f46d4bfd8de5bd13f06b499e6659c2f61f9a3",
       "dependency_lock": [],
       "compat": {
         "desktop_min": "0.1.0",
@@ -6622,7 +6664,7 @@
     }
   ],
   "rollbacks": [],
-  "catalog_revision": 5,
-  "head_sha": "90207148dde175e85eeecca88979582c9c78874b",
-  "generated_at": "2026-12-16T04:55:01-05:00"
+  "catalog_revision": 6,
+  "head_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
+  "generated_at": "2026-12-16T04:55:27-05:00"
 }
