@@ -1,5 +1,5 @@
 import { prepareTuiLaunch } from "./tui.js";
-import { discoverCodexNativeAssets } from "./native.js";
+import { codexConfigDir, discoverCodexNativeAssets } from "./native.js";
 import { CodexAuth } from "./auth.js";
 import { checkNativeSessionId, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import { codexHistoryHome, listCodexRollouts, readCodexRollout } from "./history.js";
@@ -17,11 +17,15 @@ import { CodexMcpHost, CodexStdioMcpProxy, HOST_MCP_SERVER_NAMES, isCodexHostMcp
 import { createRequire } from "node:module";
 import { realpath, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   registerErrorRefs,
+  classifyHarnessInstallSource,
   failedPrecondition,
+  formatHarnessInstallName,
+  harnessAppBundlePath,
   invalidArgument,
+  nameDiscoveredHarnessInstallations,
   notSupported,
   unavailable,
   type HarnessAdapter,
@@ -122,16 +126,22 @@ const CODEX_SUBSCRIPTION_PROFILE: HarnessSubscriptionProfile = Object.freeze<Har
   supportsQuota: false,
 });
 
+const installNames = { appBaseName: "Codex", cliName: "Codex CLI" };
+
 async function findCodexDesktopApp(home: string, entryPath: string): Promise<string | undefined> {
-  const selected = /^(.*?\.app)(?:[\\/]|$)/i.exec(resolve(entryPath))?.[1];
+  const selected = harnessAppBundlePath(resolve(entryPath));
   const paths = ["/Applications", join(home, "Applications")]
     .flatMap((dir) => [join(dir, "Codex.app"), join(dir, "ChatGPT.app")]);
   if (selected) paths.unshift(selected);
-  for (const appPath of paths) {
+  for (const appPath of new Set(paths)) {
     if (!(await stat(appPath).catch(() => undefined))?.isDirectory()) continue;
     const plistPath = join(appPath, "Contents", "Info.plist");
-    const res = await runProcess("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", plistPath], { timeoutMs: 3_000 });
-    if (res.code === 0 && res.stdout.trim() === CODEX_BUNDLE_ID) return appPath;
+    const id = await runProcess("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", plistPath], { timeoutMs: 3_000 });
+    if (id.code !== 0 || id.stdout.trim() !== CODEX_BUNDLE_ID) continue;
+    const executable = await runProcess("/usr/bin/plutil", ["-extract", "CFBundleExecutable", "raw", plistPath], { timeoutMs: 3_000 });
+    const name = executable.stdout.trim();
+    if (executable.code === 0 && name && basename(name) === name && await isExecutableFile(join(appPath, "Contents", "MacOS", name)))
+      return appPath;
   }
 }
 
@@ -160,7 +170,7 @@ export class CodexAdapter implements HarnessAdapter {
   readonly readUsage = readUsage;
   readonly readQuotaOffline = readCodexOfflineQuota;
   readonly readAccountFingerprint = readCodexAccountFingerprint;
-  readonly displayName = "Codex (Desktop / CLI)";
+  readonly displayName = "Codex";
   readonly kind = "cli" as const;
   readonly capabilities = { ...CODEX_CAPABILITIES, workspaceSandboxLaunch: true };
   readonly prepareTuiLaunch = prepareTuiLaunch;
@@ -190,21 +200,21 @@ export class CodexAdapter implements HarnessAdapter {
 
   async discover(): Promise<HarnessInstallation[]> {
     const executables = await discoverCodexExecutables();
-    return Promise.all(executables.map((entryPath) => this.probe(entryPath)));
+    return nameDiscoveredHarnessInstallations(await Promise.all(executables.map(entry => this.probe(entry))), installNames);
   }
 
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolveCodexEntryPath(entryPath);
+    const resolved = await realpath(target).catch(() => target);
+    const desktopEntry = harnessAppBundlePath(target) ? target : resolved;
+    const openDesktop = this.capabilities.openDesktop === true && Boolean(await this.detectDesktopApp(homedir(), desktopEntry));
+    const unavailableCapabilities = { openTui: false, tuiResume: false, openDesktop, openDesktopDirectory: false,
+      identityLogin: false, supportedModelProtocols: [] };
+    const base = { targetId: this.targetId, kind: this.kind, entryPath: target, configDir: codexConfigDir(),
+      displayName: formatHarnessInstallName(installNames, classifyHarnessInstallSource(target, resolved)),
+      capabilities: unavailableCapabilities };
     if (!(await isExecutableFile(target))) {
-      return {
-        targetId: this.targetId,
-        displayName: this.displayName,
-        kind: this.kind,
-        entryPath: target,
-        version: null,
-        available: false,
-        reason: "ENTRY_NOT_EXECUTABLE",
-      };
+      return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
     }
 
     const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
@@ -212,10 +222,7 @@ export class CodexAdapter implements HarnessAdapter {
     const version = result.code === 0 ? parseCodexVersion(output) : null;
     if (!version) {
       return {
-        targetId: this.targetId,
-        displayName: this.displayName,
-        kind: this.kind,
-        entryPath: target,
+        ...base,
         version: null,
         available: false,
         reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
@@ -224,13 +231,11 @@ export class CodexAdapter implements HarnessAdapter {
 
     const supported = isSupportedCodexVersion(version);
     return {
-      targetId: this.targetId,
-      displayName: this.displayName,
-      kind: this.kind,
-      entryPath: target,
+      ...base,
       version,
       available: supported,
       ...(!supported ? { reason: "Supported CLI versions: " + this.cliVersionRange } : {}),
+      capabilities: supported ? { openTui: true, tuiResume: true, openDesktop, openDesktopDirectory: openDesktop } : unavailableCapabilities,
     };
   }
 
@@ -276,13 +281,17 @@ export class CodexAdapter implements HarnessAdapter {
     return { opened: true };
   }
 
-  private async requireDesktopApp(home: string, entryPath: string) {
+  private async detectDesktopApp(home: string, entryPath: string): Promise<string | true | undefined> {
     if (this.options.hasDesktopApp) {
-      if (await this.options.hasDesktopApp(home)) return;
-    } else {
-      const app = await findCodexDesktopApp(home, entryPath);
-      if (app) return app;
+      return (await this.options.hasDesktopApp(home)) ? true : undefined;
     }
+    return findCodexDesktopApp(home, entryPath);
+  }
+
+  private async requireDesktopApp(home: string, entryPath: string) {
+    const path = harnessAppBundlePath(entryPath) ? entryPath : await realpath(entryPath).catch(() => entryPath);
+    const app = await this.detectDesktopApp(home, path);
+    if (app) return app === true ? undefined : app;
     throw failedPrecondition("Codex Desktop app is not installed.", { code: "DESKTOP_APP_NOT_INSTALLED" });
   }
 

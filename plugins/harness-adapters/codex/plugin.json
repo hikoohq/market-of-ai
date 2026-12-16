@@ -59,7 +59,7 @@
       ]
     },
     "targetId": "codex-cli",
-    "displayName": "Codex (Desktop / CLI)",
+    "displayName": "Codex",
     "cliVersionRange": ">=0.171.0",
     "kind": "cli",
     "loginSharing": "link",

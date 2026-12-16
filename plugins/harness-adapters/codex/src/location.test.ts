@@ -325,18 +325,35 @@ test("Codex selects an executable bundled CLI and opens a custom app", async t =
   await writeFile(gui, `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(marker)}, "called\\n");\n`, { mode: 0o755 });
   const guiOnly = await codex.probe(app);
   assert.deepEqual([guiOnly.available, guiOnly.reason], [false, "ENTRY_NOT_EXECUTABLE"]);
+  assert.deepEqual([guiOnly.capabilities?.openTui, guiOnly.capabilities?.identityLogin, guiOnly.capabilities?.supportedModelProtocols],
+    [false, false, []]);
   await writeFile(nested, "", { mode: 0o644 });
   await writeFile(bundled, `#!${process.execPath}
 if (process.argv[2] === "app") require("node:fs").appendFileSync(${JSON.stringify(launches)}, JSON.stringify(process.argv.slice(2)) + "\\n");
 else console.log("codex-cli 0.175.0");\n`, { mode: 0o755 });
   const probe = await codex.probe(app), launch = await codex.prepareLaunch({ entryPath: app, cwd: root, action: "new" });
   assert.deepEqual([probe.available, probe.version, probe.entryPath, launch.command], [true, "0.175.0", bundled, bundled]);
+  assert.equal(probe.displayName, "Codex (Codex.app)");
+  const cliOnly = await new CodexAdapter({ hasDesktopApp: async () => false }).probe(bundled);
+  assert.deepEqual(cliOnly.capabilities, { openTui: true, tuiResume: true, openDesktop: false, openDesktopDirectory: false });
   await assert.rejects(lstat(marker), { code: "ENOENT" });
   if (!codex.capabilities.openDesktop) return;
-  await writeFile(join(app, "Contents", "Info.plist"), '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.openai.codex</string></dict></plist>');
   const options = { cwd: root, installation: { ...probe, entryPath: app }, environment: { configDir: root, env: { HOME: root } } };
+  const plist = (executable: string) => '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.openai.codex</string>' +
+    `<key>CFBundleExecutable</key><string>${executable}</string></dict></plist>`;
+  await writeFile(join(app, "Contents", "Info.plist"), plist("missing"));
+  // An unrelated install can be a valid fallback, but the selected incomplete bundle cannot be opened.
+  await codex.openDesktop({ ...options, openDirectory: false }).catch(error => assert.equal(error.details?.code, "DESKTOP_APP_NOT_INSTALLED"));
+  assert.ok(!open.some(call => (call as { args: string[] }).args[1] === app));
+  open.length = 0;
+  await writeFile(join(app, "Contents", "Info.plist"), plist("codex"));
+  assert.deepEqual((await codex.probe(app)).capabilities, { openTui: true, tuiResume: true, openDesktop: true, openDesktopDirectory: true });
   assert.deepEqual(await codex.openDesktop(options), { opened: true });
   assert.deepEqual(await codex.openDesktop({ ...options, openDirectory: false }), { opened: true });
   assert.deepEqual((await readFile(launches, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [["app", root]]);
   assert.deepEqual(open, [{ command: "/usr/bin/open", args: ["-a", app], cwd: undefined }]);
+  const homeLookup = new CodexAdapter({ hasDesktopApp: async home => home === root, quitDesktopApp: async () => true,
+    runDesktopProcess: (_command, _args, opts) => runProcess(process.execPath, ["-e", ""], opts) });
+  assert.deepEqual(await homeLookup.openDesktop({ ...options, openDirectory: false }), { opened: true });
+  assert.deepEqual(await homeLookup.recover({ ...options, action: "reopen-desktop" }), { recovered: true, action: "reopen-desktop" });
 });

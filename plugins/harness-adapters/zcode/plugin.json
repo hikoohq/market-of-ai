@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "protocolMajor": 1,
   "id": "vortex.adapter.zcode",
-  "name": "ZCode (Desktop / CLI) Adapter",
+  "name": "ZCode Adapter",
   "version": "0.1.12",
   "description": "Harness adapter plugin for ZCode CLI and ZCode Desktop bundled app-server.",
   "kind": "harness-adapter",
@@ -20,6 +20,8 @@
         "adapter.auth.start",
         "adapter.auth.cancel",
         "adapter.auth.logout",
+        "adapter.desktop.open",
+        "adapter.recover",
         "adapter.session.open",
         "adapter.session.status",
         "adapter.session.send",
@@ -52,7 +54,7 @@
       ]
     },
     "targetId": "zcode-cli",
-    "displayName": "ZCode (Desktop / CLI)",
+    "displayName": "ZCode",
     "cliVersionRange": ">=0.16.0",
     "kind": "cli",
     "loginSharing": "link",
@@ -87,7 +89,11 @@
       ],
       "workspaceSandboxLaunch": true,
       "openTui": true,
-      "tuiResume": false
+      "tuiResume": false,
+      "openDesktop": true,
+      "openDesktopPlatforms": ["darwin"],
+      "openDesktopDirectory": false,
+      "recoveryActions": ["reopen-desktop"]
     }
   }
 }

@@ -7,10 +7,6 @@ import { commonCliExtraDirs } from "@hikoo-core/ai-tide-core/adapter";
 
 export const KIMI_TARGET_ID = "kimi-cli" as const;
 
-export const MACOS_KIMI_DAIMON_PATHS = [
-  "/Applications/Kimi.app/Contents/Resources/resources/daimon-bundle/bin/kimi-daimon",
-];
-
 export const KIMI_APP_DAIMON_REL = "Contents/Resources/resources/daimon-bundle/bin/kimi-daimon";
 
 export function resolveKimiEntryPath(entryPath: string): string {
@@ -57,9 +53,13 @@ export function daimonConfigPath(root: string): string {
   return join(root, "daimon", "config.json");
 }
 
+export function kimiDesktopConfigDir(home = homedir()): string {
+  return join(home, "Library", "Application Support", "kimi-desktop", "daimon-share");
+}
+
 export function nativeKimiDir(entryPath?: string, home = homedir()): string {
   if (entryPath && isKimiDaimonEntry(resolveKimiEntryPath(entryPath))) {
-    const desktop = join(home, "Library", "Application Support", "kimi-desktop", "daimon-share");
+    const desktop = kimiDesktopConfigDir(home);
     return process.platform === "darwin" && existsSync(daimonConfigPath(desktop)) ? desktop : join(home, ".kimi");
   }
   const kimiCode = join(home, ".kimi-code");

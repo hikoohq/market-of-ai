@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { HarnessTurnEvent } from "@hikoo-core/ai-law-contracts";
+import type { runProcess } from "@hikoo-core/ai-tide-core";
 import { commonCliExtraDirs } from "@hikoo-core/ai-tide-core/adapter";
-import { createZcodeAdapter, isSupportedZcodeVersion, parseZcodeVersion, ZCODE_TARGET_ID } from "./index.js";
+import { createZcodeAdapter, isSupportedZcodeVersion, parseZcodeVersion, ZcodeAdapter, ZCODE_TARGET_ID } from "./index.js";
 import { zcodeProtocolMcpServers } from "./mcp.js";
 import { prepareZcodeGatewayConfig, seedZcodeCliConfig } from "./provider.js";
 import { zcodeExtraDirs } from "./shared.js";
@@ -38,19 +40,50 @@ test("ZCode lists configured model variants without exposing gateway or provider
 test("ZCode discovers supported builds and shares login through an isolated ZCODE_DATA_BASE_DIR", async (t) => {
   assert.deepEqual(["0.16.9\n", "zcode 1.0.0", "opencode v2.3.2"].map(parseZcodeVersion), ["0.16.9", "1.0.0", null]);
   assert.deepEqual(["0.16.9", "1.0.0", "0.15.9"].map(isSupportedZcodeVersion), [true, true, false]);
-  const root = await temporary(t), adapter = createZcodeAdapter();
+  const root = await realpath(await temporary(t));
+  const fixtureHome = t.mock.method(createRequire(import.meta.url)("node:os"), "homedir", () => root);
+  syncBuiltinESMExports();
+  t.after(() => { fixtureHome.mock.restore(); syncBuiltinESMExports(); });
+  const run = t.mock.fn<typeof runProcess>(async () => ({ code: 0, signal: null, stdout: "", stderr: "", timedOut: false }));
+  const adapter = new ZcodeAdapter(run);
   for (const [version, supported] of [["0.16.9", true], ["0.12.0", false]] as const) {
     const entryPath = join(root, supported ? "zcode-ok" : "zcode-old");
     await writeFile(entryPath, `#!${process.execPath}\nconsole.log(${JSON.stringify(version)});\n`, { mode: 0o755 });
     const result = await adapter.probe(entryPath);
     assert.deepEqual([result.targetId, result.version, result.available], [ZCODE_TARGET_ID, version, supported]);
+    assert.equal(result.capabilities?.identityLogin, supported);
   }
   const app = join(root, "ZCode.app"), appEntry = join(app, "Contents", "Resources", "glm", "zcode.cjs"), badApp = join(root, "Bad.app");
-  await Promise.all([mkdir(join(app, "Contents", "Resources", "glm"), { recursive: true }), mkdir(badApp)]);
-  await writeFile(appEntry, `console.log("0.16.9");\n`, { mode: 0o755 });
+  const guiDir = join(app, "Contents", "MacOS");
+  await Promise.all([mkdir(join(app, "Contents", "Resources", "glm"), { recursive: true }), mkdir(badApp), mkdir(guiDir, { recursive: true })]);
+  await Promise.all([
+    writeFile(appEntry, `console.log("0.16.9");\n`, { mode: 0o755 }),
+    writeFile(join(guiDir, "Fixture"), "#!/bin/sh\nexit 1\n", { mode: 0o755 }),
+    writeFile(join(app, "Contents", "Info.plist"), '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Fixture</string></dict></plist>'),
+  ]);
   const appProbe = await adapter.probe(app), appLaunch = await adapter.prepareLaunch({ entryPath: app, cwd: root, action: "new" });
   assert.deepEqual([appProbe.available, appProbe.version, appProbe.entryPath, appLaunch.args[0]], [true, "0.16.9", appEntry, appEntry]);
-  assert.deepEqual([(await adapter.probe(badApp)).available, (await adapter.probe(badApp)).reason], [false, "ENTRY_NOT_EXECUTABLE"]);
+  assert.equal(appProbe.displayName, "ZCode (ZCode.app)");
+  assert.deepEqual(appProbe.capabilities, { openTui: false, tuiResume: false, openDesktop: process.platform === "darwin",
+    openDesktopDirectory: false, identityLogin: false });
+  if (process.platform === "darwin") {
+    const options = { installation: appProbe, cwd: root, openDirectory: true };
+    assert.deepEqual(await adapter.openDesktop(options), { opened: true });
+    assert.deepEqual(run.mock.calls[0].arguments, ["/usr/bin/open", ["-a", await realpath(app)]]);
+    const companion = join(root, "Applications", "ZCode.app");
+    await mkdir(dirname(companion));
+    await cp(app, companion, { recursive: true });
+    await chmod(join(guiDir, "Fixture"), 0o644);
+    assert.equal((await adapter.probe(join(root, "zcode-ok"))).capabilities?.openDesktop, true);
+    assert.equal((await adapter.probe(app)).capabilities?.openDesktop, false);
+    const unavailable = { details: { code: "DESKTOP_APP_NOT_INSTALLED" } };
+    await assert.rejects(adapter.openDesktop(options), unavailable);
+    await assert.rejects(adapter.recover({ ...options, action: "reopen-desktop" }), unavailable);
+    assert.equal(run.mock.callCount(), 1);
+  }
+  const failed = await adapter.probe(badApp);
+  assert.deepEqual([failed.available, failed.reason, failed.capabilities?.openTui, failed.capabilities?.identityLogin],
+    [false, "ENTRY_NOT_EXECUTABLE", false, false]);
   const nativeDir = join(root, "native"), harnessDir = join(root, "member");
   const profile = join(harnessDir, ".zcode");
   await Promise.all([join(nativeDir, "cli"), join(nativeDir, "v2"), join(profile, "cli")].map(dir => mkdir(dir, { recursive: true })));

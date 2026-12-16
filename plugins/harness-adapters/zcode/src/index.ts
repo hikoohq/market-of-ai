@@ -1,14 +1,20 @@
 import { tuiMcpServers, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, delimiter, join, resolve } from "node:path";
 import {
   HARNESS_ADAPTER_CAPABILITY,
   PLUGIN_MANIFEST_VERSION,
   PLUGIN_PROTOCOL_MAJOR,
+  classifyHarnessInstallSource,
   failedPrecondition,
+  formatHarnessInstallName,
+  harnessAppBundlePath,
   invalidArgument,
+  nameDiscoveredHarnessInstallations,
+  notSupported,
+  registerErrorRefs,
   unavailable,
   type HarnessAdapter,
   type HarnessCapabilities,
@@ -18,13 +24,17 @@ import {
   type HarnessListModelsResult,
   type HarnessListNativeSessionsOptions,
   type HarnessNativeSessionSummary,
+  type HarnessOpenDesktopOptions,
+  type HarnessOpenDesktopResult,
   type HarnessReadHistoryOptions,
+  type HarnessRecoverOptions,
+  type HarnessRecoverResult,
   type HarnessSession,
   type HarnessSessionOptions,
   type HarnessTuiPrepareOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { ensureDir, findPathExecutables, isExecutableFile, isPathWithin, runProcess } from "@hikoo-core/ai-tide-core";
+import { ensureDir, findPathExecutables, isExecutableFile, isPathWithin, quitMacApp, runProcess } from "@hikoo-core/ai-tide-core";
 import { adapterMethods, checkNativeSessionId, composeTuiCleanups, discoverStandardNativeAssets, mountHarnessSkills, pageHistory, serveHarnessAdapter, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
 import { ZcodeAuthController } from "./auth.js";
 import { prepareZcodeProfile, shareZcodeLogin, zcodeLocation, zcodeLoginStatus } from "./location.js";
@@ -38,7 +48,6 @@ import {
   asRecord,
   asString,
   isZcodeScript,
-  MACOS_ZCODE_BUNDLE_PATHS,
   resolveZcodeEntryPath,
   ZCODE_APP_ENTRY_REL,
   ZCODE_TARGET_ID,
@@ -46,14 +55,36 @@ import {
   zcodeEnv,
   zcodeExtraDirs,
 } from "./shared.js";
+import { PLUGIN_ERROR_REGISTRY } from "./error-registry.js";
+
+registerErrorRefs(PLUGIN_ERROR_REGISTRY);
 
 export { ZCODE_TARGET_ID };
 
 const CLI_VERSION_RANGE = ">=0.16.0";
+const installNames = { appBaseName: "ZCode", cliName: "ZCode CLI" };
+const desktopAppPaths = (home: string) => [join(home, "Applications", "ZCode.app"), "/Applications/ZCode.app"];
+
+async function findZcodeDesktopApp(home: string, entryPath: string): Promise<string | undefined> {
+  const selected = harnessAppBundlePath(entryPath);
+  if (selected && !await isExecutableFile(join(selected, ZCODE_APP_ENTRY_REL))) return;
+  for (const path of selected ? [selected] : desktopAppPaths(home)) {
+    const plist = join(path, "Contents", "Info.plist");
+    try { await stat(plist); } catch { continue; }
+    const executable = await runProcess("/usr/bin/plutil", ["-extract", "CFBundleExecutable", "raw", plist], { timeoutMs: 3_000 });
+    const name = executable.stdout.trim();
+    if (executable.code === 0 && name && basename(name) === name && await isExecutableFile(join(path, "Contents", "MacOS", name)))
+      return path;
+  }
+}
 
 const ZCODE_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   openTui: true,
   tuiResume: false,
+  openDesktop: process.platform === "darwin",
+  openDesktopPlatforms: ["darwin"],
+  openDesktopDirectory: false,
+  recoveryActions: process.platform === "darwin" ? ["reopen-desktop"] : [],
   releaseTier: "ga",
   detect: true,
   launch: true,
@@ -116,7 +147,7 @@ function selectModel(result: Record<string, unknown> | null, { model, reasoningE
 export class ZcodeAdapter implements HarnessAdapter {
   readonly cliVersionRange = CLI_VERSION_RANGE;
   readonly targetId = ZCODE_TARGET_ID;
-  readonly displayName = "ZCode (Desktop / CLI)";
+  readonly displayName = "ZCode";
   readonly kind = "cli" as const;
   readonly capabilities = { ...ZCODE_CAPABILITIES, workspaceSandboxLaunch: true };
   readonly loginSharing = "link" as const;
@@ -126,6 +157,8 @@ export class ZcodeAdapter implements HarnessAdapter {
   shareLogin = shareZcodeLogin;
   loginStatus = zcodeLoginStatus;
   readUsage = readZcodeUsage;
+
+  constructor(private readonly runDesktopProcess = runProcess) {}
   authStart = (options: Parameters<ZcodeAuthController["start"]>[0]) => this.auth.start(options);
   authCancel = (options: Parameters<ZcodeAuthController["cancel"]>[0]) => this.auth.cancel(options);
   authLogout = (options: Parameters<ZcodeAuthController["logout"]>[0]) => this.auth.logout(options);
@@ -140,9 +173,12 @@ export class ZcodeAdapter implements HarnessAdapter {
   }
 
   async discover(): Promise<HarnessInstallation[]> {
+    const extraDirs = zcodeExtraDirs();
+    const executables = process.platform === "win32" ? await findPathExecutables(["zcode"], { extraDirs })
+      : [...(process.env.PATH ?? "").split(delimiter).filter(Boolean), ...extraDirs].map(dir => resolve(dir, "zcode"));
     const candidates = [
-      ...(await findPathExecutables(["zcode"], { extraDirs: zcodeExtraDirs() })),
-      ...(process.platform === "darwin" ? MACOS_ZCODE_BUNDLE_PATHS : []),
+      ...(process.platform === "darwin" ? desktopAppPaths(homedir()).map(app => join(app, ZCODE_APP_ENTRY_REL)) : []),
+      ...executables,
     ];
     const seen = new Set<string>();
     const unique: string[] = [];
@@ -153,34 +189,68 @@ export class ZcodeAdapter implements HarnessAdapter {
       seen.add(canonical);
       unique.push(candidate);
     }
-    return Promise.all(unique.map((entryPath) => this.probe(entryPath)));
+    return nameDiscoveredHarnessInstallations(await Promise.all(unique.map(entry => this.probe(entry))), installNames);
   }
 
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolveZcodeEntryPath(entryPath);
-    const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
+    const resolved = await realpath(target).catch(() => target);
+    const desktopEntry = harnessAppBundlePath(target) ? target : resolved;
+    const openDesktop = this.capabilities.openDesktop === true && Boolean(await findZcodeDesktopApp(homedir(), desktopEntry));
+    const base = { targetId: this.targetId, kind: this.kind, entryPath: target, configDir: join(homedir(), ".zcode"),
+      displayName: formatHarnessInstallName(installNames, classifyHarnessInstallSource(target, resolved)) };
+    const unavailable = { ...base, available: false, capabilities: { openTui: false, tuiResume: false, openDesktop,
+      openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [] } };
     if (!(await isExecutableFile(target))) {
-      return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
+      return { ...unavailable, version: null, reason: "ENTRY_NOT_EXECUTABLE" };
     }
     const { command, args } = zcodeCommandAndArgs(target, ["--version"]);
     const result = await runProcess(command, args, { env: zcodeEnv(target), timeoutMs: 5_000 });
     const version = result.code === 0 ? parseZcodeVersion(`${result.stdout}\n${result.stderr}`) : null;
     if (!version) {
       return {
-        ...base,
+        ...unavailable,
         version: null,
-        available: false,
         reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
       };
     }
-    const supported = isSupportedZcodeVersion(version);
+    if (!isSupportedZcodeVersion(version)) return { ...unavailable, version, reason: "Supported CLI versions: " + this.cliVersionRange };
+    const standalone = !isZcodeScript(target) && !isZcodeScript(resolved);
     return {
       ...base,
       version,
-      available: supported,
-      ...(!supported ? { reason: "Supported CLI versions: " + this.cliVersionRange } : {}),
-      configDir: join(homedir(), ".zcode"),
+      available: true,
+      capabilities: { openTui: standalone, tuiResume: false, openDesktop, openDesktopDirectory: false, identityLogin: standalone },
     };
+  }
+
+  private async requireDesktopApp(installation: HarnessInstallation) {
+    if (!this.capabilities.openDesktop) throw notSupported("Opening ZCode Desktop requires macOS.");
+    const entry = harnessAppBundlePath(installation.entryPath) ? installation.entryPath : await realpath(installation.entryPath).catch(() => installation.entryPath);
+    const app = await findZcodeDesktopApp(homedir(), entry);
+    if (!app) throw failedPrecondition(harnessAppBundlePath(entry) ? "The selected ZCode Desktop app is unavailable." : "ZCode Desktop app is not installed.",
+      { code: "DESKTOP_APP_NOT_INSTALLED" });
+    return app;
+  }
+
+  private async launchDesktop(app: string): Promise<HarnessOpenDesktopResult> {
+    const result = await this.runDesktopProcess("/usr/bin/open", ["-a", app]);
+    if (result.code !== 0 || result.error || result.timedOut) throw failedPrecondition("Could not open ZCode Desktop.");
+    return { opened: true };
+  }
+
+  async openDesktop(options: HarnessOpenDesktopOptions): Promise<HarnessOpenDesktopResult> {
+    return this.launchDesktop(await this.requireDesktopApp(options.installation));
+  }
+
+  async recover(options: HarnessRecoverOptions): Promise<HarnessRecoverResult> {
+    const { action } = options;
+    if (action !== "reopen-desktop" || !this.capabilities.openDesktop) throw notSupported("Host recovery unavailable.");
+    const app = await this.requireDesktopApp(options.installation);
+    if (!await quitMacApp(app, { byBundleId: false, run: this.runDesktopProcess }))
+      throw failedPrecondition("ZCode Desktop did not quit.", { code: "DESKTOP_QUIT_TIMEOUT" });
+    await this.launchDesktop(app);
+    return { recovered: true, action };
   }
 
   async listModels({ entryPath, environment }: HarnessListModelsOptions): Promise<HarnessListModelsResult> {
@@ -371,7 +441,7 @@ export const zcodeAdapterPlugin: PluginModule = {
     manifestVersion: PLUGIN_MANIFEST_VERSION,
     protocolMajor: PLUGIN_PROTOCOL_MAJOR,
     id: "vortex.adapter.zcode",
-    name: "ZCode (Desktop / CLI) Adapter",
+    name: "ZCode Adapter",
     version: createRequire(import.meta.url)("../plugin.json").version,
     description: "Harness adapter plugin for ZCode CLI and ZCode Desktop bundled app-server.",
     kind: "harness-adapter",

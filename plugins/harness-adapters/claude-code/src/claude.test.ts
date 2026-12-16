@@ -104,6 +104,24 @@ test("Claude discovery prefers a stable npm-global entry to versioned installati
   assert.deepEqual(found, [stable, join(older, "claude")]);
 });
 
+test("Claude probes its desktop-bundled CLI and standalone npm install with a shared config directory", async t => {
+  const root = await temporary(t), adapter = new ClaudeCodeAdapter();
+  const cli = join(root, ".npm-global", "bin", "claude");
+  const app = join(root, "Library", "Application Support", "Claude", "claude-code", "2.1.30", "claude");
+  for (const path of [cli, app]) {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, `#!${process.execPath}\nconsole.log("2.1.30 (Claude Code)");\n`, { mode: 0o755 });
+  }
+  const [standalone, bundled] = await Promise.all([adapter.probe(cli), adapter.probe(app)]);
+  assert.deepEqual([standalone.displayName, bundled.displayName], ["Claude Code CLI (npm)", "Claude (Claude.app)"]);
+  assert.equal(bundled.configDir, standalone.configDir);
+  assert.equal(adapter.capabilities.openTui, true);
+  await writeFile(app, `#!${process.execPath}\nconsole.log("unknown version");\n`);
+  const failed = await adapter.probe(app);
+  assert.equal(failed.reason, "VERSION_NOT_RECOGNIZED");
+  assert.deepEqual(failed.capabilities, { openTui: false, tuiResume: false, openDesktop: false, identityLogin: false, supportedModelProtocols: [] });
+});
+
 test("Claude managed accounts keep MCP files in private system temp and keep CLI temp per identity", async t => {
   const root = await temporary(t), adapter = new ClaudeCodeAdapter();
   const identityProfileDir = join(root, "account"), nativeDir = join(root, "native");

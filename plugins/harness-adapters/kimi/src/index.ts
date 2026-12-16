@@ -1,17 +1,21 @@
 import { prepareTuiMcpProfile, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
-import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import {
   registerErrorRefs,
   HARNESS_ADAPTER_CAPABILITY,
   PLUGIN_MANIFEST_VERSION,
   PLUGIN_PROTOCOL_MAJOR,
+  classifyHarnessInstallSource,
   failedPrecondition,
+  formatHarnessInstallName,
+  harnessAppBundlePath,
   notSupported,
   invalidArgument,
   isValidHikooId,
+  nameDiscoveredHarnessInstallations,
   unavailable,
   type HarnessAdapter,
   type HarnessCapabilities,
@@ -21,13 +25,17 @@ import {
   type HarnessListModelsResult,
   type HarnessListNativeSessionsOptions,
   type HarnessNativeSessionSummary,
+  type HarnessOpenDesktopOptions,
+  type HarnessOpenDesktopResult,
   type HarnessReadHistoryOptions,
+  type HarnessRecoverOptions,
+  type HarnessRecoverResult,
   type HarnessSession,
   type HarnessSessionOptions,
   type HarnessTuiPrepareOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
+import { ensureDir, findPathExecutables, isExecutableFile, quitMacApp, runProcess } from "@hikoo-core/ai-tide-core";
 import { adapterMethods, buildAcpMcpServers, captureAcpCommands, composeTuiCleanups, createTuiTempDir, discoverStandardNativeAssets, extractAcpUsageUpdate, isConfiguredAcpMcpPermission, serveHarnessAdapter, type AcpUsageUpdate, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
 import { KimiAuthController } from "./auth.js";
 import { KimiDaimonSession, readDaimonHistory } from "./daimon-session.js";
@@ -48,7 +56,6 @@ import {
   kimiEnv,
   kimiExtraDirs,
   kimiIdentityProfile,
-  MACOS_KIMI_DAIMON_PATHS,
   nativeKimiDir,
   resolveKimiEntryPath,
 } from "./shared.js";
@@ -60,10 +67,29 @@ registerErrorRefs(PLUGIN_ERROR_REGISTRY);
 export { KIMI_TARGET_ID };
 
 const CLI_VERSION_RANGE = ">=0.1.0";
+const installNames = { appBaseName: "Kimi", cliName: "Kimi CLI" };
+const desktopAppPaths = (home: string) => [join(home, "Applications", "Kimi.app"), "/Applications/Kimi.app"];
+
+async function findKimiDesktopApp(home: string, entryPath: string): Promise<string | undefined> {
+  const selected = harnessAppBundlePath(entryPath);
+  if (selected && !await isExecutableFile(join(selected, KIMI_APP_DAIMON_REL))) return;
+  for (const path of selected ? [selected] : desktopAppPaths(home)) {
+    const plist = join(path, "Contents", "Info.plist");
+    try { await stat(plist); } catch { continue; }
+    const executable = await runProcess("/usr/bin/plutil", ["-extract", "CFBundleExecutable", "raw", plist], { timeoutMs: 3_000 });
+    const name = executable.stdout.trim();
+    if (executable.code === 0 && name && basename(name) === name && await isExecutableFile(join(path, "Contents", "MacOS", name)))
+      return path;
+  }
+}
 
 const KIMI_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   openTui: true,
   tuiResume: true,
+  openDesktop: process.platform === "darwin",
+  openDesktopPlatforms: ["darwin"],
+  openDesktopDirectory: false,
+  recoveryActions: process.platform === "darwin" ? ["reopen-desktop"] : [],
   releaseTier: "ga",
   detect: true,
   launch: true,
@@ -101,7 +127,7 @@ async function readDaimonBundleVersion(entryPath: string): Promise<string | null
 export class KimiAdapter implements HarnessAdapter {
   readonly cliVersionRange = CLI_VERSION_RANGE;
   readonly targetId = KIMI_TARGET_ID;
-  readonly displayName = "Kimi (Desktop / CLI)";
+  readonly displayName = "Kimi";
   readonly kind = "cli" as const;
   readonly capabilities = { ...KIMI_CAPABILITIES, workspaceSandboxLaunch: true };
   readonly loginSharing = "link" as const;
@@ -115,6 +141,8 @@ export class KimiAdapter implements HarnessAdapter {
   authCancel = (options: Parameters<KimiAuthController["cancel"]>[0]) => this.auth.cancel(options);
   authLogout = (options: Parameters<KimiAuthController["logout"]>[0]) => this.auth.logout(options);
   onAuthEvent = (listener: Parameters<KimiAuthController["onEvent"]>[0]) => this.auth.onEvent(listener);
+
+  constructor(private readonly runDesktopProcess = runProcess) {}
 
   discoverNativeAssets() {
     const nativeDir = nativeKimiDir();
@@ -157,9 +185,12 @@ export class KimiAdapter implements HarnessAdapter {
   }
 
   async discover(): Promise<HarnessInstallation[]> {
+    const names = ["kimi", "kimi-code"], extraDirs = kimiExtraDirs();
+    const executables = process.platform === "win32" ? await findPathExecutables(names, { extraDirs })
+      : [...(process.env.PATH ?? "").split(delimiter).filter(Boolean), ...extraDirs].flatMap(dir => names.map(name => resolve(dir, name)));
     const candidates = [
-      ...(await findPathExecutables(["kimi", "kimi-code"], { extraDirs: kimiExtraDirs() })),
-      ...(process.platform === "darwin" ? MACOS_KIMI_DAIMON_PATHS : []),
+      ...(process.platform === "darwin" ? desktopAppPaths(homedir()).map(app => join(app, KIMI_APP_DAIMON_REL)) : []),
+      ...executables,
     ];
     const seen = new Set<string>();
     const unique: string[] = [];
@@ -170,41 +201,68 @@ export class KimiAdapter implements HarnessAdapter {
       seen.add(canonical);
       unique.push(candidate);
     }
-    return Promise.all(unique.map((entryPath) => this.probe(entryPath)));
+    return nameDiscoveredHarnessInstallations(await Promise.all(unique.map(entry => this.probe(entry))), installNames);
   }
 
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolveKimiEntryPath(entryPath);
-    const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
+    const resolved = await realpath(target).catch(() => target);
+    const source = classifyHarnessInstallSource(target, resolved);
+    const daimon = isKimiDaimonEntry(target) || isKimiDaimonEntry(resolved);
+    const desktopEntry = harnessAppBundlePath(target) ? target : resolved;
+    const openDesktop = this.capabilities.openDesktop === true && Boolean(await findKimiDesktopApp(homedir(), desktopEntry));
+    const base = { targetId: this.targetId, displayName: formatHarnessInstallName(installNames, source), kind: this.kind,
+      entryPath: target, configDir: nativeKimiDir(target) };
+    const unavailable = { ...base, available: false, capabilities: { openTui: false, tuiResume: false, openDesktop,
+      openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [] } };
     if (!(await isExecutableFile(target))) {
-      return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
+      return { ...unavailable, version: null, reason: "ENTRY_NOT_EXECUTABLE" };
     }
-
-    if (isKimiDaimonEntry(target)) {
-      const version = await readDaimonBundleVersion(target);
-      if (version) {
-        return { ...base, version, available: true, configDir: nativeKimiDir(target) };
-      }
-      const env = kimiEnv(target);
-      const status = await runProcess(target, ["status", "--json"], { env, timeoutMs: 5_000 });
-      const parsed = parseKimiVersion(`${status.stdout}\n${status.stderr}`);
-      if (!parsed) {
-        return { ...base, version: null, available: false, reason: status.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED" };
-      }
-      return { ...base, version: parsed, available: true, configDir: nativeKimiDir(target) };
-    }
-
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = result.code === 0 ? parseKimiVersion(`${result.stdout}\n${result.stderr}`) : null;
+    const capabilities = { openTui: !daimon, tuiResume: !daimon, openDesktop, openDesktopDirectory: false,
+      identityLogin: !daimon, ...(daimon && { supportedModelProtocols: [] }) };
+    const bundleVersion = daimon ? await readDaimonBundleVersion(resolved) : null;
+    if (bundleVersion) return { ...base, version: bundleVersion, available: true, capabilities };
+    const result = daimon
+      ? await runProcess(resolved, ["status", "--json"], { env: kimiEnv(resolved), timeoutMs: 5_000 })
+      : await runProcess(target, ["--version"], { timeoutMs: 4_000 });
+    const version = daimon || result.code === 0 ? parseKimiVersion(`${result.stdout}\n${result.stderr}`) : null;
     if (!version) {
       return {
-        ...base,
+        ...unavailable,
         version: null,
-        available: false,
         reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
       };
     }
-    return { ...base, version, available: true, configDir: nativeKimiDir() };
+    return { ...base, version, available: true, capabilities };
+  }
+
+  private async requireDesktopApp(installation: HarnessInstallation) {
+    if (!this.capabilities.openDesktop) throw notSupported("Opening Kimi Desktop requires macOS.");
+    const entry = harnessAppBundlePath(installation.entryPath) ? installation.entryPath : await realpath(installation.entryPath).catch(() => installation.entryPath);
+    const app = await findKimiDesktopApp(homedir(), entry);
+    if (!app) throw failedPrecondition(harnessAppBundlePath(entry) ? "The selected Kimi Desktop app is unavailable." : "Kimi Desktop app is not installed.",
+      { code: "DESKTOP_APP_NOT_INSTALLED" });
+    return app;
+  }
+
+  private async launchDesktop(app: string): Promise<HarnessOpenDesktopResult> {
+    const result = await this.runDesktopProcess("/usr/bin/open", ["-a", app]);
+    if (result.code !== 0 || result.error || result.timedOut) throw failedPrecondition("Could not open Kimi Desktop.");
+    return { opened: true };
+  }
+
+  async openDesktop(options: HarnessOpenDesktopOptions): Promise<HarnessOpenDesktopResult> {
+    return this.launchDesktop(await this.requireDesktopApp(options.installation));
+  }
+
+  async recover(options: HarnessRecoverOptions): Promise<HarnessRecoverResult> {
+    const { action } = options;
+    if (action !== "reopen-desktop" || !this.capabilities.openDesktop) throw notSupported("Host recovery unavailable.");
+    const app = await this.requireDesktopApp(options.installation);
+    if (!await quitMacApp(app, { byBundleId: false, run: this.runDesktopProcess }))
+      throw failedPrecondition("Kimi Desktop did not quit.", { code: "DESKTOP_QUIT_TIMEOUT" });
+    await this.launchDesktop(app);
+    return { recovered: true, action };
   }
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {
@@ -421,7 +479,7 @@ export const kimiAdapterPlugin: PluginModule = {
     manifestVersion: PLUGIN_MANIFEST_VERSION,
     protocolMajor: PLUGIN_PROTOCOL_MAJOR,
     id: "vortex.adapter.kimi",
-    name: "Kimi (Desktop / CLI) Adapter",
+    name: "Kimi Adapter",
     version: createRequire(import.meta.url)("../plugin.json").version,
     description: "Harness adapter plugin for Kimi Code CLI (ACP) and Kimi Desktop bundled daimon.",
     kind: "harness-adapter",

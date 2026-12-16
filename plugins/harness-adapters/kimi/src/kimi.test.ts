@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
-import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, cp, lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import type { HarnessTurnEvent } from "@hikoo-core/ai-law-contracts";
 import { runProcess } from "@hikoo-core/ai-tide-core";
 import { commonCliExtraDirs } from "@hikoo-core/ai-tide-core/adapter";
-import { createKimiAdapter, KIMI_TARGET_ID, parseKimiVersion } from "./index.js";
+import { createKimiAdapter, KimiAdapter, KIMI_TARGET_ID, parseKimiVersion } from "./index.js";
 import { readDaimonWire } from "./daimon-wire.js";
 import { KimiDaimonSession } from "./daimon-session.js";
 import { listKimiCliSessions, readKimiCliHistory } from "./history.js";
 import { kimiGatewayConfig } from "./gateway.js";
 import { prepareKimiDaimonMcp } from "./daimon-mcp.js";
-import { kimiExtraDirs } from "./shared.js";
+import { daimonConfigPath, kimiDesktopConfigDir, kimiExtraDirs } from "./shared.js";
 
 test("Kimi includes its native directory and the common CLI directories", () => {
   assert.deepEqual(kimiExtraDirs(), process.platform === "win32" ? [] : [join(homedir(), ".kimi-code", "bin"), ...commonCliExtraDirs()]);
@@ -236,25 +237,71 @@ test("parseKimiVersion extracts Kimi CLI versions and rejects other tools", () =
 });
 
 test("kimi probe recognizes CLI, daimon bundle, and arbitrary Kimi.app paths", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "kimi-probe-test-"));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "kimi-probe-test-")));
   t.after(() => rm(dir, { recursive: true, force: true }));
+  const fixtureHome = t.mock.method(createRequire(import.meta.url)("node:os"), "homedir", () => dir);
+  syncBuiltinESMExports();
+  t.after(() => { fixtureHome.mock.restore(); syncBuiltinESMExports(); });
   const cliBin = join(dir, "kimi"), daimonBin = join(dir, "daimon-bundle", "bin", "kimi-daimon");
   const daimonPkg = join(dir, "daimon-bundle", "app", "daimon"), app = join(dir, "vol", "Kimi.app"), badApp = join(dir, "Bad.app");
   const appRes = join(app, "Contents", "Resources", "resources"), appBin = join(appRes, "daimon-bundle", "bin", "kimi-daimon");
   const appPkg = join(appRes, "daimon-bundle", "app", "daimon");
-  await Promise.all([join(dir, "daimon-bundle", "bin"), daimonPkg, join(appRes, "daimon-bundle", "bin"), appPkg, badApp].map((p) => mkdir(p, { recursive: true })));
+  const guiDir = join(app, "Contents", "MacOS");
+  await Promise.all([join(dir, "daimon-bundle", "bin"), daimonPkg, join(appRes, "daimon-bundle", "bin"), appPkg, badApp, guiDir]
+    .map(p => mkdir(p, { recursive: true })));
   await Promise.all([
     writeFile(cliBin, "#!/bin/sh\necho 'kimi 2.4.1'\n"), writeFile(daimonBin, "#!/bin/sh\nexit 0\n"), writeFile(appBin, "#!/bin/sh\nexit 0\n"),
     writeFile(join(daimonPkg, "package.json"), JSON.stringify({ name: "@kimi/daimon", version: "1.0.14" })),
     writeFile(join(appPkg, "package.json"), JSON.stringify({ name: "@kimi/daimon", version: "1.0.14" })),
+    writeFile(join(guiDir, "Fixture"), "#!/bin/sh\nexit 1\n", { mode: 0o755 }),
+    writeFile(join(app, "Contents", "Info.plist"), '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Fixture</string></dict></plist>'),
   ]);
   await Promise.all([cliBin, daimonBin, appBin].map((p) => chmod(p, 0o755)));
-  const adapter = createKimiAdapter();
+  const run = t.mock.fn<typeof runProcess>(async () => ({ code: 0, signal: null, stdout: "false", stderr: "", timedOut: false }));
+  const adapter = new KimiAdapter(run);
   const [cli, daimon, fromApp, bad] = await Promise.all([adapter.probe(cliBin), adapter.probe(daimonBin), adapter.probe(app), adapter.probe(badApp)]);
   assert.deepEqual([cli.targetId, cli.version, cli.available], [KIMI_TARGET_ID, "2.4.1", true]);
   assert.deepEqual([daimon.version, daimon.available], ["1.0.14", true]);
   const launch = await adapter.prepareLaunch({ entryPath: app, cwd: dir, action: "new" });
   assert.deepEqual([fromApp.available, fromApp.version, fromApp.entryPath, launch.command, launch.args], [true, "1.0.14", appBin, appBin, ["run"]]);
+  assert.equal(fromApp.displayName, "Kimi (Kimi.app)");
+  assert.deepEqual(fromApp.capabilities, { openTui: false, tuiResume: false, openDesktop: process.platform === "darwin",
+    openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [] });
+  assert.equal(cli.capabilities?.identityLogin, true);
+  assert.equal(fromApp.configDir, (await adapter.resolveLocation({ installation: fromApp })).nativeDir);
+  assert.equal(fromApp.configDir, cli.configDir);
+  await mkdir(join(dir, ".kimi-code"));
+  assert.equal((await adapter.probe(cliBin)).configDir, join(dir, ".kimi-code"));
+  assert.equal((await adapter.probe(app)).configDir, fromApp.configDir);
+  if (process.platform === "darwin") {
+    const daimonConfig = daimonConfigPath(kimiDesktopConfigDir(dir));
+    await mkdir(dirname(daimonConfig), { recursive: true });
+    await writeFile(daimonConfig, "{}");
+    assert.equal((await adapter.probe(app)).configDir, kimiDesktopConfigDir(dir));
+    const options = { installation: fromApp, cwd: dir, openDirectory: true };
+    assert.deepEqual(await adapter.openDesktop(options), { opened: true });
+    assert.deepEqual(await adapter.recover({ ...options, action: "reopen-desktop" }), { recovered: true, action: "reopen-desktop" });
+    const openCommands = run.mock.calls.filter(call => call.arguments[0] === "/usr/bin/open");
+    for (const { arguments: [, args] } of openCommands) assert.deepEqual(args, ["-a", await realpath(app)]);
+    assert.equal(openCommands.length, 2);
+
+    const companion = join(dir, "Applications", "Kimi.app");
+    await mkdir(dirname(companion));
+    await cp(app, companion, { recursive: true });
+    await chmod(join(guiDir, "Fixture"), 0o644);
+    assert.equal((await adapter.probe(cliBin)).capabilities?.openDesktop, true);
+    assert.equal((await adapter.probe(app)).capabilities?.openDesktop, false);
+    const calls = run.mock.callCount();
+    const unavailable = { details: { code: "DESKTOP_APP_NOT_INSTALLED" } };
+    await assert.rejects(adapter.openDesktop(options), unavailable);
+    await assert.rejects(adapter.recover({ ...options, action: "reopen-desktop" }), unavailable);
+    assert.equal(run.mock.callCount(), calls);
+  }
+  await rm(join(appPkg, "package.json"));
+  const failed = await adapter.probe(app);
+  assert.equal(failed.reason, "VERSION_NOT_RECOGNIZED");
+  assert.deepEqual([failed.capabilities?.openTui, failed.capabilities?.identityLogin, failed.capabilities?.supportedModelProtocols],
+    [false, false, []]);
   assert.deepEqual([bad.available, bad.reason], [false, "ENTRY_NOT_EXECUTABLE"]);
 });
 
@@ -264,7 +311,7 @@ test("kimi location and loginStatus detect config.toml and API key", async (t) =
   const nativeDir = join(dir, "native"), harnessDir = join(dir, "member"), adapter = createKimiAdapter();
   await Promise.all([mkdir(nativeDir, { recursive: true }), mkdir(harnessDir, { recursive: true })]);
   await writeFile(join(nativeDir, "config.toml"), "default_model = \"kimi-k2\"\n", { mode: 0o600 });
-  const installation = { targetId: KIMI_TARGET_ID, displayName: "Kimi (Desktop / CLI)", kind: "cli" as const, entryPath: "/usr/local/bin/kimi", version: "2.4.1", available: true };
+  const installation = { targetId: KIMI_TARGET_ID, displayName: "Kimi CLI", kind: "cli" as const, entryPath: "/usr/local/bin/kimi", version: "2.4.1", available: true };
   const loc = await adapter.resolveLocation({ installation, harnessDir });
   assert.equal(loc.environment.env?.KIMI_SHARE_DIR, harnessDir);
   assert.deepEqual(await adapter.loginStatus({ installation, environment: loc.environment }), { state: "logged-out" });

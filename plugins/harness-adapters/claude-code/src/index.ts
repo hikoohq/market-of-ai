@@ -3,16 +3,19 @@ import { discoverClaudeNativeAssets } from "./native.js";
 import { ClaudeAuth } from "./auth.js";
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
   registerErrorRefs,
+  classifyHarnessInstallSource,
+  formatHarnessInstallName,
   HARNESS_ADAPTER_CAPABILITY,
   PLUGIN_MANIFEST_VERSION,
   PLUGIN_PROTOCOL_MAJOR,
   invalidArgument,
+  nameDiscoveredHarnessInstallations,
   unavailable,
   type HarnessAdapter,
   type HarnessCapabilities,
@@ -79,6 +82,8 @@ const CLAUDE_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabiliti
   subscriptionOAuth: false,
   supportedModelProtocols: ["anthropic-messages"],
 });
+
+const installNames = { appBaseName: "Claude", cliName: "Claude Code CLI" };
 
 function parseClaudeVersion(output: string): string | null {
   const match = /\b(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\b/.exec(output);
@@ -147,7 +152,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   readonly targetId = CLAUDE_TARGET_ID;
   readonly readUsage = readUsage;
   readonly readQuotaOffline = readClaudeOfflineQuota;
-  readonly displayName = "Claude (Desktop / CLI)";
+  readonly displayName = "Claude Code";
   readonly kind = "cli" as const;
   readonly capabilities = { ...CLAUDE_CAPABILITIES, workspaceSandboxLaunch: true };
   readonly prepareTuiLaunch = prepareTuiLaunch;
@@ -164,47 +169,32 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   async discover(): Promise<HarnessInstallation[]> {
     const executables = await discoverClaudeExecutables();
-    return Promise.all(executables.map((entryPath) => this.probe(entryPath)));
+    return nameDiscoveredHarnessInstallations(await Promise.all(executables.map(entry => this.probe(entry))), installNames);
   }
 
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
+    const resolved = await realpath(target).catch(() => target);
+    const base = { targetId: this.targetId, kind: this.kind, entryPath: target, configDir: claudeConfigDir(),
+      displayName: formatHarnessInstallName(installNames, classifyHarnessInstallSource(target, resolved)) };
+    const unavailable = { ...base, available: false, capabilities: { openTui: false, tuiResume: false, openDesktop: false,
+      identityLogin: false, supportedModelProtocols: [] } };
     if (!(await isExecutableFile(target))) {
-      return {
-        targetId: this.targetId,
-        displayName: this.displayName,
-        kind: this.kind,
-        entryPath: target,
-        version: null,
-        available: false,
-        reason: "ENTRY_NOT_EXECUTABLE",
-      };
+      return { ...unavailable, version: null, reason: "ENTRY_NOT_EXECUTABLE" };
     }
 
     const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
     const version = result.code === 0 ? parseClaudeVersion(`${result.stdout}\n${result.stderr}`) : null;
     if (!version) {
       return {
-        targetId: this.targetId,
-        displayName: this.displayName,
-        kind: this.kind,
-        entryPath: target,
+        ...unavailable,
         version: null,
-        available: false,
         reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
       };
     }
 
-    const supported = isSupportedClaudeVersion(version);
-    return {
-      targetId: this.targetId,
-      displayName: this.displayName,
-      kind: this.kind,
-      entryPath: target,
-      version,
-      available: supported,
-      ...(!supported ? { reason: "Supported CLI versions: " + this.cliVersionRange } : {}),
-    };
+    return isSupportedClaudeVersion(version) ? { ...base, version, available: true }
+      : { ...unavailable, version, reason: "Supported CLI versions: " + this.cliVersionRange };
   }
 
   readHistory(options: HarnessReadHistoryOptions) {
@@ -404,7 +394,7 @@ export const claudeCodeAdapterPlugin: PluginModule = {
     manifestVersion: PLUGIN_MANIFEST_VERSION,
     protocolMajor: PLUGIN_PROTOCOL_MAJOR,
     id: "vortex.adapter.claude-code",
-    name: "Claude (Desktop / CLI) Adapter",
+    name: "Claude Code Adapter",
     version: createRequire(import.meta.url)("../plugin.json").version,
     description: "Harness adapter plugin for Claude Desktop / Claude Code CLI via stream-json.",
     kind: "harness-adapter",

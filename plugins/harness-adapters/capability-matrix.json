@@ -505,7 +505,7 @@
         "mcp": true,
         "skills": true,
         "openTui": true,
-        "openDesktop": false,
+        "openDesktop": true,
         "contextWindowOverride": false,
         "history": true,
         "usage": true,
@@ -513,7 +513,6 @@
         "fileSize": true
       },
       "unsupportedReasons": {
-        "openDesktop": "纯终端 CLI 引擎（kimi acp），不直接接管桌面端 GUI 窗口。",
         "contextWindowOverride": "Kimi ACP 协议与启动参数未暴露会话级上下文窗口覆盖选项。"
       }
     },
@@ -1002,7 +1001,7 @@
         "mcp": true,
         "skills": true,
         "openTui": true,
-        "openDesktop": false,
+        "openDesktop": true,
         "contextWindowOverride": false,
         "history": true,
         "usage": true,
@@ -1010,7 +1009,6 @@
         "fileSize": true
       },
       "unsupportedReasons": {
-        "openDesktop": "纯终端 CLI 引擎（zcode JSON-RPC），无独立桌面 GUI 应用入口。",
         "contextWindowOverride": "ZCode JSON-RPC 会话启动协议未暴露上下文窗口覆盖参数。"
       }
     },

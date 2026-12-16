@@ -7,10 +7,6 @@ import { commonCliExtraDirs } from "@hikoo-core/ai-tide-core/adapter";
 
 export const ZCODE_TARGET_ID = "zcode-cli" as const;
 
-export const MACOS_ZCODE_BUNDLE_PATHS = [
-  "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs",
-];
-
 export const ZCODE_APP_ENTRY_REL = "Contents/Resources/glm/zcode.cjs";
 
 export function resolveZcodeEntryPath(entryPath: string): string {

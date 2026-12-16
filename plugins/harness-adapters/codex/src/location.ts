@@ -17,11 +17,9 @@ export const CODEX_APP_ENTRY_RELS = [
 ] as const;
 
 export async function discoverCodexExecutables(options: { desktopPaths?: string[] } = {}): Promise<string[]> {
-  const desktopPaths = options.desktopPaths ?? (process.platform === "darwin" ? [
-    join("/Applications/ChatGPT.app", CODEX_APP_ENTRY_RELS[0]),
-    ...CODEX_APP_ENTRY_RELS.map(entry => join("/Applications/Codex.app", entry)),
-    join(homedir(), "Applications", "ChatGPT.app", CODEX_APP_ENTRY_RELS[0]),
-  ] : []);
+  const desktopPaths = options.desktopPaths ?? (process.platform === "darwin" ? ["/Applications", join(homedir(), "Applications")]
+    .flatMap(dir => [join(dir, "ChatGPT.app", CODEX_APP_ENTRY_RELS[0]),
+      ...CODEX_APP_ENTRY_RELS.map(entry => join(dir, "Codex.app", entry))]) : []);
   const extraDirs = commonCliExtraDirs();
   const candidates = [
     ...(process.platform === "win32" ? [] : (process.env.PATH ?? "").split(delimiter).filter(Boolean).map(dir => resolve(dir, "codex"))),

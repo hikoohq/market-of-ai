@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "protocolMajor": 1,
   "id": "vortex.adapter.claude-code",
-  "name": "Claude (Desktop / CLI) Adapter",
+  "name": "Claude Code Adapter",
   "version": "0.1.21",
   "description": "Harness adapter plugin for Claude Desktop / Claude Code CLI via stream-json.",
   "kind": "harness-adapter",
@@ -53,7 +53,7 @@
       ]
     },
     "targetId": "claude-code-cli",
-    "displayName": "Claude (Desktop / CLI)",
+    "displayName": "Claude Code",
     "cliVersionRange": ">=2.0.0",
     "kind": "cli",
     "loginSharing": "link",
