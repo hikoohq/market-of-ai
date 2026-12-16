@@ -325,12 +325,24 @@
 }
 .market-purpose-hint {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 6px 12px;
   color: var(--sp-ink-2);
   font-size: var(--sp-text-meta);
   margin: 0;
+}
+.market-purpose-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.market-purpose-count--error {
+  color: var(--sp-err, var(--sp-danger));
+}
+.market-meta-disclosure > summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .market-purpose-preview {
   display: grid;

@@ -13,7 +13,12 @@ const { MarketPackageFields } = await import("data:text/javascript;base64," + Bu
 
 function controls(element, byLabel = new Map()) {
   if (!isValidElement(element)) return byLabel;
-  if (element.props.label) byLabel.set(element.props.label, Children.only(element.props.children).props);
+  if (element.props.label) {
+    byLabel.set(
+      element.props.label,
+      element.props.children !== undefined ? Children.only(element.props.children).props : element.props,
+    );
+  }
   Children.forEach(element.props.children, child => controls(child, byLabel));
   return byLabel;
 }
@@ -56,8 +61,8 @@ test("editing one tier preserves saved routes, other packages and the optional l
   assert.deepEqual(options.routes.another, { tier: { provider: "other" } });
   const prefix = "档位本地 ID 前缀（可选）";
   assert.equal(show().get(prefix).value, "");
-  show().get(prefix).onChange({ target: { value: "studio" } });
+  show().get(prefix).onChange("studio");
   assert.equal(show().get(prefix).value, "studio");
-  show().get(prefix).onChange({ target: { value: "" } });
+  show().get(prefix).onChange("");
   assert.deepEqual(options.localIds, { another: "other-name" });
 });

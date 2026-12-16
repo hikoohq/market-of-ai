@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, useUiBridge, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
+import { Button, usePaperToast, useUiBridge, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketPackageType, MarketPin } from "@hikoo-plugins/system-shared/browser";
 import type { McpContribution, McpContributionPreview, McpValue } from "@hikoo-plugins/system-shared/browser";
 import type { IdentityContribution, IdentityContributionPreview } from "@hikoo-plugins/system-shared/browser";
@@ -105,6 +105,7 @@ function MarketFieldContributionPicker({
   stageMode: "revision" | "contribution";
 }) {
   const bridge = useUiBridge();
+  const toast = usePaperToast();
   const en = useUiLocale().startsWith("en");
   const mcp = action.resource === "mcp";
   const resourceType = action.resource !== "mcp" && action.resource !== "identity" ? action.resource : undefined;
@@ -145,7 +146,6 @@ function MarketFieldContributionPicker({
     if (!ready || !reply || !bridge) return;
     setBusy(true);
     onBusy(true);
-    setError("");
     setOutput("");
     try {
       const params = { localId: action.localId, previewId: reply.previewId, ...(resourceType ? { resourceType } : {}) };
@@ -165,7 +165,7 @@ function MarketFieldContributionPicker({
         setOutput(JSON.stringify(result, null, 2) + "\n");
       }
     } catch (failure) {
-      setError(errorText(failure));
+      toast.push({ tone: "error", text: errorText(failure) });
     } finally {
       setBusy(false);
       onBusy(false);

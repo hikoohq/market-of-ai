@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, useUiBridge, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
+import { Button, usePaperToast, useUiBridge, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketPin } from "@hikoo-plugins/system-shared/browser";
 import type { SkillContribution, SkillContributionPreview, SkillHunk } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
@@ -90,6 +90,7 @@ function MarketSkillContributionPicker({
   inline: boolean;
 }) {
   const bridge = useUiBridge();
+  const toast = usePaperToast();
   const en = useUiLocale().startsWith("en");
   const [preview, setPreview] = useState<SkillContributionPreview>();
   const [selected, setSelected] = useState<string[]>([]);
@@ -124,7 +125,6 @@ function MarketSkillContributionPicker({
     if (!preview || !bridge || !ready) return;
     setBusy(true);
     onBusy(true);
-    setError("");
     setOutput("");
     try {
       const params = { localId: action.localId, previewId: preview.previewId };
@@ -139,7 +139,7 @@ function MarketSkillContributionPicker({
         setOutput(JSON.stringify(result, null, 2) + "\n");
       }
     } catch (failure) {
-      setError(errorText(failure));
+      toast.push({ tone: "error", text: errorText(failure) });
     } finally {
       setBusy(false);
       onBusy(false);

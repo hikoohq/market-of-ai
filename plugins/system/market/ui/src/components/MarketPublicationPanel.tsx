@@ -6,7 +6,7 @@ import {
   type ScenarioRef,
   type UiBridge,
 } from "@hikoo-core/ai-law-contracts";
-import { Button, Notice, PaperSegmented, useUiBridge, useUiEvent } from "@hikoo-core/ai-weaver-ui/react";
+import { Button, Notice, PaperSegmented, usePaperToast, useUiBridge, useUiEvent } from "@hikoo-core/ai-weaver-ui/react";
 import type { IdentityPublicationDraft, IdentityPublicationForm as IdentityForm, IdentityPublicationSource, IdentityRevisionDraft } from "../../../src/market-identity-publication.js";
 import type { PublicationAccount, PublicationDraft, PublicationDraftView, PublicationReview, PublicationTaxonomy } from "../../../src/market-publication.js";
 import { publicationResultLink } from "../../../src/market-publication-links.js";
@@ -209,6 +209,7 @@ export function MarketPublicationPanel({
   publishedPin?: PublishedPin;
 }) {
   const bridge = useUiBridge();
+  const toast = usePaperToast();
   const [requestedMode, setMode] = useState(initialMode);
   const [preferredLocalId, setPreferredLocalId] = useState(initialLocalId);
   const [adoptedCopies, setAdoptedCopies] = useState<MarketAdoptedCopy[]>([]);
@@ -240,7 +241,6 @@ export function MarketPublicationPanel({
   }, []);
   const [account, setAccount] = useState<PublicationAccount>();
   const [accountBusy, setAccountBusy] = useState(false);
-  const [accountError, setAccountError] = useState("");
   const accountSeq = useRef(0);
   const refreshTopAccount = useCallback(async () => {
     if (!bridge) return;
@@ -369,14 +369,12 @@ export function MarketPublicationPanel({
           <Button size="small" disabled={accountBusy} busy={accountBusy} variant={topLoginAction.method === "signIn" ? "primary" : "quiet"}
             onClick={() => {
               setAccountBusy(true);
-              setAccountError("");
               void bridge?.invoke(prefix + topLoginAction.method)
                 .then(() => refreshTopAccount())
-                .catch((err) => setAccountError(formatPublicationError(err)))
+                .catch((err) => toast.push({ tone: "error", text: formatPublicationError(err) }))
                 .finally(() => setAccountBusy(false));
             }}>{topLoginAction.label}</Button>
         </div>}
-        {accountError && <div className="market-issue" role="alert">{accountError}</div>}
         <Notice tone="info" title="公开发布前将自动脱敏，以下本机私密信息绝不会上传">
           <ul className="sp-publish-strip-list">
             {stripItems.map((item) => <li key={item}>{item}</li>)}
@@ -513,6 +511,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
   publishedPin?: PublishedPin;
 }) {
   const bridge = useUiBridge();
+  const toast = usePaperToast();
   const base = prefix + mode + ".";
   const contribution = isContribution(mode);
   const skillContributionMode = mode === "skillContribution";
@@ -528,7 +527,8 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
   const [busy, setBusy] = useState(false);
   const [copiedLink, setCopiedLink] = useState<string>();
   const [download, setDownload] = useState<PublicationDownloadReceipt>();
-  const [failure, setFailure] = useState<{ message: string; issues?: Problem[] }>();
+  const [failureMessage, setFailureMessage] = useState("");
+  const [slugConflictState, setSlugConflictState] = useState<{ scopeKey: string; slug: string } | null>(null);
   const [pickedRevisionCopy, setPickedRevisionCopy] = useState<string>(() => initialLocalId ?? "");
   const [repickingDiff, setRepickingDiff] = useState(false);
   const [changeNote, setChangeNote] = useState("");
@@ -541,6 +541,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
   const justSubmittedRef = useRef(false);
   const autoClearedReceiptRef = useRef(false);
   const accountRequest = useRef(0);
+  const actionSeqRef = useRef(0);
   const editQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const enqueueEdit = useCallback((method: "edit" | "editVersion", payload: object, onErr?: (error: unknown) => void) => {
     if (!bridge) return;
@@ -559,17 +560,30 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
       setPickedRevisionCopy(adoptedCopies[0].localId);
     }
   }, [adoptedCopies, initialLocalId, pickedRevisionCopy]);
-  const showError = useCallback((error: unknown) => {
+  const showError = useCallback((error: unknown, ctx?: { scopeKey?: string; slug?: string }) => {
     const details = (error as { details?: {
       code?: string; issues?: Problem[]; rollback?: PublicationDiskOutcome | HostRollback; cache?: PublicationDiskOutcome;
     } } | null)?.details;
-    setFailure({ message: formatPublicationError(error), issues: [
+    const message = formatPublicationError(error);
+    const issues = [
       ...(details?.issues ?? []), ...publicationDiskIssues(details?.rollback), ...publicationDiskIssues(details?.cache),
-    ] });
+    ];
+    setFailureMessage(message);
+    const isSlugConflict =
+      details?.code === "PUBLICATION_SLUG_CONFLICT" ||
+      Boolean(ctx?.slug && /市场 ID|同名|资源 ID/.test(message) && /占用|冲突|同名|已存在|更换/.test(message));
+    if (isSlugConflict && ctx?.slug && ctx.scopeKey) {
+      setSlugConflictState({ scopeKey: ctx.scopeKey, slug: ctx.slug });
+    }
+    const issueSummary = issues.length > 0
+      ? issues.slice(0, 3).map((item) => (item.path ? `${item.path}: ${item.message}` : item.message)).join("；")
+      : "";
+    const toastText = isSlugConflict && !issueSummary ? `${message} 如已折叠，请展开「高级：资源 ID」更换。` : issueSummary || message;
+    toast.push(issueSummary ? { tone: "error", title: message, text: issueSummary } : { tone: "error", text: toastText });
     if (details?.code === "WRITE_AUTH_REQUIRED") setDraft(current => current?.remote ? {
       ...current, remote: { ...current.remote, review: { ...current.remote.review, write_authorization: undefined } },
     } : current);
-  }, []);
+  }, [toast]);
   const refreshAccount = useCallback(async () => {
     if (!bridge) return;
     const request = ++accountRequest.current;
@@ -590,7 +604,8 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
   }, [base, bridge, reviewOnly]);
   const load = useCallback(async () => {
     if (!bridge) return;
-    setFailure(undefined);
+    setFailureMessage("");
+    setSlugConflictState(null);
     try {
       await refreshAccount();
       if (!reviewOnly && !contribution && !isRevision(mode)) setSources(await bridge.invoke<IdentityPublicationSource[]>(base + "sources"));
@@ -681,8 +696,12 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
   }, [account, bridge, catalogItems, contribution, draft, enqueueEdit, mode, reviewOnly, sources, taxonomy]);
 
   useUiEvent<{ reason?: string }>(PLATFORM_ACCOUNT_CHANGED_EVENT, event => {
-    if (event?.reason === "LOGIN_FAILED" || event?.reason === "LOGIN_TIMEOUT") setFailure({ message: "登录未完成，请重新登录。" });
-    if (event?.reason === "SESSION_EXPIRED") setFailure({ message: "市场登录已过期，请重新登录。" });
+    if (event?.reason === "LOGIN_FAILED" || event?.reason === "LOGIN_TIMEOUT") {
+      toast.push({ tone: "warn", text: "登录未完成，请重新登录。" });
+    }
+    if (event?.reason === "SESSION_EXPIRED") {
+      toast.push({ tone: "warn", text: "市场登录已过期，请重新登录。" });
+    }
     void refreshAccount().catch(showError);
   });
 
@@ -726,39 +745,58 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
         event.userId === remote.accountId && event.status !== "authorizing") refreshReview();
   });
 
-  async function run<T>(action: () => Promise<T>) {
+  async function run<T>(fn: () => Promise<T>, errorCtx?: { scopeKey?: string; slug?: string }) {
+    const seq = ++actionSeqRef.current;
     setBusy(true);
-    setFailure(undefined);
-    try { return await action(); } catch (error) { showError(error); }
-    finally { setBusy(false); }
+    setFailureMessage("");
+    try { return await fn(); } catch (error) {
+      if (seq === actionSeqRef.current) showError(error, errorCtx);
+    } finally {
+      if (seq === actionSeqRef.current) setBusy(false);
+    }
   }
 
   function change(form: SkillForm | IdentityForm | McpForm | TemplateForm) {
     if (!bridge || !draft || !("form" in draft)) return;
+    const prevSlug = "slug" in draft.form ? draft.form.slug : "";
+    const nextSlug = "slug" in form ? form.slug : "";
+    if (nextSlug !== prevSlug) {
+      setSlugConflictState((cur) => (cur && cur.slug !== nextSlug.trim() ? null : cur));
+      setAutoRenamedFrom((cur) => (cur && cur.nextSlug !== nextSlug.trim() ? null : cur));
+    }
     setDraft({ ...draft, form, canClaimPreloginDraft: undefined } as Draft);
     enqueueEdit("edit", form, showError);
   }
 
-  const action = (method: string, value?: Record<string, unknown>) => run(async () => {
-    if (!bridge) return;
-    await editQueueRef.current.catch(() => undefined);
+  const scopeKeyFor = (localId?: string) =>
+    JSON.stringify([mode, account?.origin, account?.user?.id, localId]);
 
-    const next = await bridge.invoke<Draft>(base + method, value).catch(error => {
-      if (reviewOnly && method === "review") setDraft(undefined);
-      throw error;
-    });
+  const action = (method: string, value?: Record<string, unknown>) => {
+    const submittedSlug = method === "preview" && typeof value?.slug === "string" ? value.slug.trim() : undefined;
+    const submittedLocalId = draft && "localId" in draft ? draft.localId : initialLocalId;
+    const errorCtx = submittedSlug ? { scopeKey: scopeKeyFor(submittedLocalId), slug: submittedSlug } : undefined;
+    return run(async () => {
+      if (!bridge) return;
+      await editQueueRef.current.catch(() => undefined);
 
-    if (method === "confirm" && next.remote?.review.result?.status === "PR_CREATED") {
-      justSubmittedRef.current = true;
-      setChangeNote("");
-    }
-    if (method === "new") {
-      justSubmittedRef.current = false;
-      setChangeNote("");
-    }
-    refreshed.current = next.remote?.review.id;
-    setDraft(next);
-  });
+      const next = await bridge.invoke<Draft>(base + method, value).catch(error => {
+        if (reviewOnly && method === "review") setDraft(undefined);
+        throw error;
+      });
+
+      setSlugConflictState(null);
+      if (method === "confirm" && next.remote?.review.result?.status === "PR_CREATED") {
+        justSubmittedRef.current = true;
+        setChangeNote("");
+      }
+      if (method === "new") {
+        justSubmittedRef.current = false;
+        setChangeNote("");
+      }
+      refreshed.current = next.remote?.review.id;
+      setDraft(next);
+    }, errorCtx);
+  };
   const finishAndExit = () => void run(async () => {
     if (bridge && !reviewOnly) {
       await bridge.invoke<Draft>(base + "new").catch(() => undefined);
@@ -792,8 +830,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
   const telegramDraft = telegram ? draft as TelegramPublicationDraft | undefined : undefined;
   const template = mode in templateLabels ? draft as TemplatePublicationDraft | undefined : undefined;
   const revision = isRevision(mode) ? draft as IdentityRevisionDraft | AuthorRevisionDraft | undefined : undefined;
-  const draftKey = (form: { slug: string }, localId?: string) =>
-    JSON.stringify([mode, account?.origin, account?.user?.id, localId, form.slug]);
+  const draftKey = (_form: { slug: string }, localId?: string) => scopeKeyFor(localId);
   const revisedPurpose = mode === "identityRevision" || mode === "group_templateRevision" || mode === "secretary_templateRevision"
     ? revision?.selection?.changes.find(change => change.path.length === 1 && change.path[0] === "description")?.after : undefined;
   const contributedPurpose = mode === "identityContribution" || mode === "group_templateContribution" || mode === "secretary_templateContribution"
@@ -820,7 +857,14 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
   );
   const revisionResource = isRevision(mode) ? publicationType(mode) as FieldAction["resource"] : undefined;
   const contributionResource = fieldContribution ? publicationType(mode) as FieldAction["resource"] : undefined;
-  const slugConflict = Boolean(failure?.message && /市场 ID|同名|资源 ID/.test(failure.message));
+  const currentFormSlug = draft && "form" in draft && "slug" in draft.form ? draft.form.slug.trim() : "";
+  const currentScopeKey = scopeKeyFor(currentNewLocalId);
+  const slugConflict = Boolean(
+    slugConflictState &&
+      currentFormSlug &&
+      slugConflictState.scopeKey === currentScopeKey &&
+      slugConflictState.slug === currentFormSlug,
+  );
   return <>
     {opaqueScenarioRef && !reviewOnly && !created && (
       <section className="market-pub-card" aria-label="前序试岗考题步骤回执">
@@ -857,10 +901,6 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
         </div>
       </Notice>
     )}
-    {failure && <div className="market-issue" role="alert">
-      {failure.message}
-      {!!failure.issues?.length && <ul>{failure.issues.map((issue, index) => <li key={index}><code>{issue.path}</code> {issue.message}</li>)}</ul>}
-    </div>}
     {owner && !sameAccount && <p role="status">请登录草稿所属的账号继续。</p>}
     {byId && sameAccount && account?.user && <form aria-label="按稿号打开 Skill 草稿" className="market-actions" onSubmit={event => {
       event.preventDefault();
@@ -1187,7 +1227,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
         )}
       </section>
     ))}
-    {(!account || (reviewOnly || !contribution && !isRevision(mode) && account.state === "logged-in" && !taxonomy)) && failure &&
+    {(!account || (reviewOnly || !contribution && !isRevision(mode) && account.state === "logged-in" && !taxonomy)) && failureMessage &&
       <Button size="small" onClick={() => void load()}>重试连接</Button>}
   </>;
 }

@@ -6,6 +6,7 @@ import {
   ListDetailLayout,
   StatusBadge,
   marketTypeName,
+  usePaperToast,
   useUiBridge,
   useUiLocale,
   useViewportTier,
@@ -50,6 +51,7 @@ export function MarketAdopted({
   onViewLocalIdentity,
 }: Props) {
   const bridge = useUiBridge();
+  const toast = usePaperToast();
   const en = useUiLocale().startsWith("en");
   const tier = useViewportTier();
   const { copies, loading, error, catalogUnavailable, reload } = adopted;
@@ -59,7 +61,6 @@ export function MarketAdopted({
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
   const [removeBrowsers, setRemoveBrowsers] = useState(false);
   const [uninstallingKey, setUninstallingKey] = useState<string | null>(null);
-  const [uninstallError, setUninstallError] = useState("");
 
   const activeCopy = useMemo(() => {
     if (selected) {
@@ -73,7 +74,6 @@ export function MarketAdopted({
     setShowUpgradePreview(false);
     setConfirmKey(null);
     setRemoveBrowsers(false);
-    setUninstallError("");
   }, [activeCopy?.type, activeCopy?.localId]);
 
   const closeLabel = en ? "Back to copy details" : "返回详情";
@@ -123,7 +123,6 @@ export function MarketAdopted({
     if (!bridge || copy.type !== "identity_template" || uninstallingKey) return;
     const key = copyKey(copy);
     setUninstallingKey(key);
-    setUninstallError("");
     onBusy(true);
     try {
       await bridge.invoke("core.identities.remove", { identity: copy.localId, removeBrowsers });
@@ -131,9 +130,10 @@ export function MarketAdopted({
       setConfirmKey(null);
       setRemoveBrowsers(false);
       if (selected?.localId === copy.localId && selected.type === copy.type) onClose();
+      toast.push({ tone: "ok", text: en ? `Removed local identity “${copy.localId}”.` : `已卸载本机身份「${copy.localId}」。` });
       onApplied();
     } catch (failure) {
-      setUninstallError(errorText(failure));
+      toast.push({ tone: "error", text: errorText(failure) });
     } finally {
       setUninstallingKey(null);
       onBusy(false);
@@ -212,7 +212,6 @@ export function MarketAdopted({
             : "供应商预设仅装一次，安装后即作为你在万径通中自行维护的网关，不随上游升级。"}
         </p>
       )}
-      {uninstallError && <p className="market-issue" role="alert">{uninstallError}</p>}
 
       <div className="market-actions">
         {activeCanUpgrade && (
@@ -264,7 +263,6 @@ export function MarketAdopted({
             variant="quiet"
             disabled={busy}
             onClick={() => {
-              setUninstallError("");
               setRemoveBrowsers(false);
               setConfirmKey(activeKey);
             }}

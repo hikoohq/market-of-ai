@@ -1,4 +1,5 @@
-import { Button } from "@hikoo-core/ai-weaver-ui/react";
+import { useId, useState } from "react";
+import { Button, ResourceIdField, validateHikooIdInput } from "@hikoo-core/ai-weaver-ui/react";
 import type { IdentityPublicationSource } from "../../../src/market-identity-publication.js";
 import type { PublicationTaxonomy } from "../../../src/market-publication.js";
 import type { TemplatePublicationDraft, TemplatePublicationForm as TemplateForm } from "../../../src/market-template-publication.js";
@@ -6,7 +7,7 @@ import { providerCapabilities, providerProtocols } from "@hikoo-plugins/system-s
 import type { MarketPin } from "@hikoo-plugins/system-shared/browser";
 import type { PublicPurposeTemplate } from "../../../src/market-purpose-prompt.js";
 import { templatePurpose } from "@hikoo-plugins/system-shared/browser";
-import { PublicationMetadata, PublicationSource, PublicationTextArea, PublishAvatarField, PublicTagsField, SelectField, SubmitForm, TextField } from "./MarketPublicationForms.js";
+import { PublicationMetadata, PublicationSource, PublicationTextArea, PublishAvatarField, PublicTagsField, SelectField, SubmitForm, TextField, validatePublicationMetadataFields } from "./MarketPublicationForms.js";
 
 type Group = Extract<TemplateForm, { type: "group_template" }>["fields"];
 type Secretary = Extract<TemplateForm, { type: "secretary_template" }>["fields"];
@@ -20,17 +21,22 @@ const protocolLabels: Record<(typeof providerProtocols)[number], string> = {
 const blankMember = () => ({ id: "", name: "", role: "", identity: "", instructions: "" });
 const slugOf = (identity: string) => identity.split("/").at(-1) ?? "";
 
-function IdentityField({ value, options, onChange, disabled }: {
-  value: string; options: string[]; onChange: (value: string) => void; disabled: boolean;
+function IdentityField({ id, value, options, onChange, disabled, error, reserveMessageSlot }: {
+  id?: string; value: string; options: string[]; onChange: (value: string) => void; disabled: boolean; error?: string; reserveMessageSlot?: boolean | 1 | 2;
 }) {
   const slug = slugOf(value);
-  return <SelectField label="绑定身份（市场已上架身份）" required disabled={disabled} value={slug} onChange={onChange}
+  return <SelectField id={id} label="绑定身份（市场已上架身份）" required disabled={disabled} error={error} reserveMessageSlot={reserveMessageSlot} value={slug} onChange={onChange}
     options={[{ value: "", label: "选择市场已上架的身份模板" },
       ...(slug && !options.some(id => slugOf(id) === slug) ? [{ value: slug, label: slug + " · 尚未上架到市场", disabled: true }] : []),
       ...options.map(id => ({ value: slugOf(id), label: slugOf(id) }))]}/>;
 }
 
-function GroupFields({ value, name, identities, onChange, disabled }: { value: Group; name?: string; identities: string[]; onChange: (value: Group) => void; disabled: boolean }) {
+function GroupFields({ value, name, identities, onChange, disabled, idPrefix, draftKey, showErrors }: {
+  value: Group; name?: string; identities: string[]; onChange: (value: Group) => void; disabled: boolean; idPrefix: string; draftKey: string; showErrors: boolean;
+}) {
+  const leadError = showErrors && (!value.leadMemberId || !value.members.some(m => m.id && m.id === value.leadMemberId))
+    ? "请选择有效的默认负责人。"
+    : undefined;
   return <>
     {value.avatar?.trim() && (
       <PublishAvatarField
@@ -43,14 +49,37 @@ function GroupFields({ value, name, identities, onChange, disabled }: { value: G
       />
     )}
     {value.members.map((member, index) => {
+      const siblingIds = new Set(
+        value.members
+          .filter((_, i) => i !== index)
+          .map(row => row.id.trim())
+          .filter(Boolean),
+      );
       const update = (patch: Partial<typeof member>) => onChange({ ...value,
         leadMemberId: member.id && member.id === value.leadMemberId ? patch.id ?? member.id : value.leadMemberId,
         members: value.members.map((row, i) => i === index ? { ...row, ...patch } : row),
       });
+      const memberNameError = showErrors && !member.name.trim() ? "请填写岗位名称。" : undefined;
+      const memberRoleError = showErrors && !member.role.trim() ? "请填写岗位职责。" : undefined;
+      const memberIdentityError = showErrors && !slugOf(member.identity) ? "请选择绑定身份。" : undefined;
       return <fieldset className="market-pub-subcard" key={index}><legend>成员岗位 {index + 1}</legend>
         <div className="market-pub-grid">
-          <TextField label="岗位名称" value={member.name} required onChange={name => update({ name })}/>
-          <TextField label="岗位 ID（英文/数字/连字符）" value={member.id} required onChange={id => update({ id })}/>
+          <TextField id={`${idPrefix}-member-${index}-name`} label="岗位名称" value={member.name} required error={memberNameError} reserveMessageSlot onChange={name => update({ name })}/>
+          <ResourceIdField
+            id={`${idPrefix}-member-${index}-id`}
+            name={`member-id-${index}`}
+            label="岗位 ID"
+            value={member.id}
+            onChange={id => update({ id })}
+            sourceName={member.name}
+            fallbackPrefix="role"
+            existingIds={siblingIds}
+            required
+            disabled={disabled}
+            showEmptyError={showErrors}
+            placeholder="例如 tech-lead"
+            resetKey={`${draftKey}:member:${index}`}
+          />
         </div>
         {member.overrideAvatar?.trim() && (
           <PublishAvatarField
@@ -62,9 +91,9 @@ function GroupFields({ value, name, identities, onChange, disabled }: { value: G
             onToggle={includeOverrideAvatar => update({ includeOverrideAvatar })}
           />
         )}
-        <PublicationTextArea label="岗位职责" value={member.role} required onChange={role => update({ role })}/>
+        <PublicationTextArea id={`${idPrefix}-member-${index}-role`} label="岗位职责" value={member.role} required error={memberRoleError} reserveMessageSlot onChange={role => update({ role })}/>
         <PublicationTextArea label="岗位手册 / 指令（选填）" value={member.instructions ?? ""} onChange={instructions => update({ instructions })}/>
-        <IdentityField value={member.identity} options={identities} disabled={disabled} onChange={identity => update({ identity })}/>
+        <IdentityField id={`${idPrefix}-member-${index}-identity`} value={member.identity} options={identities} disabled={disabled} error={memberIdentityError} reserveMessageSlot onChange={identity => update({ identity })}/>
         {value.members.length > 1 && <div><Button size="small" variant="quiet" onClick={() => onChange({ ...value,
           leadMemberId: member.id === value.leadMemberId ? "" : value.leadMemberId,
           members: value.members.filter((_, i) => index !== i),
@@ -72,7 +101,7 @@ function GroupFields({ value, name, identities, onChange, disabled }: { value: G
       </fieldset>;
     })}
     <div><Button size="small" onClick={() => onChange({ ...value, members: [...value.members, blankMember()] })}>添加成员岗位</Button></div>
-    <SelectField label="默认负责人" required disabled={disabled} value={value.leadMemberId}
+    <SelectField id={`${idPrefix}-lead-member`} label="默认负责人" required disabled={disabled} error={leadError} reserveMessageSlot value={value.leadMemberId}
       onChange={leadMemberId => onChange({ ...value, leadMemberId })}
       options={[{ value: "", label: "选择默认负责人" },
         ...value.members.filter(member => member.id).map(member => ({ value: member.id, label: member.name || member.id }))]}/>
@@ -203,11 +232,15 @@ export function TemplatePublicationForm({ draft, sources, identities, taxonomy, 
   onReload: () => void; draftKey: string; publishedPin?: MarketPin;
 }) {
   const { form } = draft;
+  const idPrefix = useId();
+  const [showErrors, setShowErrors] = useState(false);
+  const nameId = `${idPrefix}-name`;
+  const slugId = `${idPrefix}-slug`;
+  const slugSummaryId = `${idPrefix}-slug-summary`;
   const { type, fields } = form;
   const ready = type === "provider_preset" ? fields.supportedProtocols.length > 0
     : identities.length > 0 && (type === "group_template"
-      ? fields.members.some(member => member.id && member.id === fields.leadMemberId)
-        && fields.members.every(member => slugOf(member.identity))
+      ? fields.members.length > 0
       : !!slugOf(fields.identity));
   const common = { name: form.name, categories: form.categories, tags: form.fields.tags };
   let publicTemplate: PublicPurposeTemplate | undefined;
@@ -240,17 +273,54 @@ export function TemplatePublicationForm({ draft, sources, identities, taxonomy, 
       }
     : undefined;
   const hasLicense = Boolean(form.license || taxonomy?.allowedLicenses.length);
-  return <SubmitForm busy={busy} signedIn={signedIn} ready={signedIn && hasLicense
-    && form.categories.length > 0 && ready && (strictPurpose ? templatePurpose(form.summary).valid : !!form.summary.trim())} onPreview={onPreview}>
+  return <SubmitForm
+    busy={busy}
+    signedIn={signedIn}
+    ready={signedIn && hasLicense && form.categories.length > 0 && ready && (strictPurpose ? templatePurpose(form.summary).valid : !!form.summary.trim())}
+    validateBeforePreview={() => {
+      setShowErrors(true);
+      const metaIssue = validatePublicationMetadataFields(form, { nameId, slugId, slugSummaryId, slugConflict });
+      if (metaIssue) return metaIssue;
+      if (form.type === "group_template") {
+        const { members, leadMemberId } = form.fields;
+        for (let i = 0; i < members.length; i += 1) {
+          const member = members[i];
+          if (!member.name.trim()) {
+            return { fieldId: `${idPrefix}-member-${i}-name`, message: `请填写成员岗位 ${i + 1} 的岗位名称。` };
+          }
+          const siblingIds = new Set(
+            members.filter((_, j) => j !== i).map(row => row.id.trim()).filter(Boolean),
+          );
+          const roleIdCheck = validateHikooIdInput(member.id, { required: true, existingIds: siblingIds });
+          if (!roleIdCheck.valid) {
+            return { fieldId: `${idPrefix}-member-${i}-id`, message: `成员岗位 ${i + 1} ID 无效：${roleIdCheck.message}` };
+          }
+          if (!member.role.trim()) {
+            return { fieldId: `${idPrefix}-member-${i}-role`, message: `请填写成员岗位 ${i + 1} 的岗位职责。` };
+          }
+          if (!slugOf(member.identity)) {
+            return { fieldId: `${idPrefix}-member-${i}-identity`, message: `请为成员岗位 ${i + 1} 选择绑定身份。` };
+          }
+        }
+        if (!leadMemberId || !members.some(m => m.id && m.id === leadMemberId)) {
+          return { fieldId: `${idPrefix}-lead-member`, message: "请选择有效的默认负责人。" };
+        }
+      }
+      return null;
+    }}
+    onPreview={onPreview}
+  >
     <fieldset className="market-pub-card" disabled={busy}><legend>发布内容</legend>
       <PublicationSource label="从本机副本填入公开字段" disabled={busy} localId={draft.localId} sources={sources} onSelect={onSelect}/>
-      <PublicationMetadata value={form} taxonomy={taxonomy} disabled={busy} slugConflict={slugConflict} purpose={purpose} onChange={patch => onChange({ ...form, ...patch })}/>
+      <PublicationMetadata value={form} taxonomy={taxonomy} disabled={busy} slugConflict={slugConflict} purpose={purpose}
+        nameId={nameId} slugId={slugId} slugSummaryId={slugSummaryId} showErrors={showErrors} draftKey={draftKey} fallbackPrefix="template"
+        onChange={patch => onChange({ ...form, ...patch })}/>
     </fieldset>
     <fieldset className="market-pub-card" disabled={busy}><legend>模板公开配置</legend>
       {signedIn && form.type !== "provider_preset" && identities.length === 0 && <div className="market-actions">
         <span>投稿需要已审身份模板。</span><Button size="small" onClick={onReload}>刷新已审身份</Button>
       </div>}
-      {form.type === "group_template" && <GroupFields value={form.fields} name={form.name || form.slug} identities={identities} disabled={busy} onChange={fields => onChange({ ...form, fields })}/>}
+      {form.type === "group_template" && <GroupFields value={form.fields} name={form.name || form.slug} identities={identities} disabled={busy} idPrefix={idPrefix} draftKey={draftKey} showErrors={showErrors} onChange={fields => onChange({ ...form, fields })}/>}
       {form.type === "secretary_template" && <SecretaryFields value={form.fields} name={form.name || form.slug} identities={identities} disabled={busy} onChange={fields => onChange({ ...form, fields })}/>}
       {form.type === "provider_preset" && <ProviderFields value={form.fields} disabled={busy} onChange={fields => onChange({ ...form, fields })}/>}
       <PublicTagsField values={form.fields.tags} userTags={selectedSource?.userTags} disabled={busy}

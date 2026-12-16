@@ -57,6 +57,14 @@ function initialPublishRequest(
 }
 
 export function MarketHubApp() {
+  return (
+    <PaperToastProvider>
+      <MarketHubAppInner />
+    </PaperToastProvider>
+  );
+}
+
+function MarketHubAppInner() {
   const bridge = useUiBridge();
   const en = useUiLocale().startsWith("en");
   const navigateBack = useCallback((pageId: string) => {
@@ -140,7 +148,6 @@ export function MarketHubApp() {
   }, [bridge]);
 
   return (
-    <PaperToastProvider>
       <main className="path-root path-market-root" id="market-page" data-dialog-inert-root="">
         <div className="path-market-source">
           <div className="path-market-subnav">
@@ -213,6 +220,5 @@ export function MarketHubApp() {
           </div>
         </div>
       </main>
-    </PaperToastProvider>
   );
 }

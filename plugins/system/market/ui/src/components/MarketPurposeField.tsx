@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Button, Field, useUiBridge } from "@hikoo-core/ai-weaver-ui/react";
+import { Button, Field, usePaperToast, useUiBridge } from "@hikoo-core/ai-weaver-ui/react";
 import type { publishedPurpose } from "@hikoo-plugins/system-shared/browser";
 import type { MarketPin } from "@hikoo-plugins/system-shared/browser";
 import type { PublicPurposeTemplate } from "../../../src/market-purpose-prompt.js";
@@ -22,6 +22,7 @@ export function MarketPurposeField({ draftKey, formVersion, publicTemplate, publ
   value: string; onChange: (value: string) => void;
 }) {
   const bridge = useUiBridge();
+  const toast = usePaperToast();
   const fieldId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const scope = useRef({ draftKey, formVersion, epoch: 0 });
@@ -31,7 +32,6 @@ export function MarketPurposeField({ draftKey, formVersion, publicTemplate, publ
   const [available, setAvailable] = useState<boolean>();
   const [generating, setGenerating] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [message, setMessage] = useState("");
   const [suggestion, setSuggestion] = useState("");
   const [showDraft, setShowDraft] = useState(false);
   const [attempted, setAttempted] = useState(false);
@@ -82,21 +82,23 @@ export function MarketPurposeField({ draftKey, formVersion, publicTemplate, publ
     active.current = request;
     setGenerating(true);
     setSuggestion("");
-    setMessage("");
     try {
       const result = await bridge.invoke<{ requestId: number; text: string }>("market.publication.summarizePurpose", {
         operationId: request.operationId, requestId: request.requestId, publicTemplate,
       });
       if (active.current !== request || result.requestId !== request.requestId || scope.current.draftKey !== request.draftKey) return;
-      if (scope.current.epoch !== request.baselineEditEpoch) setMessage("起草期间已有编辑，已保留你的手稿。");
+      if (scope.current.epoch !== request.baselineEditEpoch) toast.push({ tone: "info", text: "起草期间已有编辑，已保留你的手稿。" });
       else setSuggestion(result.text);
     } catch (error) {
       if (active.current === request) {
         const details = (error as { details?: { code?: string } } | null)?.details;
         if (details?.code === "TOOL_FREE_SUMMARIZER_UNAVAILABLE") setAvailable(false);
-        else setMessage(details?.code === "PUBLICATION_PURPOSE_PRIVATE_INPUT"
-          ? "请先从公开字段移除本机路径或凭据，手稿已保留。"
-          : "起草未完成，手稿已保留。");
+        else toast.push({
+          tone: "error",
+          text: details?.code === "PUBLICATION_PURPOSE_PRIVATE_INPUT"
+            ? "请先从公开字段移除本机路径或凭据，手稿已保留。"
+            : "起草未完成，手稿已保留。",
+        });
       }
     } finally {
       if (active.current === request) {
@@ -112,11 +114,13 @@ export function MarketPurposeField({ draftKey, formVersion, publicTemplate, publ
     active.current = undefined;
     setGenerating(false);
     setCancelling(true);
-    setMessage("正在取消起草…");
     const receipt = await bridge.invoke<{ closed: boolean }>("market.publication.cancelPurpose", { operationId: request.operationId })
       .catch(() => ({ closed: false }));
     if (open.current && scope.current.draftKey === request.draftKey) {
-      setMessage(receipt.closed ? "已取消起草，手稿已保留。" : "已停止接收结果，宿主尚未确认关闭。手稿已保留。");
+      toast.push({
+        tone: "info",
+        text: receipt.closed ? "已取消起草，手稿已保留。" : "已停止接收结果，宿主尚未确认关闭。手稿已保留。",
+      });
       setCancelling(false);
     }
   }
@@ -125,12 +129,11 @@ export function MarketPurposeField({ draftKey, formVersion, publicTemplate, publ
     if (!bridge || !publishedPin) return;
     const sequence = ++viewRequest.current;
     setPublishedLoading(true);
-    setMessage("");
     try {
       const result = await bridge.invoke<Published>("market.publication.publishedPurpose", { ...publishedPin });
       if (sequence === viewRequest.current && result.commit === publishedPin.commit) setPublished(result);
     } catch {
-      if (sequence === viewRequest.current) setMessage("无法读回这份封存版本。");
+      if (sequence === viewRequest.current) toast.push({ tone: "error", text: "无法读回这份封存版本。" });
     } finally {
       if (sequence === viewRequest.current) setPublishedLoading(false);
     }
@@ -155,15 +158,27 @@ export function MarketPurposeField({ draftKey, formVersion, publicTemplate, publ
         <Button size="small" variant="quiet" onClick={closePreview}>返回编辑</Button>
       </div>
     </section> : <>
-      <Field label={label} htmlFor={fieldId} required>
-        <textarea id={fieldId} ref={field} required rows={4} className="sp-input" value={value} onChange={event => edit(event.target.value)}
-          aria-invalid={!!issue} aria-describedby={fieldId + "-hint"} placeholder="写清它适合解决什么任务、能带来什么可核对的结果。"/>
+      <Field
+        label={label}
+        htmlFor={fieldId}
+        required
+        error={issue || undefined}
+        reserveMessageSlot
+        messageId={fieldId + "-msg"}
+        hint={
+          strictLength
+            ? "写清适合交给它的任务和可核对的结果。建议 24–110 字，模型名本身说明不了用途。"
+            : "写清它适合解决什么场景和用法，方便他人在市场卡片一眼看懂（建议 24–110 字）。"
+        }
+      >
+        <textarea id={fieldId} ref={field} rows={4} className="sp-input" value={value} onChange={event => edit(event.target.value)}
+          aria-invalid={!!issue} aria-describedby={fieldId + "-msg"} placeholder="写清它适合解决什么任务、能带来什么可核对的结果。"/>
       </Field>
-      <div className="market-purpose-hint" id={fieldId + "-hint"}>
-        <span>{strictLength ? "写清适合交给它的任务和可核对的结果。建议 24–110 字，模型名本身说明不了用途。" : "写清它适合解决什么场景和用法，方便他人在市场卡片一眼看懂（建议 24–110 字）。"}</span>
-        <span className={issue ? "market-issue" : undefined}>{purpose.count} / 240 字</span>
+      <div className="market-purpose-hint">
+        <span className={issue ? "market-purpose-count market-purpose-count--error" : "market-purpose-count"}>
+          {purpose.count} / 240 字
+        </span>
       </div>
-      {issue && <p className="market-issue" role="alert">{issue}</p>}
       <div className="market-actions market-purpose-actions">
         {available && !generating && (
           <Button type="button" size="small" className="market-ai-btn" disabled={cancelling} onClick={() => void generate()}>
@@ -178,7 +193,10 @@ export function MarketPurposeField({ draftKey, formVersion, publicTemplate, publ
         <Button type="button" size="small" onClick={() => {
           setAttempted(true);
           if (purpose.count) setShowDraft(true);
-          else field.current?.focus();
+          else {
+            toast.push({ tone: "error", text: "请先填写用途说明，再预览市场详情效果。" });
+            field.current?.focus();
+          }
         }}>预览市场卡片效果</Button>
       </div>
       {available === false && <p className="market-purpose-hint">当前本机未配置受限纯文本总结能力，请直接手动填写用途说明。</p>}
@@ -187,6 +205,5 @@ export function MarketPurposeField({ draftKey, formVersion, publicTemplate, publ
         <Button size="small" onClick={() => edit(suggestion)}>采用这段建议</Button>
       </section>}
     </>}
-    {message && <p className="market-purpose-hint" role="status">{message}</p>}
   </div>;
 }

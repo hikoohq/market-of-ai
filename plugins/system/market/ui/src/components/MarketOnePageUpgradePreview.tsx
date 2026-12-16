@@ -10,8 +10,11 @@ import {
   isInlineDataImageUri,
   marketPin,
   resolveAvatarSrc,
+  slugifyHikooId,
+  usePaperToast,
   useUiBridge,
   useUiLocale,
+  validateHikooIdInput,
 } from "@hikoo-core/ai-weaver-ui/react";
 import {
   assessmentSubjectType,
@@ -147,12 +150,15 @@ function buildPreviewRequest(pin: MarketPin, options: MarketInstallOptions): Mar
 
 function nextSeparateLocalId(existingIds: readonly string[], fallbackBase: string): string {
   const taken = new Set(existingIds);
-  const base = existingIds[0] ?? fallbackBase;
-  for (let n = 2; n <= 99; n += 1) {
-    const candidate = `${base}-${n}`;
-    if (!taken.has(candidate)) return candidate;
+  const rawBase = existingIds[0] ?? fallbackBase;
+  const base = slugifyHikooId(rawBase, { fallbackPrefix: "item" });
+  for (let n = 2; n <= 999; n += 1) {
+    const suffix = `-${n}`;
+    const stem = base.slice(0, Math.max(1, 64 - suffix.length)).replace(/-+$/, "") || "item";
+    const candidate = `${stem}${suffix}`;
+    if (!taken.has(candidate) && validateHikooIdInput(candidate, { required: true }).valid) return candidate;
   }
-  return `${base}-copy`;
+  return slugifyHikooId(`${base}-copy`, { fallbackPrefix: "item", existingIds: taken });
 }
 
 function isUpgradeAvatarFieldPath(path: string): boolean {
@@ -455,6 +461,7 @@ export function MarketOnePageUpgradePreview({
   onViewLocalIdentity,
 }: MarketOnePageUpgradePreviewProps) {
   const bridge = useUiBridge();
+  const toast = usePaperToast();
   const en = useUiLocale().startsWith("en");
 
   const [options, setOptions] = useState<MarketInstallOptions>(() =>
@@ -471,7 +478,6 @@ export function MarketOnePageUpgradePreview({
   const [phase, setPhase] = useState<ExecutionPhase>("preview");
   const [executionResult, setExecutionResult] = useState<MarketInstallResult>();
   const [executionError, setExecutionError] = useState("");
-  const [recommendNotice, setRecommendNotice] = useState("");
   const [customModelMode, setCustomModelMode] = useState<Record<string, boolean>>({});
   const [customModelDrafts, setCustomModelDrafts] = useState<Record<string, string>>({});
   const [collisionMemory, setCollisionMemory] = useState<Record<string, RememberedCollision>>({});
@@ -481,6 +487,8 @@ export function MarketOnePageUpgradePreview({
 
   const applyingRef = useRef(false);
   const firstLoadRef = useRef(true);
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
   const recommendActiveRef = useRef(false);
   const pendingRecommendRoundsRef = useRef(0);
   const optionsRef = useRef(options);
@@ -610,17 +618,19 @@ export function MarketOnePageUpgradePreview({
             pendingRecommendRoundsRef.current = 0;
             const stats = countInitialSelectionSlots(next.initialSelections);
             if (stats.missing > 0) {
-              setRecommendNotice(
-                en
+              toast.push({
+                tone: "warn",
+                text: en
                   ? `Filled available recommendations. ${stats.missing} slot(s) had no local match — please select manually.`
                   : `已填入本机可用的模板推荐项；仍有 ${stats.missing} 项在本机无自动推荐，请手动补选。`,
-              );
+              });
             } else {
-              setRecommendNotice(
-                en
+              toast.push({
+                tone: "ok",
+                text: en
                   ? "Filled with template recommendations. You can still adjust any item before confirming."
                   : "已按模板推荐填入全部可用项，确认前仍可逐项修改。",
-              );
+              });
             }
           } else if (recommendActiveRef.current) {
             recommendActiveRef.current = false;
@@ -631,7 +641,11 @@ export function MarketOnePageUpgradePreview({
           if (alive) {
             recommendActiveRef.current = false;
             pendingRecommendRoundsRef.current = 0;
-            setPreviewError(errorText(failure));
+            const msg = errorText(failure);
+            setPreviewError(msg);
+            if (previewRef.current) {
+              toast.push({ tone: "error", title: en ? "Could not compute preview" : "预览计算失败", text: msg });
+            }
           }
         })
         .finally(() => {
@@ -724,7 +738,6 @@ export function MarketOnePageUpgradePreview({
   const cancelPendingRecommend = () => {
     recommendActiveRef.current = false;
     pendingRecommendRoundsRef.current = 0;
-    setRecommendNotice("");
   };
 
   const handleFillRecommended = useCallback(() => {
@@ -735,23 +748,23 @@ export function MarketOnePageUpgradePreview({
     if (applied.filledCount > 0) {
       recommendActiveRef.current = true;
       pendingRecommendRoundsRef.current = 3;
-      setRecommendNotice("");
       setOptions(cleanInstallOptions(applied.next));
     } else {
       recommendActiveRef.current = false;
       pendingRecommendRoundsRef.current = 0;
       const stats = countInitialSelectionSlots(preview.initialSelections);
-      setRecommendNotice(
-        stats.missing > 0
+      toast.push({
+        tone: stats.missing > 0 ? "warn" : "info",
+        text: stats.missing > 0
           ? en
             ? `No automatic local match found for the remaining ${stats.missing} slot(s). Please select them manually.`
             : `剩余 ${stats.missing} 项在本机未匹配到可自动填入的推荐值，请手动选择。`
           : en
             ? "All recommended selections are already filled."
             : "全部可推荐项已填入。",
-      );
+      });
     }
-  }, [en, loadingPreview, preview?.initialSelections]);
+  }, [en, loadingPreview, preview?.initialSelections, toast]);
 
   const updateIdentityBinding = useCallback(
     (depMarketId: string, value: MarketTemplateIdentityBindingChoice | null) => {
@@ -984,7 +997,6 @@ export function MarketOnePageUpgradePreview({
       if (!bridge || uninstalling) return;
       setUninstalling(true);
       onBusy(true);
-      setPreviewError("");
       try {
         await bridge.invoke("core.identities.remove", { identity: id, removeBrowsers });
         await bridge.invoke("market.adopted.forget", { type: "identity_template", localId: id }).catch(() => undefined);
@@ -992,15 +1004,16 @@ export function MarketOnePageUpgradePreview({
         setRemoveBrowsers(false);
         setOptions({});
         setAttempt((v) => v + 1);
+        toast.push({ tone: "ok", text: en ? `Removed local identity “${id}”.` : `已卸载本机身份「${id}」。` });
         onApplied?.();
       } catch (failure) {
-        setPreviewError(errorText(failure));
+        toast.push({ tone: "error", text: errorText(failure) });
       } finally {
         setUninstalling(false);
         onBusy(false);
       }
     },
-    [bridge, onApplied, onBusy, removeBrowsers, uninstalling],
+    [bridge, en, onApplied, onBusy, removeBrowsers, toast, uninstalling],
   );
 
   const busy = phase === "applying" || uninstalling;
@@ -2265,12 +2278,6 @@ export function MarketOnePageUpgradePreview({
             </div>
           )}
 
-          {recommendNotice && (
-            <p className="mup-recommend-notice" role="status">
-              {recommendNotice}
-            </p>
-          )}
-
           {(targetType === "group_template" || targetType === "secretary_template") && (
             <p className="mup-scope-note">
               {targetType === "group_template"
@@ -2381,7 +2388,7 @@ export function MarketOnePageUpgradePreview({
           </div>
         )}
 
-        {previewError && (
+        {previewError && !preview && (
           <div className="mup-callout mup-callout--error" role="alert">
             <strong>{en ? "Could not compute preview" : "预览计算失败"}</strong>
             <p>{previewError}</p>

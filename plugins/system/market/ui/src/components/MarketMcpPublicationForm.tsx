@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@hikoo-core/ai-weaver-ui/react";
 import type { IdentityPublicationSource } from "../../../src/market-identity-publication.js";
 import type { McpPublicationDraft, McpPublicationForm as McpForm, McpPublicationInspection } from "../../../src/market-mcp-publication.js";
 import type { PublicationTaxonomy } from "../../../src/market-publication.js";
 import type { PurposeFieldContext } from "./MarketPurposeField.js";
-import { FILESYSTEM_OPTIONS, PublicationMetadata, PublicationSource, PublicationTextArea, PublicTagsField, SelectField, SubmitForm, TextField } from "./MarketPublicationForms.js";
+import { FILESYSTEM_OPTIONS, PublicationMetadata, PublicationSource, PublicationTextArea, PublicTagsField, SelectField, SubmitForm, TextField, validatePublicationSlugField } from "./MarketPublicationForms.js";
 
 type Source = McpForm["source"];
 type Carrier = NonNullable<Source["carrier"]>;
@@ -14,12 +14,17 @@ const sourceHints = { remote: "https://mcp.example.com/v1/mcp", npm: "@scope/pac
 const carrierName = (carrier: Carrier) => "remote_url" in carrier ? `${carrier.remote_type} · ${carrier.remote_url}`
   : `${carrier.package_type ?? "软件包"} · ${carrier.package_identifier}@${carrier.package_version}`;
 
-function Bindings({ rows, stdio, onChange }: { rows: McpForm["bindings"]; stdio: boolean; onChange: (rows: McpForm["bindings"]) => void }) {
+function Bindings({ rows, stdio, onChange, idPrefix, showErrors }: {
+  rows: McpForm["bindings"]; stdio: boolean; onChange: (rows: McpForm["bindings"]) => void; idPrefix: string; showErrors: boolean;
+}) {
   return <fieldset className="market-pub-subcard"><legend>{stdio ? "环境变量" : "HTTP 请求头"}</legend>
     {rows.map((row, index) => {
       const update = (patch: Partial<typeof row>) => onChange(rows.map((value, i) => i === index ? { ...value, ...patch } : value));
+      const rowNameError = showErrors && !row.name.trim()
+        ? (stdio ? "请填写环境变量名。" : "请填写请求头名。")
+        : undefined;
       return <div className="market-pub-grid" key={index}>
-        <TextField label={stdio ? "环境变量名" : "请求头名"} value={row.name} required onChange={name => update({ name })}/>
+        <TextField id={`${idPrefix}-binding-${index}`} label={stdio ? "环境变量名" : "请求头名"} value={row.name} required error={rowNameError} reserveMessageSlot onChange={name => update({ name })}/>
         {!row.secret && <TextField label="公开固定值" value={row.value} onChange={value => update({ value })}/>}
         <div className="market-actions" style={{ marginTop: 0, alignItems: "center" }}>
           <label className="market-check"><input type="checkbox" checked={row.secret} onChange={event => update({
@@ -39,6 +44,15 @@ export function McpPublicationForm({ draft, sources, taxonomy, signedIn, busy, s
   onInspect: (source: Omit<Source, "carrier">) => Promise<McpPublicationInspection | undefined>;
 }) {
   const { form } = draft, { source } = form;
+  const idPrefix = useId();
+  const [showErrors, setShowErrors] = useState(false);
+  const nameId = `${idPrefix}-name`;
+  const slugId = `${idPrefix}-slug`;
+  const slugSummaryId = `${idPrefix}-slug-summary`;
+  const versionId = `${idPrefix}-version`;
+  const sourceRefId = `${idPrefix}-source-ref`;
+  const commandId = `${idPrefix}-command`;
+  const urlId = `${idPrefix}-url`;
   const [checked, setChecked] = useState<McpPublicationInspection>();
   const edit = (patch: Partial<McpForm>) => onChange({ ...form, ...patch });
   const stdio = form.transport === "stdio";
@@ -81,13 +95,41 @@ export function McpPublicationForm({ draft, sources, taxonomy, signedIn, busy, s
       summary: form.summary,
     },
   };
-  const ready = signedIn && hasLicense && form.categories.length > 0 && !!form.summary.trim() && !!source.reference &&
+  const ready = signedIn && hasLicense && form.categories.length > 0 && !!form.summary.trim() &&
     (source.origin !== "mcp-registry" || !!source.carrier);
-  return <SubmitForm busy={busy} signedIn={signedIn} ready={ready} onPreview={onPreview}>
+  const sourceRefError = showErrors && !source.reference.trim() ? "请填写包名或服务地址。" : undefined;
+  const commandError = showErrors && stdio && !form.command.trim() ? "请填写可执行命令。" : undefined;
+  const urlError = showErrors && !stdio && !form.url.trim() ? "请填写服务地址 URL。" : undefined;
+  return <SubmitForm
+    busy={busy}
+    signedIn={signedIn}
+    ready={ready}
+    validateBeforePreview={() => {
+      setShowErrors(true);
+      if (!form.name.trim()) return { fieldId: nameId, message: "请填写名称。" };
+      if (!form.version.trim()) return { fieldId: versionId, message: "请填写版本号。" };
+      const slugIssue = validatePublicationSlugField(form.slug, { slugId, slugSummaryId, slugConflict });
+      if (slugIssue) return slugIssue;
+      if (!source.reference.trim()) return { fieldId: sourceRefId, message: "请填写包名或服务地址。" };
+      if (stdio && !form.command.trim()) return { fieldId: commandId, message: "请填写可执行命令。" };
+      if (!stdio && !form.url.trim()) return { fieldId: urlId, message: "请填写服务地址 URL。" };
+      for (let i = 0; i < form.bindings.length; i += 1) {
+        if (!form.bindings[i].name.trim()) {
+          return {
+            fieldId: `${idPrefix}-binding-${i}`,
+            message: stdio ? `请填写第 ${i + 1} 项环境变量名。` : `请填写第 ${i + 1} 项请求头名。`,
+          };
+        }
+      }
+      return null;
+    }}
+    onPreview={onPreview}
+  >
     <fieldset className="market-pub-card" disabled={busy}><legend>发布内容</legend>
       <PublicationSource label="选择本机 MCP" disabled={busy} localId={draft.localId} sources={sources} onSelect={localId => { setChecked(undefined); onSelect(localId); }}/>
       <PublicationMetadata value={form} taxonomy={taxonomy} onChange={edit} disabled={busy} slugConflict={slugConflict} purpose={purpose}
-        extraRow={<TextField label="版本" required value={form.version} onChange={version => edit({ version })}/>}/>
+        nameId={nameId} slugId={slugId} slugSummaryId={slugSummaryId} showErrors={showErrors} draftKey={draftKey} fallbackPrefix="mcp"
+        extraRow={<TextField id={versionId} label="版本" required reserveMessageSlot error={showErrors && !form.version.trim() ? "请填写版本号。" : undefined} value={form.version} onChange={version => edit({ version })}/>}/>
     </fieldset>
     <fieldset className="market-pub-card" disabled={busy}><legend>公开来源</legend>
       <div className="market-pub-grid">
@@ -97,7 +139,7 @@ export function McpPublicationForm({ draft, sources, taxonomy, signedIn, busy, s
             setChecked(undefined);
             edit({ source: { origin: origin as Source["origin"], reference: "" } });
           }}/>
-        <TextField label="包名或服务地址" required value={source.reference} placeholder={sourceHints[source.origin]} onChange={reference => {
+        <TextField id={sourceRefId} label="包名或服务地址" required error={sourceRefError} reserveMessageSlot value={source.reference} placeholder={sourceHints[source.origin]} onChange={reference => {
           setChecked(undefined);
           edit({ source: { origin: source.origin, reference } });
         }}/>
@@ -129,16 +171,16 @@ export function McpPublicationForm({ draft, sources, taxonomy, signedIn, busy, s
             edit({ transport, bindings: stdio === (transport === "stdio") ? form.bindings : [] });
           }}/>
         {stdio ? (
-          <TextField label="可执行命令" required value={form.command} placeholder="例如 npx" onChange={command => edit({ command })}/>
+          <TextField id={commandId} label="可执行命令" required error={commandError} reserveMessageSlot value={form.command} placeholder="例如 npx" onChange={command => edit({ command })}/>
         ) : (
-          <TextField label="服务地址 URL" required value={form.url} onChange={url => edit({ url })}/>
+          <TextField id={urlId} label="服务地址 URL" required error={urlError} reserveMessageSlot value={form.url} onChange={url => edit({ url })}/>
         )}
       </div>
       {stdio && <>
         <PublicationTextArea label="启动参数（每行一个）" value={form.args} onChange={args => edit({ args })}/>
         <TextField label="工作目录" value={form.cwd} placeholder="${WORKSPACE_DIR}" onChange={cwd => edit({ cwd })}/>
       </>}
-      <Bindings rows={form.bindings} stdio={stdio} onChange={bindings => edit({ bindings })}/>
+      <Bindings rows={form.bindings} stdio={stdio} idPrefix={idPrefix} showErrors={showErrors} onChange={bindings => edit({ bindings })}/>
       <PublicTagsField values={tagList} userTags={selectedSource?.userTags} disabled={busy}
         onChange={next => edit({ tags: next.join(", ") })}/>
     </fieldset>

@@ -180,27 +180,37 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
     } catch (failure) {
       if (seq === request.current) {
         const message = errorText(failure);
-        setLoadError(message);
         if (refresh && !catalogRef.current) {
           try {
             const cached = await bridge.invoke<MarketCatalogView>("market.list", { refresh: false });
             if (seq === request.current && cached) {
               catalogRef.current = cached;
               setCatalog(cached);
+              setLoadError("");
               void reloadAdopted(false);
             }
           } catch {
             // Keep primary refresh error visible when no local cache exists.
           }
         }
-        if (manual) {
-          toast.push({
-            tone: "warn",
-            title: en ? "Refresh failed" : "目录刷新失败",
-            text: catalogRef.current
-              ? (en ? `${message} Showing cached catalog.` : `${message} 当前仍显示本地缓存。`)
-              : message,
-          });
+        if (catalogRef.current) {
+          setLoadError("");
+          if (manual || refresh) {
+            toast.push({
+              tone: "warn",
+              title: en ? "Refresh failed" : "目录刷新失败",
+              text: en ? `${message} Showing cached catalog.` : `${message} 当前仍显示本地缓存。`,
+            });
+          }
+        } else {
+          setLoadError(message);
+          if (manual) {
+            toast.push({
+              tone: "warn",
+              title: en ? "Refresh failed" : "目录刷新失败",
+              text: message,
+            });
+          }
         }
       }
     } finally {
