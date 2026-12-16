@@ -473,7 +473,10 @@ export class AntigravityBridgeHost {
       return {
         jsonrpc: "2.0",
         id,
-        error: { code: -32000, message: "No active Hikoo session is bound to this Antigravity conversation." },
+        error: {
+          code: -32000,
+          message: `No active Hikoo session is bound to this Antigravity conversation. If this is an Antigravity CLI session, use the session-scoped MCP server (e.g. "${channel.name}-session") instead.`,
+        },
       };
     }
 

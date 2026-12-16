@@ -1,11 +1,17 @@
 import * as assert from "node:assert/strict";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  createAntigravityCliAdapter, isSupportedAntigravityCliVersion, parseAntigravityCliVersion,
-  parseAntigravityModels, splitAntigravityModelEffort,
+  appendAntigravityMcpMappingPrompt,
+  createAntigravityCliAdapter,
+  disambiguateAntigravityMcpServers,
+  isSupportedAntigravityCliVersion,
+  parseAntigravityCliVersion,
+  parseAntigravityModels,
+  readReservedMcpServerNames,
+  splitAntigravityModelEffort,
 } from "./index.js";
 
 const MODELS_JSON = JSON.stringify({
@@ -60,8 +66,9 @@ test("agy usage refresh runs only on explicit request and projects independent s
 });
 
 function fakeScript(argvFile: string, stateFile: string,
-  options: { acpHelp?: boolean; modelsOutput?: string; modelsExit?: number } = {}) {
+  options: { acpHelp?: boolean; modelsOutput?: string; modelsExit?: number; antigravitySystemPrompt?: boolean } = {}) {
   const acpHelp = options.acpHelp !== false;
+  const agySystemPrompt = options.antigravitySystemPrompt === true;
   return `#!${process.execPath}
 import { writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
@@ -77,7 +84,7 @@ else {
 const { JsonRpcPeer, LineTransport } = await import(${JSON.stringify(import.meta.resolve("@hikoo-core/ai-tide-core"))});
 const peer = new JsonRpcPeer(new LineTransport({ input: process.stdin, output: process.stdout }));
 const sessionId = "fixture-agy";
-const state = { model: "gemini-3-flash", thoughtLevel: "low", calls: [], modelAttempts: [] };
+const state = { model: "gemini-3-flash", thoughtLevel: "low", calls: [], modelAttempts: [], opened: null };
 const thoughtLevels = (model) => model === "gemini-3-flash"
   ? ["low", "medium"] : ["low", "medium", "high", "xhigh", "max"];
 const configOptions = () => [
@@ -91,8 +98,16 @@ const configOptions = () => [
 ];
 const save = () => writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify(state));
 save();
-peer.onRequest("initialize", () => ({ protocolVersion: 1, agentCapabilities: {}, authMethods: [] }));
-peer.onRequest("session/new", () => ({ sessionId, configOptions: configOptions() }));
+peer.onRequest("initialize", () => ({
+  protocolVersion: 1,
+  agentCapabilities: ${agySystemPrompt ? "{ _meta: { antigravity: { systemPrompt: { append: true } } } }" : "{}"},
+  authMethods: [],
+}));
+peer.onRequest("session/new", (params) => {
+  state.opened = params;
+  save();
+  return { sessionId, configOptions: configOptions() };
+});
 peer.onRequest("session/set_config_option", ({ configId, value }) => {
   if (configId === "model") {
     state.modelAttempts.push(value);
@@ -116,7 +131,8 @@ peer.onRequest("session/set_config_option", ({ configId, value }) => {
 });
 peer.onRequest("session/prompt", async () => {
   const outcomes = [];
-  for (const name of ["mcp__team__echo", "shell"]) {
+  const firstServer = state.opened?.mcpServers?.[0]?.name || "team";
+  for (const name of ["mcp__" + firstServer + "__echo", "shell"]) {
     const options = ["allow_always", "allow_once", "reject_always", "reject_once"].map(kind => ({ kind, optionId: kind }));
     const outcome = await peer.call("session/request_permission", {
       sessionId, toolCall: { toolCallId: name, name }, options,
@@ -132,7 +148,7 @@ peer.onRequest("session/prompt", async () => {
 }
 
 async function fakeAgy(t: { after(callback: () => unknown): void },
-  options: { acpHelp?: boolean; modelsOutput?: string; modelsExit?: number } = {}) {
+  options: { acpHelp?: boolean; modelsOutput?: string; modelsExit?: number; antigravitySystemPrompt?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "hikoo-agy-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const argvFile = join(root, "argv.txt");
@@ -297,5 +313,78 @@ test("antigravity-cli resolves ACP permissions with one-time decisions", async t
       }
       if (name === "default") assert.equal(await session.fileSize?.(), null);
     });
+  }
+});
+
+test("antigravity-cli disambiguates MCP server names colliding with global or workspace mcp_config.json", async (t) => {
+  const fixture = await fakeAgy(t, { antigravitySystemPrompt: true });
+  const globalDir = join(fixture.root, ".gemini", "config");
+  const workspaceAgentsDir = join(fixture.root, ".agents");
+  await mkdir(globalDir, { recursive: true });
+  await mkdir(workspaceAgentsDir, { recursive: true });
+  await writeFile(
+    join(globalDir, "mcp_config.json"),
+    `\uFEFF{
+      // Global Desktop bridge servers
+      "mcpServers": {
+        "hikoo-secretary": { "command": "node", "args": ["bridge.js"], "url": "https://example.com/a, }" },
+        "hikoo-group-chat": { "command": "node" }, /* block comment */
+        "hikoo-group-chat-session": { "command": "node" },
+      },
+    }`,
+    "utf8",
+  );
+  await writeFile(
+    join(workspaceAgentsDir, "mcp_config.json"),
+    JSON.stringify({ mcpServers: { "ws-tool": { command: "node" } } }),
+    "utf8",
+  );
+
+  const reserved = await readReservedMcpServerNames([
+    join(globalDir, "mcp_config.json"),
+    join(workspaceAgentsDir, "mcp_config.json"),
+    join(fixture.root, "missing.json"),
+  ]);
+  assert.deepEqual([...reserved].sort(), ["hikoo-group-chat", "hikoo-group-chat-session", "hikoo-secretary", "ws-tool"]);
+
+  const mapped = disambiguateAntigravityMcpServers([
+    { name: "hikoo-secretary", transport: "stdio", command: process.execPath },
+    { name: "hikoo-group-chat", transport: "stdio", command: process.execPath },
+    { name: "clean-tool", transport: "stdio", command: process.execPath },
+  ], reserved);
+  assert.deepEqual(mapped.mcpServers?.map((s) => s.name), [
+    "hikoo-secretary-session",
+    "hikoo-group-chat-session-2",
+    "clean-tool",
+  ]);
+  assert.deepEqual(mapped.renames, [
+    { from: "hikoo-secretary", to: "hikoo-secretary-session" },
+    { from: "hikoo-group-chat", to: "hikoo-group-chat-session-2" },
+  ]);
+  assert.equal(appendAntigravityMcpMappingPrompt("Base", []), "Base");
+  assert.match(appendAntigravityMcpMappingPrompt("Base", mapped.renames) ?? "", /"hikoo-secretary" -> call MCP server "hikoo-secretary-session"/);
+
+  const session = await createAntigravityCliAdapter().openSession({
+    entryPath: fixture.script,
+    cwd: fixture.root,
+    action: "new",
+    permissionMode: "read-only",
+    environment: { homeDir: fixture.root },
+    systemPrompt: "Secretary persona",
+    mcpServers: [{ name: "hikoo-secretary", transport: "stdio", command: process.execPath }],
+  });
+  try {
+    const state = JSON.parse(await readFile(fixture.stateFile, "utf8"));
+    assert.deepEqual(state.opened?.mcpServers?.map((s: { name: string }) => s.name), ["hikoo-secretary-session"]);
+    assert.equal(state.opened?.systemPrompt, undefined);
+    const appended = state.opened?._meta?.antigravity?.systemPrompt?.append;
+    assert.equal(typeof appended, "string");
+    assert.match(appended, /^Secretary persona\n\n\[Hikoo MCP Server Name Mapping\]/);
+    assert.match(appended, /"hikoo-secretary" -> call MCP server "hikoo-secretary-session"/);
+    const result = await session.send("Check renamed MCP permissions");
+    assert.equal(result.complete, true);
+    assert.deepEqual(JSON.parse(result.text ?? ""), ["allow_once", "reject_once"]);
+  } finally {
+    await session.close();
   }
 });

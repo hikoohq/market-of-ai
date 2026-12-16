@@ -86,7 +86,10 @@ function fallbackResponse(rpc: Record<string, unknown>): Record<string, unknown>
   return {
     jsonrpc: "2.0",
     id,
-    error: { code: -32000, message: "No active Hikoo session is attached to this conversation." },
+    error: {
+      code: -32000,
+      message: `No active Hikoo session is attached to this conversation. If this is an Antigravity CLI session, use the session-scoped MCP server (e.g. "${serverName}-session") instead.`,
+    },
   };
 }
 

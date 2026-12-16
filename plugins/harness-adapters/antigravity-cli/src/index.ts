@@ -1,4 +1,5 @@
 import { prepareTuiMcpProfile, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -190,6 +191,126 @@ export function splitAntigravityModelEffort(model: string): { model: string; eff
   return { model: trimmed };
 }
 
+export interface AntigravityMcpRename {
+  readonly from: string;
+  readonly to: string;
+}
+
+function stripJsonCommentsAndTrailingCommas(raw: string): string {
+  let noComments = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    const next = raw[i + 1];
+    if (inString) {
+      noComments += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === "\"") inString = false;
+      continue;
+    }
+    if (ch === "\"") {
+      inString = true;
+      noComments += ch;
+    } else if (ch === "/" && next === "/") {
+      i += 1;
+      while (i + 1 < raw.length && raw[i + 1] !== "\n") i += 1;
+    } else if (ch === "/" && next === "*") {
+      i += 1;
+      while (i + 1 < raw.length && !(raw[i + 1] === "*" && raw[i + 2] === "/")) i += 1;
+      i += 2;
+    } else {
+      noComments += ch;
+    }
+  }
+  let out = "";
+  inString = false;
+  escaped = false;
+  for (let i = 0; i < noComments.length; i++) {
+    const ch = noComments[i];
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === "\"") inString = false;
+      continue;
+    }
+    if (ch === "\"") {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < noComments.length && /\s/.test(noComments[j])) j += 1;
+      if (noComments[j] === "}" || noComments[j] === "]") continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/** 读取 agy 会提前占名的全局/工作区 mcp_config.json 服务器名集合（兼容注释与尾随逗号）。 */
+export async function readReservedMcpServerNames(configPaths: readonly string[]): Promise<Set<string>> {
+  const reserved = new Set<string>();
+  for (const configPath of new Set(configPaths.filter(Boolean))) {
+    const raw = await readFile(configPath, "utf8").catch(() => "");
+    if (!raw.trim()) continue;
+    try {
+      const parsed = asRecord(JSON.parse(stripJsonCommentsAndTrailingCommas(raw.replace(/^\uFEFF/, ""))));
+      const servers = asRecord(parsed?.mcpServers);
+      if (!servers) continue;
+      for (const name of Object.keys(servers)) {
+        if (name.trim()) reserved.add(name);
+      }
+    } catch {
+      // Ignore malformed external config files; agy will handle them independently.
+    }
+  }
+  return reserved;
+}
+
+/** 避免 ACP 会话级 MCP 与 mcp_config.json 重名被 agy 追加随机指纹后缀，改用稳定可预测名称。 */
+export function disambiguateAntigravityMcpServers(
+  servers: HarnessSessionOptions["mcpServers"],
+  reservedNames: ReadonlySet<string>,
+): { mcpServers: HarnessSessionOptions["mcpServers"]; renames: AntigravityMcpRename[] } {
+  if (!servers?.length || reservedNames.size === 0) return { mcpServers: servers, renames: [] };
+  const used = new Set(reservedNames);
+  for (const server of servers) {
+    if (server.name && !reservedNames.has(server.name)) used.add(server.name);
+  }
+  const renames: AntigravityMcpRename[] = [];
+  const next = servers.map((server) => {
+    if (!server.name || !reservedNames.has(server.name)) return server;
+    let candidate = `${server.name}-session`;
+    let suffix = 2;
+    while (used.has(candidate)) {
+      candidate = `${server.name}-session-${suffix++}`;
+    }
+    used.add(candidate);
+    renames.push({ from: server.name, to: candidate });
+    return { ...server, name: candidate };
+  });
+  return { mcpServers: renames.length ? next : servers, renames };
+}
+
+export function appendAntigravityMcpMappingPrompt(
+  systemPrompt: string | undefined,
+  renames: readonly AntigravityMcpRename[],
+): string | undefined {
+  if (!renames.length) return systemPrompt;
+  const block = [
+    "[Hikoo MCP Server Name Mapping]",
+    "In this Antigravity CLI session, the following session-bound MCP server(s) are mounted under disambiguated names to avoid colliding with global/workspace mcp_config.json entries (such as Antigravity Desktop bridges that are unbound here):",
+    ...renames.map(({ from, to }) => `- "${from}" -> call MCP server "${to}" (do NOT call the unbound "${from}")`),
+    "Whenever instructions or rules refer to the original server name(s) above, invoke the mapped server name(s) instead.",
+  ].join("\n");
+  const trimmed = systemPrompt?.trim();
+  return trimmed ? `${trimmed}\n\n${block}` : block;
+}
+
 export class AntigravityCliAdapter implements HarnessAdapter {
   private readonly auth = new AntigravityAuthController(ANTIGRAVITY_CLI_TARGET_ID, (environment) => agyEnv(environment));
   private readonly readManualQuota = manualQuotaReader(["usage", "--json"], parseAgyQuota,
@@ -333,7 +454,15 @@ export class AntigravityCliAdapter implements HarnessAdapter {
       const selection = rawModel ? splitAntigravityModelEffort(rawModel) : undefined;
       const rawEffort = options.reasoningEffort?.trim();
       const effort = rawEffort && rawEffort !== "default" ? rawEffort : selection?.effort;
-      const configured = new Set((options.mcpServers ?? []).map((server) => server.name).filter(Boolean));
+      const reservedMcpNames = options.mcpServers?.length
+        ? await readReservedMcpServerNames([
+            join(plan.env.HOME, ".gemini", "config", "mcp_config.json"),
+            join(plan.cwd, ".agents", "mcp_config.json"),
+          ])
+        : new Set<string>();
+      const { mcpServers, renames } = disambiguateAntigravityMcpServers(options.mcpServers, reservedMcpNames);
+      const effectiveSystemPrompt = appendAntigravityMcpMappingPrompt(options.systemPrompt, renames);
+      const configured = new Set((mcpServers ?? []).map((server) => server.name).filter(Boolean));
       const restricted = options.assessmentWorkspace || options.omitTools;
       const permissionPolicy = restricted || options.permissionMode === "read-only" ? "reject" : "allow-once";
       const session = await openAcpSession(connection, {
@@ -342,10 +471,10 @@ export class AntigravityCliAdapter implements HarnessAdapter {
         cwd: plan.cwd,
         resume: options.action === "resume",
         nativeSessionId: options.nativeSessionId,
-        rawMcpServers: options.mcpServers,
+        rawMcpServers: mcpServers,
         mcpEnv: plan.env,
         mcpExtraDirs: commonCliExtraDirs(),
-        systemPrompt: options.systemPrompt,
+        systemPrompt: effectiveSystemPrompt,
         extraDirs: options.extraDirs,
         model: selection && { model: selection.model },
         reasoningEffort: effort,
