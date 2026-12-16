@@ -346,15 +346,18 @@ export class AntigravityCliAdapter implements HarnessAdapter {
   readonly capabilities = CAPABILITIES;
   readonly loginSharing = "relogin" as const;
 
-  async resolveLocation({ harnessDir, identityProfileDir }: HarnessLocationOptions) {
-    const isolated = Boolean(identityProfileDir || harnessDir);
-    const homeDir = identityProfileDir ?? harnessDir ?? homedir();
-    const tempDir = isolated ? join(homeDir, "tmp") : undefined;
+  async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
+    const isolatedRoot = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = Boolean(isolatedRoot);
+    const homeDir = isolatedRoot ?? homedir();
+    const tempBase = harnessDir ?? isolatedRoot;
+    const tempDir = tempBase ? join(tempBase, "tmp") : undefined;
     return {
       nativeDir: NATIVE_DIR,
       environment: {
         homeDir,
-        ...(isolated ? { dataDir: homeDir, tempDir } : {}),
+        ...(isolated ? { dataDir: homeDir } : {}),
+        ...(tempDir ? { tempDir } : {}),
         env: { HOME: homeDir, ...(tempDir ? { TMPDIR: tempDir } : {}) },
       },
     };

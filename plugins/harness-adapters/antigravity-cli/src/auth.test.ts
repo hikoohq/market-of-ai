@@ -25,6 +25,26 @@ test("antigravity-cli supports isolated terminal acp --login flow, detects isola
   // Native profile remains honest unknown; isolated account profile reports exact logged-out/logged-in.
   assert.deepEqual(await adapter.loginStatus({}), { state: "unknown" });
 
+  // Native-login project group member passes harnessDir without isolatedConfig/identityProfileDir:
+  // must keep native HOME (inheriting host agy auth) and isolate only TMPDIR.
+  const memberDir = join(root, "member-native");
+  await mkdir(memberDir, { recursive: true });
+  const memberLoc = await adapter.resolveLocation({ installation, harnessDir: memberDir });
+  assert.equal(memberLoc.environment.dataDir, undefined);
+  assert.equal(memberLoc.environment.tempDir, join(memberDir, "tmp"));
+  assert.equal(memberLoc.environment.env?.TMPDIR, join(memberDir, "tmp"));
+  assert.notEqual(memberLoc.environment.env?.HOME, memberDir);
+  assert.deepEqual(await adapter.loginStatus({ installation, environment: memberLoc.environment }), { state: "unknown" });
+
+  // Clean profile (isolatedConfig: true) isolates HOME and reports logged-out until credentials exist.
+  const cleanDir = join(root, "clean-isolated");
+  await mkdir(cleanDir, { recursive: true });
+  const cleanLoc = await adapter.resolveLocation({ installation, harnessDir: cleanDir, isolatedConfig: true });
+  assert.equal(cleanLoc.environment.homeDir, cleanDir);
+  assert.equal(cleanLoc.environment.dataDir, cleanDir);
+  assert.equal(cleanLoc.environment.env?.HOME, cleanDir);
+  assert.deepEqual(await adapter.loginStatus({ installation, environment: cleanLoc.environment }), { state: "logged-out" });
+
   const accountDir = join(root, "account-a");
   await mkdir(accountDir, { recursive: true });
   const loc = await adapter.resolveLocation({ installation, identityProfileDir: accountDir });
