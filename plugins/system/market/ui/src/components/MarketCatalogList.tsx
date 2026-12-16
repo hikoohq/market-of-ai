@@ -179,9 +179,21 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
     const scopedCatalog: MarketRows<T> = { ...catalog, items: bookmarkScopedItems };
     return buildCatalogFilters(scopedCatalog, activeBookmarkTags.length === 0 && quickField === "type" ? "type" : "", en, filter);
   }, [activeBookmarkTags.length, bookmarkScopedItems, catalog, en, filter, quickField]);
-  const baseTypeOptions = useMemo(
-    () => (catalog ? buildCatalogFilters({ ...catalog, items: bookmarkScopedItems }, "", en).find((f) => f.id === "type")?.options ?? [] : []),
-    [bookmarkScopedItems, catalog, en],
+  const hasMultipleCatalogTypes = useMemo(() => {
+    const seen = new Set<string>();
+    for (const item of bookmarkScopedItems) {
+      seen.add(item.type);
+      if (seen.size > 1) return true;
+    }
+    return false;
+  }, [bookmarkScopedItems]);
+  const typeOptions = useMemo(
+    () => filterFields.find((f) => f.id === "type")?.options ?? [],
+    [filterFields],
+  );
+  const typeTotalCount = useMemo(
+    () => typeOptions.reduce((sum, opt) => sum + (opt.count ?? 0), 0),
+    [typeOptions],
   );
   const toolbarFields = useMemo(() => filterFields.filter((f) => f.id !== "type"), [filterFields]);
   const activeTypes = filter.values.type ?? [];
@@ -258,7 +270,7 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
           listTitle={title}
           listCount={catalog && (items.length === catalog.items.length ? items.length : `${items.length}/${catalog.items.length}`)}
           listHeadingContent={
-            baseTypeOptions.length > 1 ? (
+            hasMultipleCatalogTypes ? (
               <div className="sp-market-type-bar" role="group" aria-label={en ? "Resource types" : "资源类型"}>
                 <button
                   type="button"
@@ -267,9 +279,9 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
                   onClick={() => selectType()}
                 >
                   <span>{en ? "All" : "全部"}</span>
-                  <span className="sp-market-type-count">{bookmarkScopedItems.length}</span>
+                  <span className="sp-market-type-count">{typeTotalCount}</span>
                 </button>
-                {baseTypeOptions.map((opt) => (
+                {typeOptions.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"

@@ -95,7 +95,29 @@
 .market-skill-diff pre, .market-skill-editor { font: var(--sp-text-data-small) var(--sp-font-mono); overflow-wrap: anywhere; white-space: pre-wrap; }
 .market-skill-diff pre { margin: 0; padding: 8px; border: 1px solid var(--sp-line); max-height: 240px; overflow: auto; }
 .market-skill-editor { width: 100%; min-height: 96px; resize: vertical; }
-.market-preview-container { height: 100%; min-height: 0; }
+.market-preview-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+.market-preview-container > .market-inspector {
+  height: auto;
+  flex: 1 0 auto;
+  overflow: visible;
+}
+.market-upstream-banner-wrap {
+  flex-shrink: 0;
+  padding: 14px clamp(14px, 2vw, 28px) 0;
+  min-width: 0;
+}
+.market-upstream-banner-wrap + .market-inspector {
+  padding-top: 12px;
+}
+.market-upstream-banner-wrap .market-upstream-card {
+  margin: 0;
+}
 
 .market-card-composition {
   overflow: hidden;
@@ -237,6 +259,14 @@
   font-size: var(--sp-text-data-small, var(--sp-text-meta));
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+.market-upstream-summary {
+  margin: 2px 0 0;
+  color: var(--sp-ink-2);
+  font-size: var(--sp-text-data-small, var(--sp-text-meta));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .market-upstream-note {

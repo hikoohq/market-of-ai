@@ -66,14 +66,17 @@ export function UpstreamCardAttribution({
 
 export function UpstreamDetailCard({
   attribution,
+  summary,
   en,
   openExternal,
 }: {
   attribution: UpstreamAttribution;
+  summary?: string;
   en: boolean;
   openExternal?: (url: string) => Promise<void>;
 }) {
   const linkLabel = attribution.repoLabel ?? (en ? "Upstream repository" : "上游仓库");
+  const cleanSummary = summary?.trim();
   return (
     <section className="market-upstream-card" aria-label={en ? "Upstream source" : "上游来源"}>
       <div className="market-upstream-card-head">
@@ -108,6 +111,7 @@ export function UpstreamDetailCard({
           </a>
         )}
       </div>
+      {cleanSummary && <p className="market-upstream-summary">{cleanSummary}</p>}
       <p className="market-upstream-note">{upstreamRecipeNote(en)}</p>
     </section>
   );

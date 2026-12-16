@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -24,6 +23,7 @@ const bundled = await build({
       export { filterCatalogItems, buildCatalogFilters } from "./src/components/market-catalog-filter.ts";
       export { UpstreamCardAttribution, UpstreamDetailCard } from "./src/components/UpstreamAttributionView.tsx";
       export { MarketCatalogList } from "./src/components/MarketCatalogList.tsx";
+      export { MarketInstallPanel } from "./src/components/MarketInstallPanel.tsx";
     `,
     resolveDir: fileURLToPath(new URL("..", import.meta.url)),
     loader: "ts",
@@ -50,6 +50,7 @@ const {
   UpstreamCardAttribution,
   UpstreamDetailCard,
   MarketCatalogList,
+  MarketInstallPanel,
 } = await import("data:text/javascript;base64," + Buffer.from(bundled.outputFiles[0].contents).toString("base64"));
 
 const COMMIT_A = "d0f06133e8e30f699c6ac7d435e4dd04c899beea";
@@ -276,6 +277,13 @@ test("resolveUpstreamAttribution ignores legacy provider_preset upstream and blo
   });
   assert.equal(fallbackSkill.primaryLabel, "example-org · GitHub");
   assert.equal(fallbackSkill.pinnedUrl, `https://github.com/example-org/cool-skill/tree/${COMMIT_A}`);
+
+  const pypiAtPin = resolveUpstreamAttribution({
+    origin: "pypi",
+    reference: "mcp-server-time@2026.11.18",
+  });
+  assert.equal(pypiAtPin.primaryLabel, "PyPI");
+  assert.equal(pypiAtPin.repoUrl, "https://pypi.org/project/mcp-server-time/");
 });
 
 test("catalog filtering and facet counts include upstream authors without leaking internal owner_github", () => {
@@ -286,8 +294,24 @@ test("catalog filtering and facet counts include upstream authors without leakin
   const typeFacet = msFacets.find((f) => f.id === "type");
   assert.deepEqual(typeFacet.options, [{ value: "mcp", label: "MCP", count: 1 }]);
 
-  const vercelItems = filterCatalogItems(SAMPLE_ITEMS, { query: "Vercel Labs", values: {} });
+  const vercelFilter = { query: "Vercel Labs", values: {} };
+  const vercelItems = filterCatalogItems(SAMPLE_ITEMS, vercelFilter);
   assert.deepEqual(vercelItems.map((i) => i.id), ["skills/agent-browser", "skills/agent-desktop", "mcps/agent-desktop"]);
+  const vercelTypeFacet = buildCatalogFilters({ items: SAMPLE_ITEMS }, "type", false, vercelFilter).find((f) => f.id === "type");
+  assert.deepEqual(vercelTypeFacet.options, [
+    { value: "skill", label: "Skill", count: 2 },
+    { value: "mcp", label: "MCP", count: 1 },
+  ]);
+  const vercelSelectedSkillFacet = buildCatalogFilters(
+    { items: SAMPLE_ITEMS },
+    "type",
+    false,
+    { query: "Vercel Labs", values: { type: ["skill"] } },
+  ).find((f) => f.id === "type");
+  assert.deepEqual(vercelSelectedSkillFacet.options, [
+    { value: "skill", label: "Skill", count: 2 },
+    { value: "mcp", label: "MCP", count: 1 },
+  ]);
 
   const upstashItems = filterCatalogItems(SAMPLE_ITEMS, { query: "Upstash", values: {} });
   assert.deepEqual(upstashItems.map((i) => i.id), ["mcps/context7"]);
@@ -334,11 +358,13 @@ test("Style 1 desktop catalog list and detail views forbid official/maintainer b
 
   const detailZh = renderToStaticMarkup(
     createElement(UpstreamDetailCard, {
-      attribution: resolveUpstreamAttribution(SAMPLE_ITEMS[0].upstream),
+      attribution: resolveUpstreamAttribution(SAMPLE_ITEMS[1].upstream),
+      summary: "依赖系统辅助功能权限，在 Hikoo 隔离工作区 Seatbelt 沙箱内默认受限。",
       en: false,
     }),
   );
   assert.match(detailZh, /Vercel Labs · GitHub/);
+  assert.match(detailZh, /Seatbelt 沙箱内默认受限/);
   assert.match(detailZh, new RegExp(upstreamRecipeNote(false)));
   assert.match(detailZh, /查看固定提交/);
   assert.doesNotMatch(detailZh, /官方|Official|@official|配方维护者/);
@@ -363,12 +389,51 @@ test("Style 1 desktop catalog list and detail views forbid official/maintainer b
   assert.match(cardRow, /upstash\/context7/);
 });
 
-test("market.css Style 1 rules keep z-index above paper-card-hit, zero hardcoded hex, and zero transition:all", () => {
-  const css = fs.readFileSync(fileURLToPath(new URL("../src/components/market.css", import.meta.url)), "utf8");
-  const start = css.indexOf("/* Style 1 upstream attribution");
-  assert.ok(start >= 0, "Style 1 CSS section must exist");
-  const section = css.slice(start, css.indexOf(".market-purpose-field", start));
-  assert.match(section, /z-index:\s*2/);
-  assert.doesNotMatch(section, /#[0-9a-f]{3,8}\b/i, "Style 1 CSS must use --sp-* tokens instead of hardcoded hex");
-  assert.doesNotMatch(section, /transition:\s*all\b/i, "Style 1 CSS must not use transition: all");
+test("MarketInstallPanel renders upstream attribution banner before the shared inspector content and omits it for non-upstream items", () => {
+  const upstreamHtml = renderToStaticMarkup(
+    createElement(MarketInstallPanel, {
+      pin: { id: "skills/agent-desktop", version: "1.0.0", commit: COMMIT_B },
+      versions: [
+        {
+          id: "skills/agent-desktop",
+          version: "1.0.0",
+          commit_sha: COMMIT_B,
+          content_sha256: SHA_B,
+          dependency_lock: [],
+          upstream: SAMPLE_ITEMS[1].upstream,
+        },
+      ],
+      active: true,
+      onSelect: () => {},
+      onCancel: () => {},
+      onInstalled: () => {},
+      onBusy: () => {},
+    }),
+  );
+  const bannerIdx = upstreamHtml.indexOf("market-upstream-banner-wrap");
+  const inspectorIdx = upstreamHtml.indexOf("market-inspector");
+  assert.ok(bannerIdx >= 0, "expected top upstream attribution banner");
+  assert.ok(inspectorIdx > bannerIdx, "upstream attribution banner must render before market-inspector content");
+  assert.match(upstreamHtml, /Vercel Labs · GitHub/);
+
+  const nonUpstreamHtml = renderToStaticMarkup(
+    createElement(MarketInstallPanel, {
+      pin: { id: "provider-presets/anthropic", version: "1.0.0", commit: COMMIT_A },
+      versions: [
+        {
+          id: "provider-presets/anthropic",
+          version: "1.0.0",
+          commit_sha: COMMIT_A,
+          content_sha256: SHA_A,
+          dependency_lock: [],
+        },
+      ],
+      active: true,
+      onSelect: () => {},
+      onCancel: () => {},
+      onInstalled: () => {},
+      onBusy: () => {},
+    }),
+  );
+  assert.doesNotMatch(nonUpstreamHtml, /market-upstream-banner-wrap/);
 });

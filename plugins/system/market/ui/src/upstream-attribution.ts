@@ -108,7 +108,7 @@ function npmPackageScope(reference: string): string {
 
 function pypiPackageName(reference: string): string {
   const trimmed = reference.trim();
-  const sep = trimmed.indexOf("==");
+  const sep = trimmed.search(/==|@/);
   return (sep > 0 ? trimmed.slice(0, sep) : trimmed).trim();
 }
 

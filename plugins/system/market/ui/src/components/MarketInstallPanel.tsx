@@ -198,18 +198,19 @@ export function MarketInstallPanel({
     );
   }
 
-  const showOnePageBanner = Boolean(
+  const currentTarget =
     latestPreview &&
-      latestPreview.pin.id === pin.id &&
-      latestPreview.pin.commit === pin.commit &&
-      previewNeedsOnePageUpgrade(latestPreview),
-  );
-  const pinnedRelease = useMemo(
-    () =>
-      versions.find((r) => r.version === pin.version && r.commit_sha === pin.commit) ??
-      versions.find((r) => r.commit_sha === pin.commit),
-    [pin.commit, pin.version, versions],
-  );
+    latestPreview.pin.id === pin.id &&
+    latestPreview.pin.version === pin.version &&
+    latestPreview.pin.commit === pin.commit
+      ? latestPreview.target
+      : undefined;
+  const showOnePageBanner = Boolean(currentTarget && previewNeedsOnePageUpgrade(latestPreview!));
+  const pinnedRelease =
+    versions.find((r) => r.version === pin.version && r.commit_sha === pin.commit) ??
+    versions.find((r) => r.commit_sha === pin.commit);
+  const topUpstreamAttribution = resolveUpstreamAttribution(currentTarget?.upstream ?? pinnedRelease?.upstream);
+  const topReleaseSummary = currentTarget?.summary;
 
   return (
     <>
@@ -255,6 +256,16 @@ export function MarketInstallPanel({
         />
       )}
       <div hidden={editing} className="market-preview-container">
+        {topUpstreamAttribution && (
+          <div className="market-upstream-banner-wrap">
+            <UpstreamDetailCard
+              attribution={topUpstreamAttribution}
+              summary={topReleaseSummary}
+              en={en}
+              openExternal={bridge?.openExternal}
+            />
+          </div>
+        )}
         <SharedMarketInstallPanel
           pin={pin}
           active={active && !editing}
@@ -300,18 +311,8 @@ export function MarketInstallPanel({
               : undefined
           }
           allowHarnessRegistration
-          renderTargetOverview={(p) => {
-            const packageUpstream = "upstream" in p ? (p as { upstream?: unknown }).upstream : undefined;
-            const upstreamAttribution = resolveUpstreamAttribution(packageUpstream ?? pinnedRelease?.upstream);
-            return (
+          renderTargetOverview={(p) => (
             <>
-              {upstreamAttribution && (
-                <UpstreamDetailCard
-                  attribution={upstreamAttribution}
-                  en={en}
-                  openExternal={bridge?.openExternal}
-                />
-              )}
               {showOnePageBanner && p.id === pin.id && !isProviderPresetType(p.type) && (
                 <section className="mup-callout mup-callout--info mup-entry-banner" aria-label={en ? "One-page upgrade available" : "一页式升级与合并预览"}>
                   <strong>
@@ -366,8 +367,7 @@ export function MarketInstallPanel({
                 </div>
               )}
             </>
-            );
-          }}
+          )}
           renderInstalledActions={({ target }, { pkg: p, options, edit, totalCopies }) => {
             const selectButton =
               totalCopies > 1 ? (
