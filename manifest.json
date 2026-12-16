@@ -3,7 +3,7 @@
   "repo": "hikoohq/market-of-ai",
   "mirror_base_url": "",
   "taxonomy_sha": "8b7c0512da148874",
-  "item_count": 98,
+  "item_count": 101,
   "items": [
     {
       "id": "group-templates/neko-whale-dragon-flagship",
@@ -851,13 +851,62 @@
       "dependency_lock": []
     },
     {
+      "id": "mcps/agent-desktop",
+      "type": "mcp",
+      "market_group": "gear",
+      "name": "Agent Desktop MCP",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "通过 Vercel Labs Agent Desktop 的原生 stdio MCP 操作桌面应用。依赖 macOS Accessibility（截图另需 Screen Recording）、Windows UI Automation 或 Linux AT-SPI。Hikoo 隔离工作区的 Seatbelt 沙箱默认限制这些能力。",
+      "categories": [
+        "研发",
+        "审校"
+      ],
+      "tags": [
+        "桌面",
+        "自动化",
+        "MCP",
+        "stdio"
+      ],
+      "license": "Apache-2.0",
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "permissions": {
+        "shell": true,
+        "network": true,
+        "filesystem": "none",
+        "env": []
+      },
+      "dependencies": {},
+      "entrypoints": {
+        "mcp": "mcp.json",
+        "readme": "readme.md"
+      },
+      "upstream": {
+        "origin": "npm",
+        "reference": "agent-desktop@1.4.1",
+        "author": "Vercel Labs",
+        "repository": "https://github.com/vercel-labs/agent-desktop"
+      },
+      "path": "mcps/agent-desktop",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "updated_at": "2026-12-16T04:55:01-05:00",
+      "source": "official",
+      "content_sha256": "9f177a8b08645e2e453638a705ef8d11267025e6acbcbc251675bec652e8aa39",
+      "dependency_lock": []
+    },
+    {
       "id": "mcps/context7",
       "type": "mcp",
       "market_group": "gear",
       "name": "Context7 文档 MCP",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "owner_github": "official",
-      "summary": "按库名检索最新官方文档与代码示例的远程 MCP。安装时在 CONTEXT7_API_KEY 中填入 API Key（该头为上游要求的凭据）。",
+      "summary": "通过 Upstash Context7 按库名检索最新文档与代码示例。安装时在 CONTEXT7_API_KEY 中填入上游要求的 API Key。",
       "categories": [
         "研发",
         "知识沉淀"
@@ -886,11 +935,17 @@
         "mcp": "mcp.json",
         "readme": "readme.md"
       },
+      "upstream": {
+        "origin": "remote",
+        "reference": "https://mcp.context7.com/mcp",
+        "author": "Upstash",
+        "repository": "https://github.com/upstash/context7"
+      },
       "path": "mcps/context7",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "updated_at": "2026-12-16T04:55:01-05:00",
       "source": "official",
-      "content_sha256": "82bc812f38d02eaa738b59df5222a6e2403275d6e00b0551dac6c9004c115229",
+      "content_sha256": "569b257fc4eea6c49a29640d410370090495f868d44cab187d95b1c115235ab0",
       "dependency_lock": []
     },
     {
@@ -898,9 +953,9 @@
       "type": "mcp",
       "market_group": "gear",
       "name": "Fetch 网页抓取 MCP",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "owner_github": "official",
-      "summary": "官方网页抓取与转换 MCP：把网页内容转为 Markdown 供模型阅读，无需凭据。需要本机安装 uv（uvx）。",
+      "summary": "Model Context Protocol 的 Fetch MCP：把网页内容转为 Markdown 供模型阅读，无需凭据。需要本机安装 uv（uvx）。",
       "categories": [
         "协作管理",
         "知识沉淀"
@@ -929,11 +984,17 @@
         "mcp": "mcp.json",
         "readme": "readme.md"
       },
+      "upstream": {
+        "origin": "pypi",
+        "reference": "mcp-server-fetch==2026.12.11",
+        "author": "Model Context Protocol",
+        "repository": "https://github.com/modelcontextprotocol/servers"
+      },
       "path": "mcps/fetch",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "updated_at": "2026-12-16T04:55:01-05:00",
       "source": "official",
-      "content_sha256": "7603dd7312a14133bbd2de1df604a37b1d5a4ab840c635142cccb5c60351e529",
+      "content_sha256": "a35e367a46b791fa79a8b52a5adf69315be09542302741533ab2fa401a0e64dd",
       "dependency_lock": []
     },
     {
@@ -941,7 +1002,7 @@
       "type": "mcp",
       "market_group": "gear",
       "name": "工作区文件读写",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "owner_github": "official",
       "summary": "使用固定版本的 Filesystem MCP 在采用时选定的工作区内读取、写入、编辑和移动文件。",
       "categories": [
@@ -971,11 +1032,18 @@
         "mcp": "mcp.json",
         "readme": "readme.md"
       },
+      "upstream": {
+        "origin": "npm",
+        "reference": "@modelcontextprotocol/server-filesystem@2025.11.25",
+        "author": "Model Context Protocol",
+        "package_scope": "@modelcontextprotocol",
+        "repository": "https://github.com/modelcontextprotocol/servers"
+      },
       "path": "mcps/filesystem-readonly",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "updated_at": "2026-12-16T04:55:01-05:00",
       "source": "official",
-      "content_sha256": "9cc660fdcdc4fafa6b6730a15878bbccc1de109e88cc91a7d7a53d3eb3f97c10",
+      "content_sha256": "2983d0cb762cf89ee79cde16b4ffe03453141a4a9b13a5de25b868b5999cebf9",
       "dependency_lock": []
     },
     {
@@ -983,9 +1051,9 @@
       "type": "mcp",
       "market_group": "gear",
       "name": "GitHub MCP",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "owner_github": "official",
-      "summary": "GitHub 官方远程 MCP（Streamable HTTP）：检索仓库、Issue、Pull Request 与代码。密钥使用 Authorization 头，值为「Bearer <个人访问令牌>」。",
+      "summary": "GitHub 远程 MCP（Streamable HTTP）：检索仓库、Issue、Pull Request 与代码。密钥使用 Authorization 头，值为「Bearer <个人访问令牌>」。",
       "categories": [
         "研发",
         "工程"
@@ -1014,11 +1082,17 @@
         "mcp": "mcp.json",
         "readme": "readme.md"
       },
+      "upstream": {
+        "origin": "remote",
+        "reference": "https://api.githubcopilot.com/mcp/",
+        "author": "GitHub",
+        "repository": "https://github.com/github/github-mcp-server"
+      },
       "path": "mcps/github",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "updated_at": "2026-12-16T04:55:01-05:00",
       "source": "official",
-      "content_sha256": "09d77fbdf5bc4903312114da4385420bf604ee1f0cb052aa97ff81af9677395b",
+      "content_sha256": "f88ef318f8fa30a06df860cfea02c91515bcd4e928219d82721a00e342f6d30b",
       "dependency_lock": []
     },
     {
@@ -1026,7 +1100,7 @@
       "type": "mcp",
       "market_group": "gear",
       "name": "Playwright 浏览器 MCP",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "owner_github": "official",
       "summary": "固定使用 @playwright/mcp@0.0.77，支持在 Hikoo 工作区沙箱内进行页面检查与端到端验证。",
       "categories": [
@@ -1057,11 +1131,18 @@
         "mcp": "mcp.json",
         "readme": "readme.md"
       },
+      "upstream": {
+        "origin": "npm",
+        "reference": "@playwright/mcp@0.0.77",
+        "author": "Microsoft",
+        "package_scope": "@playwright",
+        "repository": "https://github.com/microsoft/playwright-mcp"
+      },
       "path": "mcps/playwright",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "updated_at": "2026-12-16T04:55:01-05:00",
       "source": "official",
-      "content_sha256": "219426fffcb788b0b4114a1f3694d5ecfcdca2e7cb21ee20969a6298b5d8f537",
+      "content_sha256": "462c18a2914d0640fd6dd7c4ea260e9bb5e39f954b72b7139c0505c77ba56ea6",
       "dependency_lock": []
     },
     {
@@ -1069,9 +1150,9 @@
       "type": "mcp",
       "market_group": "gear",
       "name": "时间与时区换算",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "owner_github": "official",
-      "summary": "通过官方 Time MCP Server 查询当前时间、计算相对时间并换算 IANA 时区，适用于跨时区排期。",
+      "summary": "通过Model Context Protocol 的 Time MCP 查询当前时间、计算相对时间并换算 IANA 时区，适用于跨时区排期。",
       "categories": [
         "秘书",
         "协作管理"
@@ -1099,11 +1180,17 @@
         "mcp": "mcp.json",
         "readme": "readme.md"
       },
+      "upstream": {
+        "origin": "pypi",
+        "reference": "mcp-server-time==2026.11.18",
+        "author": "Model Context Protocol",
+        "repository": "https://github.com/modelcontextprotocol/servers"
+      },
       "path": "mcps/timezone-clock",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "updated_at": "2026-12-16T04:55:01-05:00",
       "source": "official",
-      "content_sha256": "e4e8e790a7efe95bac18831692e4884975b1c385fcbfc5b63580de65b8a15480",
+      "content_sha256": "cbb27d9d7cc2a76e480cdedc383f79c37b32dcb8b6a7f145c6728f9b2e41f1c0",
       "dependency_lock": []
     },
     {
@@ -3308,6 +3395,102 @@
       ]
     },
     {
+      "id": "skills/agent-browser",
+      "type": "skill",
+      "market_group": "gear",
+      "name": "Agent Browser",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "通过 Vercel Labs Agent Browser 命令行检查网页、执行浏览器操作和验证端到端流程。",
+      "categories": [
+        "研发",
+        "审校"
+      ],
+      "tags": [
+        "浏览器",
+        "自动化"
+      ],
+      "license": "Apache-2.0",
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "permissions": {
+        "shell": true,
+        "network": true,
+        "filesystem": "workspace",
+        "env": []
+      },
+      "dependencies": {},
+      "entrypoints": {
+        "readme": "readme.md",
+        "skill": "payload/SKILL.md"
+      },
+      "upstream": {
+        "repository": "vercel-labs/agent-browser",
+        "path": "skills/agent-browser",
+        "commit": "d0f06133e8e30f699c6ac7d435e4dd04c899beea",
+        "subtree_sha256": "722afaf11d2169905801bef74dff19a4d6ad0ea46b7c247482ea42bc881c09a4",
+        "author": "Vercel Labs"
+      },
+      "path": "skills/agent-browser",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "updated_at": "2026-12-16T04:55:01-05:00",
+      "source": "official",
+      "content_sha256": "eebbd8584e500a6749f6764bb3b5c4a464cbcf06e2b50cfaa076e4f14f34506b",
+      "dependency_lock": []
+    },
+    {
+      "id": "skills/agent-desktop",
+      "type": "skill",
+      "market_group": "gear",
+      "name": "Agent Desktop",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "通过 Vercel Labs Agent Desktop 操作桌面应用。依赖 macOS Accessibility（截图另需 Screen Recording）、Windows UI Automation 或 Linux AT-SPI。Hikoo 隔离工作区的 Seatbelt 沙箱默认限制这些能力。",
+      "categories": [
+        "研发",
+        "审校"
+      ],
+      "tags": [
+        "桌面",
+        "自动化"
+      ],
+      "license": "Apache-2.0",
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "permissions": {
+        "shell": true,
+        "network": false,
+        "filesystem": "none",
+        "env": []
+      },
+      "dependencies": {},
+      "entrypoints": {
+        "readme": "readme.md",
+        "skill": "payload/SKILL.md"
+      },
+      "upstream": {
+        "repository": "vercel-labs/agent-desktop",
+        "path": "skills/agent-desktop",
+        "commit": "e00ed7ab4b53e5dbbe2a01600783b33ca97fbd29",
+        "subtree_sha256": "18512fade76cf2bd98f8fc4db8c2d7df72d25a9075f8d2947d5d2a22b8b61922",
+        "author": "Vercel Labs"
+      },
+      "path": "skills/agent-desktop",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "updated_at": "2026-12-16T04:55:01-05:00",
+      "source": "official",
+      "content_sha256": "98bddfe764f88014ee5fafb9e748757c506b33e0f5592f6ae505170cf79abca5",
+      "dependency_lock": []
+    },
+    {
       "id": "skills/code-review",
       "type": "skill",
       "market_group": "gear",
@@ -4028,6 +4211,27 @@
       "source": "official"
     },
     {
+      "id": "mcps/agent-desktop",
+      "version": "1.0.0",
+      "path": "mcps/agent-desktop",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "9f177a8b08645e2e453638a705ef8d11267025e6acbcbc251675bec652e8aa39",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "upstream": {
+        "origin": "npm",
+        "reference": "agent-desktop@1.4.1",
+        "author": "Vercel Labs",
+        "repository": "https://github.com/vercel-labs/agent-desktop"
+      },
+      "source": "official"
+    },
+    {
       "id": "mcps/context7",
       "version": "1.0.0",
       "path": "mcps/context7",
@@ -4039,6 +4243,27 @@
         "external_clients": [
           "claude-code"
         ]
+      },
+      "source": "official"
+    },
+    {
+      "id": "mcps/context7",
+      "version": "1.0.1",
+      "path": "mcps/context7",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "569b257fc4eea6c49a29640d410370090495f868d44cab187d95b1c115235ab0",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "upstream": {
+        "origin": "remote",
+        "reference": "https://mcp.context7.com/mcp",
+        "author": "Upstash",
+        "repository": "https://github.com/upstash/context7"
       },
       "source": "official"
     },
@@ -4058,6 +4283,27 @@
       "source": "official"
     },
     {
+      "id": "mcps/fetch",
+      "version": "1.0.1",
+      "path": "mcps/fetch",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "a35e367a46b791fa79a8b52a5adf69315be09542302741533ab2fa401a0e64dd",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "upstream": {
+        "origin": "pypi",
+        "reference": "mcp-server-fetch==2026.12.11",
+        "author": "Model Context Protocol",
+        "repository": "https://github.com/modelcontextprotocol/servers"
+      },
+      "source": "official"
+    },
+    {
       "id": "mcps/filesystem-readonly",
       "version": "1.0.0",
       "path": "mcps/filesystem-readonly",
@@ -4068,6 +4314,27 @@
         "desktop_min": "0.1.0",
         "ai_tool_min": "1.19.0",
         "target_id": "opencode-cli"
+      },
+      "source": "official"
+    },
+    {
+      "id": "mcps/filesystem-readonly",
+      "version": "1.0.1",
+      "path": "mcps/filesystem-readonly",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "2983d0cb762cf89ee79cde16b4ffe03453141a4a9b13a5de25b868b5999cebf9",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "ai_tool_min": "1.19.0",
+        "target_id": "opencode-cli"
+      },
+      "upstream": {
+        "origin": "npm",
+        "reference": "@modelcontextprotocol/server-filesystem@2025.11.25",
+        "author": "Model Context Protocol",
+        "package_scope": "@modelcontextprotocol",
+        "repository": "https://github.com/modelcontextprotocol/servers"
       },
       "source": "official"
     },
@@ -4087,6 +4354,27 @@
       "source": "official"
     },
     {
+      "id": "mcps/github",
+      "version": "1.0.1",
+      "path": "mcps/github",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "f88ef318f8fa30a06df860cfea02c91515bcd4e928219d82721a00e342f6d30b",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "upstream": {
+        "origin": "remote",
+        "reference": "https://api.githubcopilot.com/mcp/",
+        "author": "GitHub",
+        "repository": "https://github.com/github/github-mcp-server"
+      },
+      "source": "official"
+    },
+    {
       "id": "mcps/playwright",
       "version": "1.0.1",
       "path": "mcps/playwright",
@@ -4102,6 +4390,28 @@
       "source": "official"
     },
     {
+      "id": "mcps/playwright",
+      "version": "1.0.2",
+      "path": "mcps/playwright",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "462c18a2914d0640fd6dd7c4ea260e9bb5e39f954b72b7139c0505c77ba56ea6",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "upstream": {
+        "origin": "npm",
+        "reference": "@playwright/mcp@0.0.77",
+        "author": "Microsoft",
+        "package_scope": "@playwright",
+        "repository": "https://github.com/microsoft/playwright-mcp"
+      },
+      "source": "official"
+    },
+    {
       "id": "mcps/timezone-clock",
       "version": "1.0.0",
       "path": "mcps/timezone-clock",
@@ -4113,6 +4423,27 @@
         "external_clients": [
           "claude-code"
         ]
+      },
+      "source": "official"
+    },
+    {
+      "id": "mcps/timezone-clock",
+      "version": "1.0.1",
+      "path": "mcps/timezone-clock",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "cbb27d9d7cc2a76e480cdedc383f79c37b32dcb8b6a7f145c6728f9b2e41f1c0",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "upstream": {
+        "origin": "pypi",
+        "reference": "mcp-server-time==2026.11.18",
+        "author": "Model Context Protocol",
+        "repository": "https://github.com/modelcontextprotocol/servers"
       },
       "source": "official"
     },
@@ -6156,6 +6487,50 @@
       "source": "official"
     },
     {
+      "id": "skills/agent-browser",
+      "version": "1.0.0",
+      "path": "skills/agent-browser",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "eebbd8584e500a6749f6764bb3b5c4a464cbcf06e2b50cfaa076e4f14f34506b",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "upstream": {
+        "repository": "vercel-labs/agent-browser",
+        "path": "skills/agent-browser",
+        "commit": "d0f06133e8e30f699c6ac7d435e4dd04c899beea",
+        "subtree_sha256": "722afaf11d2169905801bef74dff19a4d6ad0ea46b7c247482ea42bc881c09a4",
+        "author": "Vercel Labs"
+      },
+      "source": "official"
+    },
+    {
+      "id": "skills/agent-desktop",
+      "version": "1.0.0",
+      "path": "skills/agent-desktop",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "98bddfe764f88014ee5fafb9e748757c506b33e0f5592f6ae505170cf79abca5",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "upstream": {
+        "repository": "vercel-labs/agent-desktop",
+        "path": "skills/agent-desktop",
+        "commit": "e00ed7ab4b53e5dbbe2a01600783b33ca97fbd29",
+        "subtree_sha256": "18512fade76cf2bd98f8fc4db8c2d7df72d25a9075f8d2947d5d2a22b8b61922",
+        "author": "Vercel Labs"
+      },
+      "source": "official"
+    },
+    {
       "id": "skills/code-review",
       "version": "1.0.0",
       "path": "skills/code-review",
@@ -6247,7 +6622,7 @@
     }
   ],
   "rollbacks": [],
-  "catalog_revision": 4,
-  "head_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
-  "generated_at": "2026-12-16T16:36:25+08:00"
+  "catalog_revision": 5,
+  "head_sha": "90207148dde175e85eeecca88979582c9c78874b",
+  "generated_at": "2026-12-16T04:55:01-05:00"
 }
