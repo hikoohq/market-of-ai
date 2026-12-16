@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  HARNESS_STEER_REASONS, conflict, invalidArgument, isVortexError, timeoutError, unavailable,
+  HARNESS_STEER_REASONS, conflict, failedPrecondition, invalidArgument, isVortexError, timeoutError, unavailable,
   type HarnessHistoryOptions, type HarnessLaunchPlan,
   type HarnessMessage, type HarnessMessagePart, type HarnessNativeCommand, type HarnessSendOptions,
   type HarnessSession, type HarnessSessionMetrics, type HarnessSessionStatus, type HarnessSteerOptions,
@@ -284,12 +284,19 @@ export class KimiAcpSession implements HarnessSession {
 
   async send(text: string, options: HarnessSendOptions = {}): Promise<HarnessTurnResult> {
     options.signal?.throwIfAborted();
-    if (!text.trim()) throw invalidArgument("Message text must not be empty.");
+    const userText = text.trim();
+    if (!userText) throw invalidArgument("Message text must not be empty.");
     if (this.activeTurn) throw conflict("Kimi session already has an active turn.");
     if (this.closing || this.connection.peer.isClosed) throw unavailable("Kimi session is closed.");
+    if (this.firstTurnSystemPrompt && userText.startsWith("/")) {
+      const name = userText.slice(1).split(/\s/u, 1)[0];
+      const key = name.toLowerCase();
+      if (this.commands?.some(command => command.name.toLowerCase() === key)) {
+        throw failedPrecondition(`Kimi requires an initial regular message before running /${name}.`, { deliveryUncertain: false });
+      }
+    }
 
     const messageId = options.messageId ?? randomUUID();
-    const userText = text.trim();
     const prompt = this.firstTurnSystemPrompt ? `[System Instructions]\n${this.firstTurnSystemPrompt}\n\n${userText}` : userText;
     this.transcript.push({ id: `user-${messageId}`, role: "user", createdAt: new Date().toISOString(), parts: [{ type: "text", text: userText }] });
     const turn: NonNullable<KimiAcpSession["activeTurn"]> = {

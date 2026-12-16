@@ -1,11 +1,61 @@
 import * as assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createAiderAdapter, isSupportedAiderHelp, isSupportedAiderVersion, parseAiderModels, parseAiderVersion } from "./index.js";
+
+test("Aider hands one-shot commands to --message without losing first-turn instructions", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "aider-command-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const entryPath = join(cwd, "message-fixture");
+  await writeFile(entryPath, `#!${process.execPath}
+const args = process.argv.slice(2);
+console.log(args[args.indexOf("--message") + 1]);
+`, { mode: 0o755 });
+  const adapter = createAiderAdapter();
+  assert.ok(adapter.capabilities.nativeCommands?.some(command => command.name === "ask" && command.dispatch === "prompt"));
+  const session = await adapter.openSession({ entryPath, cwd, action: "new", systemPrompt: "Workspace instructions", environment: { homeDir: cwd } });
+  try {
+    assert.equal((await session.send("/ls")).text, "/ls");
+    await assert.rejects(session.send("/ask"), { code: "INVALID_ARGUMENT" });
+    assert.equal((await session.send("/ask Explain the parser")).text, "/ask Workspace instructions\n\nExplain the parser");
+    assert.equal((await session.send("A normal question")).text, "A normal question");
+  } finally { await session.close(); }
+});
+
+test("Aider restores history only after a successful model turn and retains the system prompt on startup failure", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "aider-first-turn-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const entryPath = join(cwd, "message-fixture"), calls = join(cwd, "calls.jsonl");
+  await writeFile(entryPath, `#!${process.execPath}
+const args = process.argv.slice(2);
+const text = args[args.indexOf("--message") + 1];
+require("node:fs").appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ text, restore: args.includes("--restore-chat-history") }) + "\\n");
+if (text.startsWith("/ask ")) {
+  console.error("Fixture failed before opening the history file.");
+  process.exitCode = 1;
+} else if (text !== "/ls") {
+  require("node:fs").appendFileSync(args[args.indexOf("--chat-history-file") + 1], text + "\\n");
+}
+`, { mode: 0o755 });
+  const session = await createAiderAdapter().openSession({ entryPath, cwd, action: "new", systemPrompt: "Workspace instructions", environment: { homeDir: cwd } });
+  try {
+    assert.equal((await session.send("/ls")).complete, true);
+    assert.equal((await session.send("/ask Explain the parser")).complete, false);
+    assert.equal(await session.fileSize?.(), null);
+    assert.equal((await session.send("First model message")).complete, true);
+    assert.equal((await session.send("Continue")).complete, true);
+    assert.deepEqual((await readFile(calls, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [
+      { text: "/ls", restore: false },
+      { text: "/ask Workspace instructions\n\nExplain the parser", restore: false },
+      { text: "Workspace instructions\n\nFirst model message", restore: false },
+      { text: "Continue", restore: true },
+    ]);
+  } finally { await session.close(); }
+});
 
 test("aider version, help, models parser, --read skill injection, and dual-protocol loopback reject double /v1", async (t) => {
   assert.equal(parseAiderVersion("aider 0.85.2"), "0.85.2");

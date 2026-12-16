@@ -58,6 +58,89 @@
     "loginSharing": "link",
     "capabilities": {
       "releaseTier": "ga",
+      "nativeCommands": [
+        {
+          "name": "compress",
+          "description": "压缩并摘要当前对话历史以释放上下文窗口",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "init",
+          "description": "分析项目目录并生成 QWEN.md 上下文引导文件",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "summary",
+          "description": "根据当前会话生成项目摘要",
+          "argHint": "[输出路径]",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "stats",
+          "description": "查看当前会话的 Token 消耗与统计信息",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "context",
+          "description": "查看当前上下文窗口占用明细",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "diff",
+          "description": "查看工作区文件变更差异",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "btw",
+          "description": "在不干扰当前主线任务的情况下发起旁路提问",
+          "argHint": "<问题>",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "memory",
+          "description": "查看或管理项目记忆内容",
+          "argHint": "[show|add|refresh]",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "doctor",
+          "description": "诊断 Qwen Code 运行环境与配置健康状态",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "export",
+          "description": "导出当前会话内容",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "skills",
+          "description": "查看当前可用的 Skills 列表",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "bug",
+          "description": "生成问题排查与反馈报告",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "status",
+          "description": "显示版本、认证与环境状态信息",
+          "dispatch": "prompt",
+          "source": "builtin"
+        }
+      ],
       "detect": true,
       "launch": true,
       "resume": true,

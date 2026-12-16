@@ -51,6 +51,11 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   tuiResume: true,
   releaseTier: "beta",
   quotaMode: "manual-online",
+  nativeCommands: [
+    { name: "compact", description: "压缩并摘要当前会话上下文以释放窗口空间", dispatch: "prompt", source: "builtin" },
+    { name: "plan", description: "先调研代码并制定实现方案再执行修改", argHint: "[任务描述]", dispatch: "prompt", source: "builtin" },
+    { name: "usage", description: "查看当前会话上下文占用、累计 Token 与账号配额", dispatch: "prompt", source: "builtin" },
+  ],
   reasoningEfforts: DOCUMENTED_REASONING_EFFORTS,
   detect: true,
   launch: true,

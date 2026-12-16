@@ -42,9 +42,11 @@ import { queueCodexMessage, readQueuedTurn } from "./desktop-queue.js";
 import { handleTurnNotification, type PendingTurn } from "./turn-events.js";
 import { parseCodexRateLimits, readCodexOfflineQuota } from "./quota.js";
 import { readCodexAccountFingerprint } from "./auth-fingerprint.js";
+import { discoverCodexCommandSkills, discoverCodexPrompts, expandCodexPrompt, SKILLS_LIST_TIMEOUT_MS, type CodexCommandSkill } from "./native-commands.js";
 
 const TERMINAL_TURN_STATUSES = new Set(["completed", "failed", "interrupted"]);
 const METRICS_THROTTLE_MS = 500;
+const SKILLS_REFRESH_INTERVAL_MS = 5_000;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const nonNeg = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : undefined;
@@ -177,6 +179,9 @@ export class CodexAppServerSession implements HarnessSession {
   private metricsDirty = false;
   private metricsTimer?: NodeJS.Timeout;
   private metricsPendingMessageId?: string;
+  private commandSkills: CodexCommandSkill[];
+  private commandSkillsRefresh?: Promise<void>;
+  private nextCommandSkillsRefresh: number;
 
   constructor(params: {
     conn: AppServerConn | null;
@@ -184,6 +189,7 @@ export class CodexAppServerSession implements HarnessSession {
     launch: HarnessLaunchPlan;
     threadSettings: Record<string, unknown>;
     configuredMcpServers: ReadonlySet<string>;
+    commandSkills?: CodexCommandSkill[];
     assessmentReply?: boolean;
     timeoutMs?: number;
     model?: string;
@@ -204,6 +210,8 @@ export class CodexAppServerSession implements HarnessSession {
     this.threadSettings = params.threadSettings;
     this.configuredMcpServers = params.configuredMcpServers;
     this.assessmentReply = params.assessmentReply ?? false;
+    this.commandSkills = params.commandSkills ?? [];
+    this.nextCommandSkillsRefresh = params.commandSkills === undefined ? 0 : Date.now() + SKILLS_REFRESH_INTERVAL_MS;
     this.timeoutMs = params.timeoutMs;
     this.model = params.model;
     this.servedModel = params.threadModel;
@@ -401,15 +409,48 @@ export class CodexAppServerSession implements HarnessSession {
     return conn;
   }
 
+  private refreshCommandSkills(): Promise<void> | undefined {
+    if (this.acquiringConn || this.pendingTurn || this.externalSending) return;
+    if (this.commandSkillsRefresh) return this.commandSkillsRefresh;
+    if (Date.now() < this.nextCommandSkillsRefresh) return;
+    this.commandSkillsRefresh = this.readCommandSkills().then(skills => {
+      if (!this.closed && skills) this.commandSkills = skills;
+    }, () => undefined).finally(() => {
+      this.nextCommandSkillsRefresh = Date.now() + SKILLS_REFRESH_INTERVAL_MS;
+      this.commandSkillsRefresh = undefined;
+    });
+    return this.commandSkillsRefresh;
+  }
+
+  private async readCommandSkills(): Promise<CodexCommandSkill[] | undefined> {
+    const peer = this.conn?.peer;
+    if (peer && !peer.isClosed) return discoverCodexCommandSkills(peer, this.launch.cwd, true);
+    // Skill discovery only needs the workspace directory. Leave the thread available to its writer.
+    const temporary = await spawnCodexAppServer({
+      launch: this.launch,
+      timeoutMs: Math.min(this.timeoutMs ?? SKILLS_LIST_TIMEOUT_MS, SKILLS_LIST_TIMEOUT_MS),
+      configuredMcpServers: new Set(),
+    });
+    try {
+      if (!this.closed) return await discoverCodexCommandSkills(temporary.peer, this.launch.cwd, true);
+    } finally {
+      temporary.peer.close();
+      await stopOwned(temporary.child).catch(() => undefined);
+    }
+  }
+
   async status(): Promise<HarnessSessionStatus> {
     const nativeSessionId = this.nativeSessionId;
+    const prompts = !this.closed && !this.assessmentReply && this.threadState !== "error"
+      ? (await Promise.all([discoverCodexPrompts(this.launch), this.refreshCommandSkills()]))[0] : undefined;
     const metrics = this.lastMetrics ? { metrics: this.lastMetrics } : {};
     if (this.closed) return { state: "exited", nativeSessionId, ...metrics };
-    if (this.acquiringConn || this.pendingTurn || this.externalSending) return { state: "running", nativeSessionId, ...metrics };
+    const state = this.acquiringConn || this.pendingTurn || this.externalSending ? "running" : this.threadState;
     return {
-      state: this.threadState,
+      state,
       nativeSessionId,
-      ...(this.threadState === "error" && this.threadErrorReason ? { reason: this.threadErrorReason } : {}),
+      ...(state === "error" && this.threadErrorReason ? { reason: this.threadErrorReason } : {}),
+      ...(state !== "error" && prompts && { availableCommands: [...this.commandSkills.map(skill => skill.command), ...prompts] }),
       ...metrics,
     };
   }
@@ -442,12 +483,13 @@ export class CodexAppServerSession implements HarnessSession {
   }
 
   async invokeCommand(name: string, args = "", options: HarnessSendOptions = {}): Promise<HarnessTurnResult> {
-    if (name !== "compact" && name !== "review") throw notSupported("Unknown Codex native command.");
+    const local = !this.assessmentReply && /^(?:skill|prompts):[^\s/\\\p{Cc}]+$/u.test(name) && name.length <= 128;
+    if (name !== "compact" && name !== "review" && !local) throw notSupported("Unknown Codex native command.");
     if (name === "compact" && args.trim()) throw invalidArgument("Codex /compact does not accept arguments.");
     return this.executeTurn(args, options, name);
   }
 
-  private async executeTurn(text: string, options: HarnessSendOptions, command?: "compact" | "review"): Promise<HarnessTurnResult> {
+  private async executeTurn(text: string, options: HarnessSendOptions, command?: string): Promise<HarnessTurnResult> {
     options.signal?.throwIfAborted();
     const trimmed = text.trim();
     if (!trimmed && !command) throw invalidArgument("Message text must not be empty.");
@@ -489,8 +531,6 @@ export class CodexAppServerSession implements HarnessSession {
         settled = true;
         return result;
       }
-      const input = [{ type: "text", text: trimmed }, ...images];
-
       let resolveTurn!: (result: HarnessTurnResult) => void;
       let rejectTurn!: (error: Error) => void;
       const turnPromise = new Promise<HarnessTurnResult>((res, rej) => {
@@ -530,6 +570,27 @@ export class CodexAppServerSession implements HarnessSession {
           await conn.peer.call("thread/compact/start", { threadId });
           return;
         }
+        let content = trimmed;
+        let skill: CodexCommandSkill["input"] | undefined;
+        if (command?.startsWith("skill:")) {
+          await this.commandSkillsRefresh;
+          options.signal?.throwIfAborted();
+          if (this.pendingTurn !== pending) return;
+          const skills = await discoverCodexCommandSkills(conn.peer, this.launch.cwd, true);
+          if (skills) {
+            this.commandSkills = skills;
+            this.nextCommandSkillsRefresh = Date.now() + SKILLS_REFRESH_INTERVAL_MS;
+          }
+          skill = skills?.find(entry => entry.command.name.toLowerCase() === command.toLowerCase())?.input;
+          if (!skill) throw notSupported("Unknown or disabled Codex skill.");
+          content = `$${skill.name}${trimmed ? ` ${trimmed}` : ""}`;
+        } else if (command?.startsWith("prompts:")) {
+          content = await expandCodexPrompt(this.launch, command, trimmed);
+          if (!content.trim()) throw invalidArgument("Expanded Codex prompt must not be empty.");
+        }
+        options.signal?.throwIfAborted();
+        if (this.pendingTurn !== pending || this.closed) return;
+        const input = [{ type: "text", text: content }, ...(skill ? [skill] : []), ...images];
         const response = asRecord(command === "review"
           ? await conn.peer.call("review/start", { threadId, delivery: "inline",
             target: trimmed ? { type: "custom", instructions: trimmed } : { type: "uncommittedChanges" } })
@@ -745,6 +806,7 @@ export class CodexAppServerSession implements HarnessSession {
     this.flushMetrics();
     try {
       await this.releaseConn();
+      await this.commandSkillsRefresh;
     } finally {
       await this.onCloseCleanup?.().catch(() => undefined);
       for (const link of this.cleanupLinks) await rm(link, { force: true }).catch(() => undefined);

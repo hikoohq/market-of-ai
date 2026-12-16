@@ -102,3 +102,102 @@ prompt(async () => {
     assert.ok(!seenPaths.at(-1)?.includes("/v1/v1"), `double /v1 detected: ${seenPaths.at(-1)}`);
   }
 });
+
+test("copilot-cli stays dynamic-only across ACP versions and guards advertised commands on first turn", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "copilot-acp-cmds-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const adapter = createCopilotCliAdapter();
+  assert.equal(adapter.capabilities.nativeCommands, undefined);
+
+  const coreUrl = import.meta.resolve("@hikoo-core/ai-tide-core");
+  const acpHelperUrl = new URL("../../test/acp.mjs", import.meta.url).href;
+  const fakeBin = join(root, "fake-copilot-cmds.mjs");
+  await writeFile(
+    fakeBin,
+    `#!${process.execPath}
+import { serveAcp } from ${JSON.stringify(acpHelperUrl)};
+const mode = process.env.TEST_COPILOT_MODE || "empty";
+const { on, update } = await serveAcp(${JSON.stringify(coreUrl)}, {
+  version: mode === "advertised" ? "GitHub Copilot CLI 1.0.39" : "GitHub Copilot CLI 0.0.397",
+  help: "Usage: copilot [options]\\n  --acp\\n",
+});
+on("new", () => {
+  if (mode === "advertised") {
+    update("cop-cmd-sess", {
+      sessionUpdate: "available_commands_update",
+      availableCommands: [{ name: "context", description: "Inspect context window" }],
+    });
+  }
+  return { sessionId: "cop-cmd-sess" };
+});
+on("prompt", async ({ sessionId, prompt }) => {
+  const text = prompt.map(p => p.text).join("");
+  if (mode === "late" && text.includes("hello")) {
+    update(sessionId, {
+      sessionUpdate: "available_commands_update",
+      availableCommands: [{ name: "compact", description: "Compact session" }],
+    });
+  }
+  update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "echo:" + text } });
+  return { stopReason: "end_turn" };
+});
+`,
+    { mode: 0o755 },
+  );
+  await chmod(fakeBin, 0o755);
+
+  // 1. Older ACP version (empty catalog): no static claims, normal prompts work cleanly.
+  const emptySession = await adapter.openSession({
+    entryPath: fakeBin,
+    cwd: root,
+    action: "new",
+    systemPrompt: "Sys",
+    environment: { configDir: join(root, "p-empty"), env: { TEST_COPILOT_MODE: "empty" } },
+  });
+  t.after(() => emptySession.close());
+  assert.equal((await emptySession.status()).availableCommands, undefined);
+  const plainTurn = await emptySession.send("hello");
+  assert.equal(plainTurn.complete, true);
+  assert.ok(plainTurn.text?.includes("hello"));
+  await emptySession.close();
+
+  // 2. Late available_commands_update arrives mid-session and updates status + emits event.
+  const lateSession = await adapter.openSession({
+    entryPath: fakeBin,
+    cwd: root,
+    action: "new",
+    environment: { configDir: join(root, "p-late"), env: { TEST_COPILOT_MODE: "late" } },
+  });
+  t.after(() => lateSession.close());
+  const seenEvents: unknown[] = [];
+  lateSession.onEvent((event) => { if (event.type === "commands") seenEvents.push(event.commands); });
+  assert.equal((await lateSession.status()).availableCommands, undefined);
+  await lateSession.send("hello");
+  assert.deepEqual((await lateSession.status()).availableCommands, [
+    { name: "compact", description: "Compact session", dispatch: "prompt" },
+  ]);
+  assert.equal(seenEvents.length, 1);
+  await lateSession.close();
+
+  // 3. Advertised commands on 1.0.39+: first turn with pendingSystemPrompt rejects /context with FAILED_PRECONDITION,
+  // then succeeds cleanly after a regular message applies the system instructions.
+  const advSession = await adapter.openSession({
+    entryPath: fakeBin,
+    cwd: root,
+    action: "new",
+    systemPrompt: "Sys",
+    environment: { configDir: join(root, "p-adv"), env: { TEST_COPILOT_MODE: "advertised" } },
+  });
+  t.after(() => advSession.close());
+  assert.deepEqual((await advSession.status()).availableCommands, [
+    { name: "context", description: "Inspect context window", dispatch: "prompt" },
+  ]);
+  await assert.rejects(() => advSession.send("/context"), (err: { code?: string; details?: { deliveryUncertain?: boolean } }) =>
+    err.code === "FAILED_PRECONDITION" && err.details?.deliveryUncertain === false);
+  const firstNormal = await advSession.send("init turn");
+  assert.ok(firstNormal.text?.includes("[System Instructions]"));
+  const cmdTurn = await advSession.send("/context");
+  assert.equal(cmdTurn.text, "echo:/context");
+  await advSession.close();
+});

@@ -49,6 +49,12 @@ const CODEBUDDY_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabil
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
+  nativeCommands: [
+    { name: "compact", description: "压缩当前 CodeBuddy 会话上下文", argHint: "[聚焦要点]", dispatch: "prompt", source: "builtin" },
+    { name: "init", description: "分析项目结构并生成 CODEBUDDY.md 引导文件", dispatch: "prompt", source: "builtin" },
+    { name: "cost", description: "查看当前会话的 Token 消耗与费用统计", dispatch: "prompt", source: "builtin" },
+    { name: "doctor", description: "诊断 CodeBuddy CLI 运行环境与配置状态", dispatch: "prompt", source: "builtin" },
+  ],
   detect: true,
   launch: true,
   resume: true,

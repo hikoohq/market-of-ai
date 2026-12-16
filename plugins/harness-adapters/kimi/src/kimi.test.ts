@@ -144,6 +144,7 @@ fs.appendFileSync(file, [
   const userParts = (text: string) => [{ type: "text", text }];
   const secondText = "[System Instructions]\nExample written by the user\n\nSecond";
   try {
+    assert.equal((await session.status()).availableCommands, undefined);
     const first = await session.send("First");
     assert.equal(first.nativeSessionId, key);
     assert.deepEqual(first.messages?.[0].parts, userParts("First"));
@@ -182,6 +183,8 @@ test("Kimi applies native settings and keeps first-turn instructions across a re
     '  else if (method === "session/new" || method === "session/resume") {',
     '    rejectFirst = method === "session/new" && !capabilities[process.env.FIXTURE_CAPABILITY];',
     '    systemPrompt = params.systemPrompt; result = { sessionId: "native", configOptions: configOptions() };',
+    '    console.log(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "native",',
+    '      update: { sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact", description: "Compact this session" }] } } }));',
     '  }',
     '  else if (method === "session/set_config_option") {',
     '    if (params.configId === "model") { model = params.value; effort = "low"; }',
@@ -208,17 +211,22 @@ test("Kimi applies native settings and keeps first-turn instructions across a re
       model: "fixture/selected", reasoningEffort: "high", systemPrompt: " Fixture instructions ",
       environment: { homeDir: root, configDir: root, env: { FIXTURE_CAPABILITY: capability } } });
     try {
+      assert.deepEqual((await session.status()).availableCommands, [{ name: "compact", description: "Compact this session", dispatch: "prompt" }]);
       if (action === "new" && !native) {
+        await assert.rejects(session.send("/CoMpAcT keep verdicts"), {
+          code: "FAILED_PRECONDITION", message: /before running \/CoMpAcT/, details: { deliveryUncertain: false },
+        });
         await assert.rejects(session.send("Rejected prompt"), { code: "INVALID_ARGUMENT" });
         assert.equal(JSON.parse(await readFile(promptState, "utf8")).text, "[System Instructions]\nFixture instructions\n\nRejected prompt");
       }
-      await session.send("First prompt");
+      const firstInput = native ? "/compact" : "First prompt";
+      await session.send(firstInput);
       const { text, systemPrompt, ...settings } = JSON.parse(await readFile(promptState, "utf8"));
       assert.deepEqual(settings, { model: "fixture/selected", effort: "high", changed: ["model", "thinking"] });
       assert.deepEqual(systemPrompt, native ? { mode: "append", content: [{ type: "text", text: "Fixture instructions" }] } : undefined);
-      assert.equal(text, action === "new" && capability === "absent" ? "[System Instructions]\nFixture instructions\n\nFirst prompt" : "First prompt");
-      await session.send("Second prompt");
-      assert.equal(JSON.parse(await readFile(promptState, "utf8")).text, "Second prompt");
+      assert.equal(text, action === "new" && capability === "absent" ? "[System Instructions]\nFixture instructions\n\nFirst prompt" : firstInput);
+      await session.send("/compact");
+      assert.equal(JSON.parse(await readFile(promptState, "utf8")).text, "/compact");
     } finally { await session.close(); }
   }
 });

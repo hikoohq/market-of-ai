@@ -24,6 +24,7 @@
         "adapter.session.open",
         "adapter.session.status",
         "adapter.session.send",
+        "adapter.session.command",
         "adapter.session.steer",
         "adapter.session.interrupt",
         "adapter.session.history",
@@ -61,6 +62,9 @@
       "resume": true,
       "interrupt": true,
       "history": true,
+      "nativeCommands": [
+        { "name": "compact", "description": "压缩当前 Pi 会话", "argHint": "压缩提示", "dispatch": "rpc", "source": "builtin" }
+      ],
       "mcp": true,
       "skills": true,
       "skillInjection": "native-directory",

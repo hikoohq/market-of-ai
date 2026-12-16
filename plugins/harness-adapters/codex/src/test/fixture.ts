@@ -9,7 +9,7 @@ export async function temporary(t: TestContext) {
   return root;
 }
 
-export async function appServer(root: string, handler: string) {
+export async function appServer(root: string, handler: string, { replyWithEmptySkills = true } = {}) {
   const entryPath = join(root, "codex.cjs");
   await writeFile(entryPath, `#!${process.execPath}
 const fs = require("node:fs");
@@ -27,6 +27,8 @@ const read = (handler) => createInterface({ input: process.stdin }).on("line", (
   handler(request);
   if (request.method === "config/read" && request.id !== undefined && !replied.has(request.id)) {
     reply(request, { config: {} });
+  } else if (${replyWithEmptySkills} && request.method === "skills/list" && request.id !== undefined && !replied.has(request.id)) {
+    reply(request, { data: [] });
   }
 });
 ${handler}

@@ -102,6 +102,51 @@ test("OpenCode rejects native context overrides before preparing or starting a p
   }
 });
 
+test("OpenCode v2 retains early ACP commands and routes them to the owning session", async t => {
+  const cwd = await temporaryRoot(t);
+  const entryPath = join(cwd, "acp-fixture"), observed = join(cwd, "prompt.jsonl");
+  await writeFile(entryPath, `#!${process.execPath}
+const send = frame => console.log(JSON.stringify({ jsonrpc: "2.0", ...frame }));
+const [action, method, sessionId] = process.argv.slice(2);
+if (action === "--version") return console.log("2.3.2");
+if (action === "session" && method === "export") return console.log(JSON.stringify({ info: { id: sessionId }, messages: [] }));
+const update = (sessionId, availableCommands) => send({ method: "session/update", params: { sessionId,
+  update: { sessionUpdate: "available_commands_update", availableCommands } } });
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "initialize") send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  if (method === "session/new") {
+    update("ses_fixture", [{ name: "repo:review", description: "Review project files", input: { hint: "file" } }]);
+    update("ses_other", [{ name: "other" }]);
+    send({ id, result: { sessionId: "ses_fixture", configOptions: [] } });
+  }
+  if (method === "session/prompt") {
+    require("node:fs").appendFileSync(${JSON.stringify(observed)}, JSON.stringify(params) + "\\n");
+    update("ses_other", [{ name: "unrelated" }]);
+    update("ses_fixture", []);
+    send({ id, result: { stopReason: "end_turn" } });
+  }
+});
+`, { mode: 0o755 });
+  const session = await new OpenCodeAdapter().openSession({ entryPath, cwd, action: "new", environment: await profile(join(cwd, "profile")) });
+  try {
+    assert.deepEqual((await session.status()).availableCommands, [
+      { name: "repo:review", description: "Review project files", argHint: "file", dispatch: "prompt" },
+    ]);
+    const events: unknown[] = [];
+    session.onEvent(event => { if (event.type === "commands") events.push(event.commands); });
+    assert.equal((await session.invokeCommand!("repo:review", "src/main.ts")).complete, true);
+    assert.deepEqual(events, [[]]);
+    assert.deepEqual((await session.status()).availableCommands, []);
+    await assert.rejects(session.invokeCommand!("repo:review"), { code: "NOT_SUPPORTED" });
+    assert.equal((await session.invokeCommand!("compact")).complete, true);
+    assert.deepEqual((await readFile(observed, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [
+      { sessionId: "ses_fixture", prompt: [{ type: "text", text: "/repo:review src/main.ts" }] },
+      { sessionId: "ses_fixture", prompt: [{ type: "text", text: "/compact" }] },
+    ]);
+  } finally { await session.close(); }
+});
+
 function assistant(id: string, tokens: object, content: unknown[] = []) {
   return { id, type: "assistant", model: { id: "test-model" }, time: { completed: 1 }, tokens, content };
 }

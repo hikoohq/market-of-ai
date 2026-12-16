@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { failedPrecondition, unavailable, type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
+import { captureAcpCommands } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord, asString, openCodeEnv } from "../shared.js";
 import { connectOpenCodeAcp } from "./connection.js";
 import { isMissingOpenCodeSession, listOpenCodeV2Sessions, openCodeSessionId, readOpenCodeV2History, waitForOpenCodeMigration } from "./history.js";
@@ -17,6 +18,7 @@ export class OpenCodeV2 {
     const plan = await this.prepareLaunch(options);
     const connection = await connectOpenCodeAcp(plan, options.timeoutMs ?? 12_000);
     const { peer } = connection;
+    const commands = captureAcpCommands(peer);
     try {
       const params = {
         cwd: plan.cwd, mcpServers: [],
@@ -62,10 +64,12 @@ export class OpenCodeV2 {
       }
       return new OpenCodeAcpSession(connection, nativeSessionId, {
         entryPath: plan.command, cwd: plan.cwd, environment: options.environment, nativeSessionId,
-      }, configOptions, plan.env);
+      }, configOptions, plan.env, commands.read(nativeSessionId, attached));
     } catch (error) {
       await connection.stop();
       throw error;
+    } finally {
+      commands.dispose();
     }
   }
 }

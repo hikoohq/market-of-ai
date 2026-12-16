@@ -162,6 +162,89 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   assert.equal(await readFile(desktopConfig, "utf8"), nativeConfig);
 });
 
+test("ZCode consumes negotiated commands and verifies native command completion", { timeout: 10_000 }, async t => {
+  const cwd = await temporary(t), entryPath = join(cwd, "server-fixture.cjs"), observed = join(cwd, "commands.jsonl");
+  await writeFile(entryPath, `
+const emit = (method, params) => console.log(JSON.stringify({ method, params }));
+const sessionId = "fixture-session";
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const { id, method, params } = JSON.parse(line);
+  const reply = result => console.log(JSON.stringify({ id, result }));
+  if (method === "session/create") return reply({ session: { sessionId }, slashCommands: [
+    { name: "compact", source: "builtin", description: "Compact context", inputHint: "/compact [instructions]" },
+    { name: "team:check", source: "custom", description: "Check sources", inputHint: "/team:check path" },
+    { name: "init", source: "builtin", description: "Initialize instructions" },
+    { name: "workflow", source: "builtin", description: "Run a workflow" },
+    { name: "goal", source: "builtin", description: "Manage a session goal" },
+    { name: "plan", source: "builtin", description: "Switch composer mode" }
+  ] });
+  if (method === "session/send") {
+    require("node:fs").appendFileSync(${JSON.stringify(observed)}, JSON.stringify({ method, content: params.content }) + "\\n");
+    reply({ accepted: true, stateRevision: 5, sessionId });
+    return emit("session/event", { sessionId, turnId: "turn-fixture", type: "turn.completed", payload: { inputId: params.inputId, response: params.content } });
+  }
+  if (method === "session/compact") {
+    require("node:fs").appendFileSync(${JSON.stringify(observed)}, JSON.stringify({ method, instructions: params.instructions }) + "\\n");
+    const fail = params.instructions === "fail", revision = fail ? 30 : 20;
+    emit("state.updated", { sessionId: "other-session", scope: "session", reason: "session_compacted", revision: revision + 1 });
+    emit("state.updated", { sessionId, scope: "session", reason: fail ? "session_compact_failed" : "session_compacted", revision: revision + 1 });
+    emit("state.updated", { sessionId, scope: "session", reason: "session_compacted", revision: revision - 1 });
+    const runtime = params.instructions === "missing revision" ? {} : { stateRevision: revision };
+    return reply({ response: "", compact: { state: "accepted", inputId: params.inputId }, snapshot: { runtime } });
+  }
+  if (method === "session/goal") {
+    require("node:fs").appendFileSync(${JSON.stringify(observed)}, JSON.stringify({ method, action: params.action, objective: params.objective }) + "\\n");
+    const startedTurn = params.objective === "Unconfirmed goal" ? undefined : params.action === "replace";
+    reply({ response: "Goal updated", startedTurn, snapshot: { session: { sessionId }, runtime: { stateRevision: 40 } } });
+    if (startedTurn) {
+      emit("session/event", { sessionId, turnId: "goal-turn", type: "turn.completed", payload: { inputId: params.inputId, response: "Goal ran" } });
+      emit("state.updated", { sessionId, scope: "session", reason: "goal_continuation_completed", revision: 41 });
+    }
+    return;
+  }
+  reply({});
+});
+`);
+  const session = await createZcodeAdapter().openSession({ entryPath, cwd, action: "new", systemPrompt: "Fixture instructions",
+    environment: { homeDir: cwd, env: { HIKOO_SANDBOX_TMP_ROOT: cwd } } });
+  t.after(() => session.close());
+  try {
+    assert.deepEqual((await session.status()).availableCommands, [
+      { name: "compact", source: "builtin", dispatch: "rpc", description: "Compact context", argHint: "[instructions]" },
+      { name: "team:check", source: "project", dispatch: "prompt", description: "Check sources", argHint: "path" },
+      { name: "init", source: "builtin", dispatch: "prompt", description: "Initialize instructions" },
+      { name: "workflow", source: "builtin", dispatch: "prompt", description: "Run a workflow" },
+      { name: "goal", source: "builtin", dispatch: "rpc", description: "Manage a session goal" },
+    ]);
+    await assert.rejects(session.send("/team:check src"), { code: "FAILED_PRECONDITION" });
+    assert.equal((await session.send("First")).complete, true);
+    assert.equal((await session.send("/team:check src")).text, "/team:check src");
+    assert.equal((await session.send("/init Notes")).text, "/init Notes");
+    assert.equal((await session.invokeCommand!("compact", "keep edits")).complete, true);
+    const failed = await session.invokeCommand!("compact", "fail");
+    assert.deepEqual([failed.accepted, failed.complete, failed.error], [true, false, "ZCode compaction failed."]);
+    const missingRevision = await session.invokeCommand!("compact", "missing revision");
+    assert.deepEqual([missingRevision.accepted, missingRevision.complete], [true, false]);
+    assert.match(missingRevision.error ?? "", /command revision/);
+    assert.equal((await session.invokeCommand!("goal", "pause")).text, "Goal updated");
+    const missingStart = await session.invokeCommand!("goal", "replace Unconfirmed goal");
+    assert.deepEqual([missingStart.accepted, missingStart.complete], [true, false]);
+    assert.match(missingStart.error ?? "", /whether \/goal started/);
+    assert.equal((await session.invokeCommand!("goal", "replace Review sources")).text, "Goal ran");
+    assert.deepEqual((await readFile(observed, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [
+      { method: "session/send", content: "[System Instructions]\nFixture instructions\n\nFirst" },
+      { method: "session/send", content: "/team:check src" },
+      { method: "session/send", content: "/init Notes" },
+      { method: "session/compact", instructions: "keep edits" },
+      { method: "session/compact", instructions: "fail" },
+      { method: "session/compact", instructions: "missing revision" },
+      { method: "session/goal", action: "pause" },
+      { method: "session/goal", action: "replace", objective: "Unconfirmed goal" },
+      { method: "session/goal", action: "replace", objective: "Review sources" },
+    ]);
+  } finally { await session.close(); }
+});
+
 test("ZCode maps host MCP servers to the app-server protocol shape", () => {
   assert.deepEqual(zcodeProtocolMcpServers([
     { name: "hikoo-group-chat", transport: "stdio", command: process.execPath, args: ["/tmp/host.mjs"], env: { HIKOO_HOME: "home" } },

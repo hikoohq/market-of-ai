@@ -56,6 +56,59 @@
     "loginSharing": "relogin",
     "capabilities": {
       "releaseTier": "beta",
+      "nativeCommands": [
+        {
+          "name": "compact",
+          "description": "压缩并摘要当前对话历史（可附摘要指引）",
+          "argHint": "[摘要指引]",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "help",
+          "description": "显示可用 ACP 斜杠命令与快捷键说明",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "reload",
+          "description": "重新从磁盘加载配置、指令与 Skills",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "log",
+          "description": "显示当前会话日志目录路径",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "retry",
+          "description": "重试失败或中断的上一轮回复",
+          "argHint": "[补充说明]",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "usage",
+          "description": "查看 Vibe 套餐用量与重置时间",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "proxy-setup",
+          "description": "配置代理与 SSL 证书参数",
+          "argHint": "[KEY value|KEY]",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "data-retention",
+          "description": "显示数据留存策略说明",
+          "dispatch": "prompt",
+          "source": "builtin"
+        }
+      ],
       "detect": true,
       "launch": true,
       "resume": true,

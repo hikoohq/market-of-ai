@@ -51,6 +51,10 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
+  nativeCommands: [
+    { name: "help", description: "显示 OpenHands ACP 可用斜杠命令列表", dispatch: "prompt", source: "builtin" },
+    { name: "confirm", description: "查看或切换工具执行确认策略", argHint: "<always-ask|always-approve|llm-approve>", dispatch: "prompt", source: "builtin" },
+  ],
   detect: true,
   launch: true,
   resume: true,

@@ -73,6 +73,7 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   resume: true,
   interrupt: true,
   history: true,
+  nativeCommands: [{ name: "compact", description: "压缩当前 Pi 会话", argHint: "压缩提示", dispatch: "rpc", source: "builtin" }],
   mcp: true,
   skills: true,
   skillInjection: "native-directory",
@@ -418,7 +419,7 @@ export const piCliAdapterPlugin: PluginModule = {
     version: createRequire(import.meta.url)("../plugin.json").version,
     description: "Harness adapter plugin for Pi Coding Agent (@mariozechner/pi-coding-agent) via --mode rpc with native steer and 3-protocol gateway support.",
     kind: "harness-adapter",
-    capabilities: [{ name: HARNESS_ADAPTER_CAPABILITY, version: 1, methods: [...adapterMethods, "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.usage.read", "adapter.session.fileSize"] }],
+    capabilities: [{ name: HARNESS_ADAPTER_CAPABILITY, version: 1, methods: [...adapterMethods, "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.usage.read", "adapter.session.fileSize", "adapter.session.command"] }],
   },
   activate(context) {
     return serveHarnessAdapter(createPiCliAdapter(), context);

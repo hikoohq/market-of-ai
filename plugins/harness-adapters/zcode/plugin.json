@@ -23,6 +23,7 @@
         "adapter.session.open",
         "adapter.session.status",
         "adapter.session.send",
+        "adapter.session.command",
         "adapter.session.steer",
         "adapter.session.interrupt",
         "adapter.session.history",

@@ -1,7 +1,7 @@
 import * as assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -20,6 +20,96 @@ test("pi-cli version, help, and models parser work cleanly", () => {
       { id: "openai/gpt-5", providerId: "openai" },
     ],
   );
+});
+
+test("Pi discovers native prompt commands and dispatches compaction through its dedicated RPC", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-command-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const entryPath = join(cwd, "rpc-fixture"), observed = join(cwd, "requests.jsonl");
+  await writeFile(entryPath, `#!${process.execPath}
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const { id, type, ...params } = JSON.parse(line);
+  const reply = (data, success = true) => console.log(JSON.stringify({ id, type: "response", command: type, success,
+    ...(success ? { data } : { error: data }) }));
+  if (type === "get_state") return reply({ sessionId: "test-session" });
+  if (type === "get_commands") return reply({ commands: [
+    { name: "skill:lint", description: "Lint sources", source: "skill" },
+    { name: "verify", source: "prompt" }, { name: "VERIFY", source: "template" }, { name: "bad/name" }
+  ] });
+  require("node:fs").appendFileSync(${JSON.stringify(observed)}, JSON.stringify({ type, ...params }) + "\\n");
+  if (type === "compact") return params.customInstructions ? reply({ summary: "Native summary" }) : reply("No earlier messages", false);
+  if (type === "prompt") return reply({ disposition: "handled" });
+});
+`, { mode: 0o755 });
+  const adapter = createPiCliAdapter();
+  const session = await adapter.openSession({ entryPath, cwd, action: "new", environment: { configDir: cwd, homeDir: cwd } });
+  try {
+    assert.deepEqual((await session.status()).availableCommands, [
+      { name: "skill:lint", description: "Lint sources", dispatch: "prompt", source: "skill" },
+      { name: "verify", dispatch: "prompt", source: "project" },
+    ]);
+    assert.equal((await session.send("/skill:lint src")).complete, true);
+    assert.equal((await session.invokeCommand!("compact", "Preserve decisions")).text, "Native summary");
+    const rejected = await session.invokeCommand!("compact");
+    assert.deepEqual([rejected.accepted, rejected.complete, rejected.error], [false, false, "No earlier messages"]);
+    assert.deepEqual((await readFile(observed, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [
+      { type: "prompt", message: "/skill:lint src" },
+      { type: "compact", customInstructions: "Preserve decisions" },
+      { type: "compact" },
+    ]);
+  } finally { await session.close(); }
+});
+
+test("Pi 0.57.1 settles legacy prompts and bounds extensions without terminal events", { timeout: 10_000 }, async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-legacy-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const entryPath = join(cwd, "rpc-fixture");
+  await writeFile(entryPath, `#!${process.execPath}
+const send = frame => console.log(JSON.stringify(frame));
+const assistant = text => ({ role: "assistant", content: [{ type: "text", text }] });
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const { id, type, message } = JSON.parse(line);
+  const reply = data => send({ id, type: "response", command: type, success: true, data });
+  if (type === "get_state") return reply({ sessionId: "legacy-session" });
+  if (type === "get_commands") return reply({ commands: [{ name: "verify", source: "prompt" }, { name: "local-status", source: "extension" }] });
+  if (type === "compact") return reply({ summary: "Compacted" });
+  if (message === "/retry") {
+    reply({ disposition: "started" });
+    send({ type: "agent_end", willRetry: true });
+    setTimeout(() => {
+      send({ type: "message_end", message: assistant("Retried") });
+      send({ type: "agent_settled" });
+    }, 60);
+    return;
+  }
+  reply();
+  if (message === "/reject") return send({ id, type: "response", command: "prompt", success: false, error: "Legacy rejection" });
+  if (message === "/verify") {
+    const answer = assistant("Legacy reply");
+    send({ type: "message_end", message: answer });
+    send({ type: "agent_end", messages: [answer] });
+  }
+});
+`, { mode: 0o755 });
+  const session = await createPiCliAdapter().openSession({ entryPath, cwd, action: "new", environment: { configDir: cwd, homeDir: cwd } });
+  t.after(() => session.close());
+  const legacy = await session.send("/verify");
+  assert.deepEqual([legacy.complete, legacy.text], [true, "Legacy reply"]);
+  assert.equal((await session.invokeCommand!("compact")).text, "Compacted");
+  assert.equal((await session.send("/retry")).text, "Retried");
+  assert.equal((await session.send("/reject")).error, "Legacy rejection");
+
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const unfinished = session.send("/local-status");
+    // The next request's response is a barrier after the prompt acknowledgement on the same pipe.
+    await session.fileSize?.();
+    t.mock.timers.runAll();
+    const outcome = await unfinished;
+    assert.deepEqual([outcome.accepted, outcome.complete], [true, false]);
+    assert.match(outcome.error ?? "", /terminal event/);
+    assert.equal((await session.status()).state, "exited");
+  } finally { t.mock.timers.reset(); }
 });
 
 test("pi-cli RPC session supports steer, LF framing with U+2028, 3-protocol models.json loopback without /v1/v1, and local usage scan", async (t) => {
@@ -58,6 +148,8 @@ process.stdin.on("data", async (chunk) => {
       const cmd = JSON.parse(line);
       if (cmd.type === "get_state") {
         process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", command: "get_state", success: true, data: { sessionId: "pi-sess-1", sessionFile: path.join(args[args.indexOf("--session-dir") + 1], "pi-sess-1.jsonl") } }) + "\\n");
+      } else if (cmd.type === "get_commands") {
+        process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", command: "get_commands", success: true, data: { commands: [] } }) + "\\n");
       } else if (cmd.type === "steer") {
         steered = cmd.message;
         process.stdout.write(JSON.stringify({ id: cmd.id, type: "response", command: "steer", success: true, data: { disposition: "queued" } }) + "\\n");

@@ -9,6 +9,7 @@ import {
   PLUGIN_MANIFEST_VERSION,
   PLUGIN_PROTOCOL_MAJOR,
   failedPrecondition,
+  invalidArgument,
   unavailable,
   type HarnessAdapter,
   type HarnessCapabilities,
@@ -47,6 +48,7 @@ export const AIDER_TARGET_ID = "aider-cli" as const;
 const DISPLAY_NAME = "Aider";
 const BINARIES = ["aider"];
 const CLI_VERSION_RANGE = ">=0.70.0";
+const AIDER_TURN_MODES = new Set(["ask", "code", "architect"]);
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   openTui: true,
@@ -57,6 +59,15 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   resume: true,
   interrupt: true,
   history: true,
+  nativeCommands: [
+    { name: "ask", description: "询问代码库问题，不编辑文件", argHint: "问题", dispatch: "prompt", source: "builtin" },
+    { name: "code", description: "以代码编辑模式处理单次请求", argHint: "修改要求", dispatch: "prompt", source: "builtin" },
+    { name: "architect", description: "以架构模式处理单次请求", argHint: "设计问题", dispatch: "prompt", source: "builtin" },
+    { name: "help", description: "查看 Aider 命令或询问用法", dispatch: "prompt", source: "builtin" },
+    { name: "ls", description: "列出仓库文件和当前输入中的文件", dispatch: "prompt", source: "builtin" },
+    { name: "map", description: "查看当前仓库的代码结构图", dispatch: "prompt", source: "builtin" },
+    { name: "tokens", description: "查看当前上下文的 token 占用估算", dispatch: "prompt", source: "builtin" },
+  ],
   mcp: false,
   skills: true,
   skillInjection: "prompt",
@@ -129,16 +140,18 @@ class AiderHeadlessSession implements HarnessSession {
   private running = false;
   private closed = false;
   private hasHistory: boolean;
+  private pendingSystemPrompt?: string;
 
   constructor(
     private readonly plan: HarnessLaunchPlan,
     private readonly historyFile: string,
     nativeSessionId: string,
     hasExistingHistory: boolean,
-    private readonly systemPrompt?: string,
+    systemPrompt?: string,
   ) {
     this.nativeSessionId = nativeSessionId;
     this.hasHistory = hasExistingHistory;
+    if (!hasExistingHistory) this.pendingSystemPrompt = systemPrompt?.trim();
     queueMicrotask(() => {
       for (const listener of this.nativeListeners) listener(this.nativeSessionId);
     });
@@ -152,15 +165,24 @@ class AiderHeadlessSession implements HarnessSession {
   }
 
   async send(text: string, options: HarnessSendOptions = {}): Promise<HarnessTurnResult> {
+    options.signal?.throwIfAborted();
     const trimmed = text.trim();
     if (!trimmed) throw failedPrecondition("Message text must not be empty.");
     if (this.closed) throw unavailable("Aider session is closed.");
     if (this.running) throw failedPrecondition("Aider session already has an active turn.");
 
     const messageId = options.messageId ?? randomUUID();
-    const promptText = !this.hasHistory && this.systemPrompt?.trim()
-      ? `${this.systemPrompt.trim()}\n\n${trimmed}`
-      : trimmed;
+    const match = /^\/(\S+)(?:\s+([\s\S]+))?$/.exec(trimmed);
+    const name = match?.[1] ?? "", argsText = match?.[2] ?? "";
+    const mode = AIDER_TURN_MODES.has(name);
+    if (mode && !argsText) throw invalidArgument(`Aider /${name} requires a request for this turn.`);
+    const local = CAPABILITIES.nativeCommands?.some(command => command.name === name) && !mode && !(name === "help" && argsText);
+    const instructions = this.pendingSystemPrompt;
+    let promptText = trimmed;
+    if (instructions && !local) {
+      // Aider's one-shot command parser requires the slash token to stay first.
+      promptText = mode || name === "help" ? `/${name} ${instructions}\n\n${argsText}` : `${instructions}\n\n${trimmed}`;
+    }
 
     const args = [
       ...this.plan.args,
@@ -211,7 +233,6 @@ class AiderHeadlessSession implements HarnessSession {
         });
       });
 
-      this.hasHistory = true;
       const finalText = stdout.trim();
       if (code !== 0) {
         const err = stderr.trim() || `Aider exited with code ${code ?? "signal"}.`;
@@ -223,6 +244,10 @@ class AiderHeadlessSession implements HarnessSession {
           complete: false,
           error: err,
         };
+      }
+      if (!local) {
+        this.hasHistory = true;
+        this.pendingSystemPrompt = undefined;
       }
       const assistantMessage: HarnessMessage = {
         id: `${messageId}:assistant`,

@@ -57,11 +57,20 @@ import { writeFileSync } from "node:fs";
 import { serveAcp } from ${JSON.stringify(acpHelperUrl)};
 const args = process.argv.slice(2);
 writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify({ args, geminiHome: process.env.GEMINI_CLI_HOME }));
-const { on, prompt } = await serveAcp(${JSON.stringify(coreUrl)}, {
+const { on, prompt, update } = await serveAcp(${JSON.stringify(coreUrl)}, {
   version: "0.72.1",
   help: "Usage: gemini [options]\\n  --acp  Start in ACP mode\\n  --model <model>\\n",
 });
-on("new", () => ({ sessionId: "gem-sess-1" }));
+on("new", () => {
+  update("gem-sess-1", {
+    sessionUpdate: "available_commands_update",
+    availableCommands: [
+      { name: "init", description: "Generate GEMINI.md" },
+      { name: "custom:lint", description: "Run custom lint", input: { hint: "[path]" } },
+    ],
+  });
+  return { sessionId: "gem-sess-1" };
+});
 prompt(() => "gemini mock reply");
 `,
     { mode: 0o755 },
@@ -69,6 +78,7 @@ prompt(() => "gemini mock reply");
   await chmod(fakeBin, 0o755);
 
   const adapter = createGeminiCliAdapter();
+  assert.ok(adapter.capabilities.nativeCommands?.some((c) => c.name === "init" && c.dispatch === "prompt"));
   const probed = await adapter.probe(fakeBin);
   assert.equal(probed.available, true);
   assert.equal(probed.version, "0.72.1");
@@ -89,6 +99,10 @@ prompt(() => "gemini mock reply");
     environment: loc.environment,
   });
   t.after(() => session.close());
+  assert.deepEqual((await session.status()).availableCommands, [
+    { name: "init", description: "Generate GEMINI.md", dispatch: "prompt" },
+    { name: "custom:lint", description: "Run custom lint", argHint: "[path]", dispatch: "prompt" },
+  ]);
   const sessionDir = join(isolatedHome, ".gemini", "tmp", "project", "chats");
   await mkdir(sessionDir, { recursive: true });
   const sessionFile = join(sessionDir, "session-test.json");

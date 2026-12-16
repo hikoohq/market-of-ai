@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
-  HARNESS_STEER_REASONS, conflict, invalidArgument, isVortexError, unavailable,
-  type HarnessHistoryOptions, type HarnessSendOptions, type HarnessSession,
+  HARNESS_STEER_REASONS, conflict, failedPrecondition, invalidArgument, isVortexError, notSupported, unavailable,
+  type HarnessHistoryOptions, type HarnessNativeCommand, type HarnessSendOptions, type HarnessSession,
   type HarnessSessionMetrics, type HarnessSessionStatus, type HarnessSteerOptions,
   type HarnessSteerResult, type HarnessTurnEvent, type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
@@ -12,6 +12,48 @@ import { mapZcodeMessages } from "./transcript.js";
 import { nativeCount, ZcodeTurnEvidence } from "./turn-evidence.js";
 
 const TURN_TIMEOUT_MS = 900_000;
+const NATIVE_PROMPT_COMMANDS = new Set(["init", "workflow"]);
+const NATIVE_RPC_COMMANDS = new Set(["compact", "goal"]);
+
+export function zcodeNativeCommands(snapshot: Record<string, unknown> | null): HarnessNativeCommand[] | undefined {
+  if (!Array.isArray(snapshot?.slashCommands)) return;
+  const commands = new Map<string, HarnessNativeCommand>();
+  for (const raw of snapshot.slashCommands) {
+    const entry = asRecord(raw), name = asString(entry?.name);
+    if (!name || name.length > 128 || /[\s/\p{Cc}]/u.test(name)) continue;
+    const builtin = entry?.source === "builtin";
+    const rpc = builtin && NATIVE_RPC_COMMANDS.has(name);
+    if (!rpc && entry?.source !== "custom" && !(builtin && NATIVE_PROMPT_COMMANDS.has(name))) continue;
+    const description = asString(entry?.description)?.replace(/[\s\p{Cc}]+/gu, " ").trim();
+    const hint = asString(entry?.inputHint)?.replace(/[\s\p{Cc}]+/gu, " ").trim();
+    const argHint = hint?.startsWith(`/${name} `) ? hint.slice(name.length + 2).trim() : undefined;
+    const key = name.toLowerCase();
+    if (!commands.has(key)) commands.set(key, {
+      name, dispatch: rpc ? "rpc" : "prompt", source: builtin ? "builtin" : "project",
+      ...(description && { description }), ...(argHint && { argHint }),
+    });
+  }
+  return [...commands.values()];
+}
+
+type GoalAction = "show" | "set" | "replace" | "pause" | "resume" | "clear";
+type GoalParams = { action: GoalAction; objective?: string };
+type ZcodeCommand = { kind: "compact"; instructions: string } | { kind: "goal"; params: GoalParams };
+
+function goalParams(args: string): GoalParams {
+  if (!args) return { action: "show" };
+  const action = args.split(/\s/u, 1)[0];
+  const rest = args.slice(action.length).trim();
+  if (action === "pause" || action === "resume" || action === "clear") {
+    if (rest) throw invalidArgument(`ZCode /goal ${action} does not accept arguments.`);
+    return { action };
+  }
+  if (action === "replace") {
+    if (!rest) throw invalidArgument("ZCode /goal replace requires an objective.");
+    return { action, objective: rest };
+  }
+  return { action: "set", objective: args };
+}
 
 type Terminal = { payload: Record<string, unknown> } | { error: string };
 interface UnpairedCompletion {
@@ -32,6 +74,8 @@ interface ActiveTurn {
   nativeTurnId?: string;
   nativeQueryId?: string;
   terminal?: Terminal;
+  commandCompletion?: { revision: number; outcome: Terminal };
+  kind: "prompt" | ZcodeCommand["kind"];
   evidence: ZcodeTurnEvidence;
   seenEvents: Set<string>;
   text: string[];
@@ -62,17 +106,36 @@ export class ZcodeSession implements HarnessSession {
     private readonly restore?: () => Promise<void>,
     locateFile?: () => Promise<string | undefined>,
     private firstTurnSystemPrompt?: string,
+    private readonly commands?: readonly HarnessNativeCommand[],
   ) {
     this.readFileSize = cachedFileSize(() => locateFile?.() ?? Promise.resolve(undefined));
     this.modelSelection = modelSelection;
     client.onNotification((method, params) => {
       const turn = this.activeTurn;
-      if (!turn || turn.terminal || params.sessionId !== this.nativeSessionId) return;
-      if (method === "session/event") this.handleSessionEvent(turn, params);
+      if (!turn || (turn.terminal && turn.kind === "prompt") || params.sessionId !== this.nativeSessionId) return;
+      if (method === "session/event" && turn.kind !== "compact") this.handleSessionEvent(turn, params);
       if (method === "v4/telemetry/event" && params.kind === "usage.delta") this.observeUsageDelta(turn, params);
-      if (method === "state.updated" && params.scope === "session" && params.reason === "prompt_failed") {
-        turn.failedRevision = nativeCount(params.revision);
-        this.resolveStateFailure(turn);
+      if (method === "state.updated" && params.scope === "session") {
+        const revision = nativeCount(params.revision);
+        if (turn.kind === "prompt" && params.reason === "prompt_failed") {
+          turn.failedRevision = revision;
+          this.resolveStateFailure(turn);
+        } else if (turn.kind !== "prompt" && revision !== undefined) {
+          const reason = params.reason;
+          let outcome: Terminal | undefined;
+          if (turn.kind === "compact") {
+            if (reason === "session_compacted") outcome = { payload: {} };
+            if (reason === "session_compact_failed") outcome = { error: "ZCode compaction failed." };
+            if (reason === "session_compact_cancelled") outcome = { error: "Turn interrupted." };
+          } else {
+            if (reason === "goal_continuation_completed") outcome = turn.terminal ?? { payload: {} };
+            if (reason === "goal_continuation_failed") outcome = { error: "ZCode goal continuation failed." };
+          }
+          if (outcome && (!turn.commandCompletion || revision > turn.commandCompletion.revision)) {
+            turn.commandCompletion = { revision, outcome };
+            this.resolveCommandCompletion(turn);
+          }
+        }
       }
     });
     client.onClose((error) => {
@@ -112,7 +175,7 @@ export class ZcodeSession implements HarnessSession {
       turn.terminal = kind === "turn.completed"
         ? { payload }
         : { error: asString(asRecord(payload.error)?.message) ?? asString(payload.error) ?? "ZCode turn failed." };
-      if (turn.accepted) this.finishTurn(turn, turn.terminal);
+      if (turn.accepted && turn.kind === "prompt") this.finishTurn(turn, turn.terminal);
       return;
     }
     if (kind === "session.updated" && payload.querySource === "main_turn") this.observeStep(turn, payload, eventId);
@@ -128,6 +191,13 @@ export class ZcodeSession implements HarnessSession {
     if (!turn.terminal && turn.acceptedRevision !== undefined && turn.failedRevision === turn.acceptedRevision + 1) {
       this.finishTurn(turn, { error: "ZCode app-server reported that the prompt failed." });
     }
+  }
+
+  private resolveCommandCompletion(turn: ActiveTurn) {
+    if (!turn.accepted || turn.acceptedRevision === undefined || !turn.commandCompletion) return;
+    // The terminal mutation can be broadcast while the accepted snapshot is still being built.
+    const { revision, outcome } = turn.commandCompletion;
+    if (revision === turn.acceptedRevision || revision === turn.acceptedRevision + 1) this.finishTurn(turn, outcome);
   }
 
   private observeUsageDelta(turn: ActiveTurn, params: Record<string, unknown>) {
@@ -244,19 +314,53 @@ export class ZcodeSession implements HarnessSession {
   async status(): Promise<HarnessSessionStatus> {
     const state = this.closing || this.client.isClosed ? "exited" : this.activeTurn ? "running" : "idle";
     const metrics = this.activeTurn ? this.activeTurn.metrics : this.lastMetrics;
-    return { state, nativeSessionId: this.nativeSessionId, ...(metrics && { metrics }) };
+    return { state, nativeSessionId: this.nativeSessionId, ...(metrics && { metrics }),
+      ...(state !== "exited" && this.commands && { availableCommands: this.commands }) };
   }
 
   async send(text: string, options: HarnessSendOptions = {}): Promise<HarnessTurnResult> {
+    const content = text.trim();
+    if (!content) throw invalidArgument("Message text must not be empty.");
+    return this.executeTurn(content, options);
+  }
+
+  async invokeCommand(name: string, args = "", options: HarnessSendOptions = {}): Promise<HarnessTurnResult> {
+    if (!this.commands?.some(command => command.name === name && command.dispatch === "rpc")) {
+      throw notSupported("Unknown ZCode native RPC command.");
+    }
+    const text = args.trim();
+    const command: ZcodeCommand = name === "compact" ? { kind: "compact", instructions: text }
+      : { kind: "goal", params: goalParams(text) };
+    return this.executeTurn(`/${name}`, options, command);
+  }
+
+  private async setNativeModel(selection: NonNullable<ZcodeSession["modelSelection"]>) {
+    await this.client.call("session/setModel", {
+      sessionId: this.nativeSessionId, model: { providerId: selection.providerId, modelId: selection.modelId },
+    });
+    if (selection.options?.reasoningLevel) {
+      await this.client.call("session/setThoughtLevel", {
+        sessionId: this.nativeSessionId, thoughtLevel: selection.options.reasoningLevel,
+      }).catch(() => undefined);
+    }
+  }
+
+  private async executeTurn(text: string, options: HarnessSendOptions, command?: ZcodeCommand): Promise<HarnessTurnResult> {
     options.signal?.throwIfAborted();
-    if (!text.trim()) throw invalidArgument("Message text must not be empty.");
     if (this.activeTurn) throw conflict("ZCode session already has an active turn.");
     if (this.closing || this.client.isClosed) throw unavailable("ZCode session is closed.");
+    if (this.firstTurnSystemPrompt && text.startsWith("/")) {
+      const name = text.slice(1).split(/\s/u, 1)[0].toLowerCase();
+      if (this.commands?.some(command => command.name.toLowerCase() === name)) {
+        throw failedPrecondition(`ZCode requires an initial regular message before running /${name}.`, { deliveryUncertain: false });
+      }
+    }
 
     let resolve!: ActiveTurn["resolve"];
     const result = new Promise<HarnessTurnResult>(done => { resolve = done; });
     const turn: ActiveTurn = {
       messageId: options.messageId ?? randomUUID(), inputId: randomUUID(), resolve,
+      kind: command?.kind ?? "prompt",
       accepted: false, evidence: new ZcodeTurnEvidence(), seenEvents: new Set(), text: [],
     };
     this.activeTurn = turn;
@@ -266,10 +370,42 @@ export class ZcodeSession implements HarnessSession {
     timeout.unref();
     try {
       this.emit({ type: "turn-started", messageId: turn.messageId });
+      if (command) {
+        if (this.modelSelection && (command.kind === "compact" || ["set", "replace", "resume"].includes(command.params.action)))
+          await this.setNativeModel(this.modelSelection);
+        options.signal?.throwIfAborted();
+        if (this.activeTurn !== turn) return await result;
+        const ack = asRecord(await this.client.call(`session/${command.kind}`, {
+          sessionId: this.nativeSessionId, inputId: turn.inputId,
+          ...(command.kind === "goal" ? command.params : command.instructions ? { instructions: command.instructions } : {}),
+        }));
+        if (this.activeTurn !== turn) return await result;
+        const snapshot = asRecord(ack?.snapshot);
+        if (command.kind === "compact") {
+          const compact = asRecord(ack?.compact);
+          if (compact?.state === "already_running") throw conflict("ZCode session is already compacting.");
+          if (compact?.state !== "accepted" || compact.inputId !== turn.inputId) throw unavailable("ZCode did not confirm the compaction request.");
+        } else if (asRecord(snapshot?.session)?.sessionId !== this.nativeSessionId || typeof ack?.response !== "string") {
+          throw unavailable("ZCode did not confirm the goal request.");
+        }
+        turn.accepted = true;
+        turn.acceptedRevision = nativeCount(asRecord(snapshot?.runtime)?.stateRevision);
+        if (command.kind === "goal" && ack?.startedTurn === false) {
+          this.finishTurn(turn, { payload: { response: ack.response } });
+        } else if (turn.acceptedRevision === undefined) {
+          this.finishTurn(turn, { error: `ZCode accepted /${command.kind} without reporting the command revision.` });
+        } else {
+          this.resolveCommandCompletion(turn);
+          if (command.kind === "goal" && ack?.startedTurn !== true && this.activeTurn === turn) {
+            this.finishTurn(turn, { error: "ZCode did not confirm whether /goal started a continuation." });
+          }
+        }
+        return await result;
+      }
       const sendPayload = {
         sessionId: this.nativeSessionId,
         inputId: turn.inputId,
-        content: this.firstTurnSystemPrompt ? `[System Instructions]\n${this.firstTurnSystemPrompt}\n\n${text.trim()}` : text.trim(),
+        content: this.firstTurnSystemPrompt ? `[System Instructions]\n${this.firstTurnSystemPrompt}\n\n${text}` : text,
       };
       let rawAck: unknown;
       try {
@@ -279,17 +415,7 @@ export class ZcodeSession implements HarnessSession {
         });
       } catch (err) {
         if (this.modelSelection && /Unrecognized key.*modelSelection/i.test(err instanceof Error ? err.message : String(err))) {
-          const sel = this.modelSelection;
-          await this.client.call("session/setModel", {
-            sessionId: this.nativeSessionId,
-            model: { providerId: sel.providerId, modelId: sel.modelId },
-          });
-          if (sel.options?.reasoningLevel) {
-            await this.client.call("session/setThoughtLevel", {
-              sessionId: this.nativeSessionId,
-              thoughtLevel: sel.options.reasoningLevel,
-            }).catch(() => undefined);
-          }
+          await this.setNativeModel(this.modelSelection);
           this.modelSelection = undefined;
           rawAck = await this.client.call("session/send", sendPayload);
         } else {

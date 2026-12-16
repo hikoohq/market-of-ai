@@ -19,6 +19,31 @@ async function temporary(t: TestContext) {
   return root;
 }
 
+test("Claude forwards a discovered skill in stream-json user content", async t => {
+  const cwd = await temporary(t), adapter = new ClaudeCodeAdapter();
+  const entryPath = join(cwd, "stream-fixture");
+  await writeFile(entryPath, `#!${process.execPath}
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const frame = JSON.parse(line);
+  if (frame.type !== "user") return;
+  console.log(JSON.stringify({ type: "system", subtype: "init", session_id: frame.session_id,
+    slash_commands: ["/compact", "COMPACT", "project:check", "bad/name"], skills: ["PROJECT:CHECK", "hidden"] }));
+  console.log(JSON.stringify({ type: "result", subtype: "success", session_id: frame.session_id,
+    result: frame.message.content.map(part => part.text).join("") }));
+});
+`, { mode: 0o755 });
+  assert.ok(adapter.capabilities.nativeCommands?.some(command => command.name === "compact" && command.dispatch === "prompt"));
+  const session = await adapter.openSession({ entryPath, cwd, action: "new", environment: { configDir: cwd, homeDir: cwd } });
+  try {
+    const turn = await session.send("/project:check src/changes");
+    assert.equal(turn.text, "/project:check src/changes");
+    assert.deepEqual((await session.status()).availableCommands, [
+      { name: "compact", dispatch: "prompt" },
+      { name: "project:check", dispatch: "prompt", source: "skill" },
+    ]);
+  } finally { await session.close(); }
+});
+
 test("Claude checks supported windows for official models and custom gateway aliases", async t => {
   const root = await temporary(t), adapter = new ClaudeCodeAdapter();
   const options = { entryPath: join(root, "claude-fixture"), cwd: root, action: "new" as const,

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
-  HARNESS_STEER_REASONS, VortexError, conflict, invalidArgument, isVortexError, timeoutError, unavailable,
-  type HarnessHistoryOptions, type HarnessReadHistoryOptions, type HarnessSendOptions, type HarnessSession,
+  HARNESS_STEER_REASONS, VortexError, conflict, invalidArgument, isVortexError, notSupported, timeoutError, unavailable,
+  type HarnessHistoryOptions, type HarnessNativeCommand, type HarnessReadHistoryOptions, type HarnessSendOptions, type HarnessSession,
   type HarnessSessionStatus, type HarnessSteerOptions, type HarnessSteerResult, type HarnessTurnEvent, type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
+import { acpCommandsUpdate } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord, asString, OPENCODE_TARGET_ID } from "../shared.js";
 import type { OpenCodeAcpConnection } from "./connection.js";
 import { exportOpenCodeV2Turn, readOpenCodeV2History } from "./history.js";
@@ -37,6 +38,7 @@ export class OpenCodeAcpSession implements HarnessSession {
     private readonly historyOptions: HarnessReadHistoryOptions,
     configOptions: unknown,
     private readonly sizeEnv: Record<string, string>,
+    private commands?: readonly HarnessNativeCommand[],
   ) {
     this.updateModel(configOptions);
     connection.peer.onNotification("session/update", params => {
@@ -44,6 +46,11 @@ export class OpenCodeAcpSession implements HarnessSession {
       const update = asRecord(params.update);
       if (!update) return;
       if (update.sessionUpdate === "config_option_update") this.updateModel(update.configOptions);
+      const commands = acpCommandsUpdate(update);
+      if (commands) {
+        this.commands = commands;
+        this.emit({ type: "commands", commands });
+      }
       this.activeTurn?.stream.update(update);
     });
     connection.peer.onRequest("session/request_permission", params => {
@@ -75,7 +82,19 @@ export class OpenCodeAcpSession implements HarnessSession {
 
   async status(): Promise<HarnessSessionStatus> {
     const state = this.closing || this.connection.peer.isClosed ? "exited" : this.activeTurn ? "running" : "idle";
-    return { state, nativeSessionId: this.nativeSessionId };
+    return { state, nativeSessionId: this.nativeSessionId, ...(this.commands && { availableCommands: this.commands }) };
+  }
+
+  async invokeCommand(name: string, args = "", options: HarnessSendOptions = {}): Promise<HarnessTurnResult> {
+    const trimmed = args.trim();
+    if (name === "compact") {
+      if (trimmed) throw invalidArgument("OpenCode /compact does not accept arguments.");
+      return this.send("/compact", options);
+    }
+    // A project command can arrive through the version-neutral RPC entry point before the ACP picker refreshes.
+    const command = this.commands?.find(command => command.name === name);
+    if (!command) throw notSupported("Unknown OpenCode native command.");
+    return this.send(`/${command.name}${trimmed ? ` ${trimmed}` : ""}`, options);
   }
 
   async send(text: string, options: HarnessSendOptions = {}): Promise<HarnessTurnResult> {

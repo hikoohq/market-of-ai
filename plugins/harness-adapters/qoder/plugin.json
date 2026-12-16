@@ -58,6 +58,33 @@
     "loginSharing": "relogin",
     "capabilities": {
       "releaseTier": "beta",
+      "nativeCommands": [
+        {
+          "name": "init",
+          "description": "分析项目结构并生成 AGENTS.md 项目记忆文件",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "memory",
+          "description": "查看或刷新项目记忆信息",
+          "argHint": "[show|refresh]",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "about",
+          "description": "显示 Qoder CLI 版本与构建信息",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "help",
+          "description": "显示当前 ACP 可用斜杠命令列表",
+          "dispatch": "prompt",
+          "source": "builtin"
+        }
+      ],
       "detect": true,
       "launch": true,
       "resume": true,

@@ -24,6 +24,8 @@ test("MiniMax Code sets the provider model and thinking effort before its first 
     '  if (method === "initialize") result = { protocolVersion: 1, agentCapabilities: { sessionCapabilities: process.env.FIXTURE_NATIVE_PROMPT === "1" ? { systemPrompt: {} } : {} } };',
     '  else if (method === "session/new" || method === "session/resume") {',
     '    systemPrompt = params.systemPrompt; result = { sessionId: "fixture", configOptions: configOptions() };',
+    '    console.log(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "fixture",',
+    '      update: { sessionUpdate: "available_commands_update", availableCommands: [{ name: "repo:check", description: "Check project" }] } } }));',
     '  }',
     '  else if (method === "session/set_config_option") {',
     '    if (params.configId === "model" && params.value === selected) { model = params.value; effort = "low"; }',
@@ -52,6 +54,10 @@ test("MiniMax Code sets the provider model and thinking effort before its first 
         FIXTURE_REJECT_PROMPT: rejectFirst ? "1" : "0" } },
     });
     try {
+      assert.deepEqual((await session.status()).availableCommands, [{ name: "repo:check", description: "Check project", dispatch: "prompt" }]);
+      if (!native && !resume) await assert.rejects(session.send("/REPO:CHECK sources"), {
+        code: "FAILED_PRECONDITION", message: /before running \/REPO:CHECK/, details: { deliveryUncertain: false },
+      });
       const sessionDir = join(root, ".minimax", "v2", "sessions", "fixture-dir");
       await mkdir(sessionDir, { recursive: true });
       await writeFile(join(sessionDir, "manifest.json"), JSON.stringify({ sessionId: "fixture" }));
@@ -64,13 +70,14 @@ test("MiniMax Code sets the provider model and thinking effort before its first 
         await assert.rejects(session.send("Rejected prompt"), { code: "INVALID_ARGUMENT" });
         assert.equal(JSON.parse(await readFile(promptState, "utf8")).text, "[System Instructions]\nFixture instructions\n\nRejected prompt");
       }
-      await session.send("First prompt");
+      const firstInput = native ? "/repo:check" : "First prompt";
+      await session.send(firstInput);
       const { text, systemPrompt, ...settings } = JSON.parse(await readFile(promptState, "utf8"));
       assert.deepEqual(settings, { model, effort: "high", changes: ["model", "thinkingEffort"] });
       assert.deepEqual(systemPrompt, native ? { mode: "append", content: [{ type: "text", text: "Fixture instructions" }] } : undefined);
-      assert.equal(text, native || resume ? "First prompt" : "[System Instructions]\nFixture instructions\n\nFirst prompt");
-      await session.send("Second prompt");
-      assert.equal(JSON.parse(await readFile(promptState, "utf8")).text, "Second prompt");
+      assert.equal(text, native || resume ? firstInput : "[System Instructions]\nFixture instructions\n\nFirst prompt");
+      await session.send("/repo:check");
+      assert.equal(JSON.parse(await readFile(promptState, "utf8")).text, "/repo:check");
     } finally { await session.close(); }
     assert.equal(await session.fileSize?.(), null);
   }

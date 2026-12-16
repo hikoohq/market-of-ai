@@ -508,12 +508,18 @@ export class ClaudeStreamSession implements HarnessSession {
       const initModel = asString(msg.model);
       if (initModel) this.servedModel = initModel;
       if (Array.isArray(msg.slash_commands)) {
-        const skills = Array.isArray(msg.skills) ? new Set(msg.skills) : undefined;
+        const skills = new Set(Array.isArray(msg.skills)
+          ? msg.skills.map(skill => asString(skill)?.replace(/^\//, "").toLowerCase())
+          : []);
         const commands: HarnessNativeCommand[] = [];
+        const seen = new Set<string>();
         for (const raw of msg.slash_commands) {
           const name = asString(raw)?.replace(/^\//, "");
-          if (!name || /[\s/]/.test(name)) continue;
-          commands.push({ name, dispatch: "prompt", ...(skills?.has(name) && { source: "skill" }) });
+          if (!name || name.length > 128 || /[\s/\p{Cc}]/u.test(name)) continue;
+          const key = name.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          commands.push({ name, dispatch: "prompt", ...(skills.has(key) && { source: "skill" }) });
         }
         this.commands = commands;
         this.emit({ type: "commands", commands });

@@ -169,9 +169,14 @@ test("dsh streams reasoning and tool updates, approving only MCP calls identifie
   const cwd = await temporary(t), entryPath = join(cwd, "dsh");
   await writeFile(entryPath, `#!${process.execPath}
 import { serveAcp } from ${JSON.stringify(new URL("../../test/acp.mjs", import.meta.url).href)};
-const { peer, on, update, prompt } = await serveAcp(${JSON.stringify(import.meta.resolve("@hikoo-core/ai-tide-core"))});
-on("new", () => ({ sessionId: "dsh-s1", configOptions: [] }));
-prompt(async sessionId => {
+const { peer, on, update } = await serveAcp(${JSON.stringify(import.meta.resolve("@hikoo-core/ai-tide-core"))});
+on("new", () => {
+  update("dsh-s1", { sessionUpdate: "available_commands_update", availableCommands: [{ name: "repo:inspect", description: "Inspect the repo" }] });
+  return { sessionId: "dsh-s1", configOptions: [] };
+});
+on("prompt", async ({ sessionId, prompt }) => {
+  if (prompt[0].text !== "/repo:inspect source.ts") throw new Error("Wrong native command frame");
+  update(sessionId, { sessionUpdate: "available_commands_update", availableCommands: [] });
   update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "plan" } });
   const outcomes = [];
   for (const title of ["mcp__hikoo-group-chat__send_message", "bash"]) {
@@ -181,7 +186,8 @@ prompt(async sessionId => {
       options: ["allow_once", "reject_once"].map(kind => ({ optionId: kind, kind })) }));
     update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed", rawOutput: "ok" });
   }
-  return JSON.stringify(outcomes);
+  update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(outcomes) } });
+  return { stopReason: "end_turn" };
 });
 `, { mode: 0o755 });
   const session = await createDshAdapter().openSession({ entryPath, cwd, action: "new", environment: { dataDir: cwd },
@@ -198,7 +204,10 @@ prompt(async sessionId => {
   assert.equal(await session.fileSize?.(), Buffer.byteLength("not a zstd frame"));
   const events: HarnessTurnEvent[] = [];
   session.onEvent(event => events.push(event));
-  const result = await session.send("ping");
+  assert.deepEqual((await session.status()).availableCommands, [{ name: "repo:inspect", description: "Inspect the repo", dispatch: "prompt" }]);
+  const result = await session.send("/repo:inspect source.ts");
+  assert.deepEqual((await session.status()).availableCommands, []);
+  assert.deepEqual(events.filter(event => event.type === "commands"), [{ type: "commands", commands: [] }]);
   const stream = events.filter(event => event.type === "reasoning-delta" || event.type === "tool-update" || event.type === "text-delta");
   assert.deepEqual(stream.map(event => event.type), ["reasoning-delta", "tool-update", "tool-update", "tool-update", "tool-update", "text-delta"]);
   assert.deepEqual(JSON.parse(result.text ?? ""), ["allow_once", "reject_once"].map(optionId => ({ outcome: { outcome: "selected", optionId } })));

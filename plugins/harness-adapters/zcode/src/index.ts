@@ -31,7 +31,7 @@ import { prepareZcodeProfile, shareZcodeLogin, zcodeLocation, zcodeLoginStatus }
 import { connectZcodeAppServer } from "./protocol.js";
 import { zcodeProtocolMcpServers } from "./mcp.js";
 import { listZcodeModels, prepareZcodeCliConfig, prepareZcodeGatewayConfig, prepareZcodeTuiModelFile, seedZcodeCliConfig } from "./provider.js";
-import { ZcodeSession } from "./session.js";
+import { ZcodeSession, zcodeNativeCommands } from "./session.js";
 import { mapZcodeMessages } from "./transcript.js";
 import { readZcodeUsage } from "./usage.js";
 import {
@@ -308,7 +308,7 @@ export class ZcodeAdapter implements HarnessAdapter {
           const file = join(root, `model-io-${checkNativeSessionId(nativeSessionId)}.jsonl`);
           return await realpath(file) === file ? file : undefined;
         } catch { return undefined; }
-      }, resume ? undefined : options.systemPrompt?.trim());
+      }, resume ? undefined : options.systemPrompt?.trim(), zcodeNativeCommands(res));
     } catch (error) {
       await client.stop();
       await cleanup();
@@ -379,7 +379,7 @@ export const zcodeAdapterPlugin: PluginModule = {
       {
         name: HARNESS_ADAPTER_CAPABILITY,
         version: 1,
-        methods: [...adapterMethods, "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.usage.read", "adapter.session.fileSize"],
+        methods: [...adapterMethods, "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.usage.read", "adapter.session.fileSize", "adapter.session.command"],
       },
     ],
   },

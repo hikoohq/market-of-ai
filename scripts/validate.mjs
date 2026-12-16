@@ -16,6 +16,7 @@ import { githubId, githubLogin, readUpstreamSkill, sealedSkillPayload, v5Skill }
 import { v4Mcp } from "./mcp-v4.mjs";
 import { isCommunityExecutable } from "./community-release.mjs";
 import { verifyCommunityBuild } from "./community-build.mjs";
+import { validateAdapterCapabilityMatrix } from "./adapter-capability-matrix.mjs";
 
 // Reviewers come from the MARKET_ADMINS repository variable; with none configured, approval fails closed.
 export const DEFAULT_ADMINS = [];
@@ -641,6 +642,10 @@ for (const item of items.values()) {
   validateItem(item, taxonomy, allIds, released, activeItems);
 }
 checkCycles(items);
+if (fs.existsSync(path.join(ROOT, "plugins", "harness-adapters"))) {
+  const matrixResult = validateAdapterCapabilityMatrix(ROOT);
+  for (const err of matrixResult.errors) fail(err);
+}
 const communityBuilds = checkPrGovernance(opts, items, released, activeItems) ?? [];
 if (!errors.length) {
   try {

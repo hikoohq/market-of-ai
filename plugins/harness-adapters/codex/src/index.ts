@@ -56,6 +56,7 @@ import { appendCodexContextWindowArgs, buildCodexEnv, buildCodexMcp, codexContex
   hasOuterWriteBoundary, mountAssessmentSkills, syncCodexSkills } from "./launch.js";
 import { asRecord, asString, isActiveWriterError, spawnCodexAppServer, type AppServerConn } from "./app-server.js";
 import { CodexAppServerSession } from "./session.js";
+import { discoverCodexCommandSkills } from "./native-commands.js";
 import { readUsage } from "./usage.js";
 import { readCodexOfflineQuota } from "./quota.js";
 import { readCodexAccountFingerprint } from "./auth-fingerprint.js";
@@ -503,8 +504,6 @@ export class CodexAdapter implements HarnessAdapter {
         threadId = asString(thread?.id);
         threadModel = asString(asRecord(read)?.model) ?? asString(thread?.model) ?? undefined;
         rolloutPath = asString(thread?.path) ?? undefined;
-        peer.close();
-        await stopOwned(child).catch(() => {});
       } else {
         const rawResult = await peer.call("thread/start", threadSettings);
         const thread = asRecord(asRecord(rawResult)?.thread);
@@ -520,6 +519,11 @@ export class CodexAdapter implements HarnessAdapter {
 
       if (!threadId) {
         throw unavailable("Codex app-server did not return a thread id.");
+      }
+      const commandSkills = restricted ? undefined : await discoverCodexCommandSkills(peer, launch.cwd);
+      if (!conn) {
+        peer.close();
+        await stopOwned(child).catch(() => {});
       }
 
       let mcpProxy: CodexStdioMcpProxy | undefined;
@@ -542,6 +546,7 @@ export class CodexAdapter implements HarnessAdapter {
         launch,
         threadSettings,
         configuredMcpServers,
+        commandSkills,
         assessmentReply: options.assessmentWorkspace || options.omitTools,
         timeoutMs: options.timeoutMs,
         model: options.model,

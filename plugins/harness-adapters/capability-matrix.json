@@ -1,0 +1,1047 @@
+{
+  "schemaVersion": 1,
+  "adapters": {
+    "aider": {
+      "targetId": "aider-cli",
+      "protocol": "cli-oneshot",
+      "nativeCommands": {
+        "mode": "static-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "evidence": "Aider scripting docs (aider.chat/docs/scripting.html) & aider/commands.py v0.70.0: --message 经 Coder.preproc_user_input 解析无跨进程状态的只读/模式命令（ask/code/architect/help/ls/map/tokens）。"
+      },
+      "capabilities": {
+        "mcp": false,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "mcp": "上游 Aider CLI 原生未实现 MCP 客户端协议，无法挂载外部 MCP 服务器。",
+        "openDesktop": "纯终端 CLI 引擎（aider），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "Aider --message 非交互单次调用模式未暴露会话级上下文窗口覆盖参数。",
+        "usage": "Aider 仅落盘 Markdown 对话历史，未提供结构化本地 token 用量账本与 adapter.usage.read 接口。"
+      }
+    },
+    "amp-cli": {
+      "targetId": "amp-cli",
+      "protocol": "cli-oneshot",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "Amp CLI 在 --execute --stream-json 与 threads continue 单次执行模式下仅处理普通提示与流式回复，无命令发现目录或斜杠控制协议（原生交互命令属于 TUI Command Palette，旧自定义斜杠文件已由 Skills 接替）。",
+        "evidence": "Amp Execute Mode 文档 (ampcode.com/docs/cli/execute-mode)、Command Palette 公告及自定义命令迁移说明实查。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（amp），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "Amp --execute 协议与启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "Amp CLI 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "antigravity": {
+      "targetId": "antigravity-desktop",
+      "protocol": "desktop-bridge",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "Antigravity Desktop Sidecar 桥接的 conversation.send 仅向 ConversationService 注入用户/系统文本，绕过桌面前端 Composer 斜杠解析层且无命令目录或派发 RPC（桌面独占斜杠命令由上层 desktopOnly 引导至桌面端执行）。",
+        "evidence": "plugins/harness-adapters/antigravity/src/session.ts 与 bridge-host.ts 源码实查。"
+      },
+      "capabilities": {
+        "mcp": false,
+        "skills": true,
+        "openTui": false,
+        "openDesktop": true,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "mcp": "Antigravity Desktop 仅通过本地 Sidecar MCP Proxy 挂载 Hikoo 宿主通道，openSession 显式拒绝第三方外部 MCP 服务器注入。",
+        "openTui": "纯 GUI 桌面应用（macOS App），无终端交互式 TUI 形态。",
+        "contextWindowOverride": "Antigravity Sidecar conversation.create 协议仅支持 projectId/title/model，未提供上下文窗口覆盖参数。",
+        "usage": "Antigravity Desktop 使用内部 transcript 与配额流，未开放标准化离线 token 用量账本目录及 adapter.usage.read 接口。"
+      }
+    },
+    "antigravity-cli": {
+      "targetId": "antigravity-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "Google Antigravity CLI (agy acp) 官方文档与发行记录实查：静态声明 compact/plan/usage 并经 openAcpSession 采集运行时 available_commands_update。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（agy acp），桌面端由独立的 antigravity-desktop 适配器承接。",
+        "contextWindowOverride": "标准 ACP v1 协议与 agy 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "agy CLI 仅提供手动在线配额查询（quotaMode=manual-online），未落盘标准化离线 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "auggie-cli": {
+      "targetId": "auggie-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "Augment Code Auggie CLI 官方文档 (docs.augmentcode.com) 实查：以用户/工作区 .augment/commands/*.md 为主，无跨版本固定 ACP 内置命令表，完全依赖运行时 ACP 上报。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（auggie --acp），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "标准 ACP v1 协议与 auggie 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "Auggie CLI 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "claude-code": {
+      "targetId": "claude-code-cli",
+      "protocol": "stream-json",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "stream-json system:init slash_commands & skills",
+        "evidence": "Anthropic Agent SDK 文档 (code.claude.com/docs/en/agent-sdk/skills) 与 @anthropic-ai/claude-code@2.0.0 发行资料核实：静态声明 compact/context/cost/init/review/security-review，启动后合并 system:init 动态目录。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": true,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（claude -p stream-json），不负责启动 macOS 桌面端窗口。"
+      }
+    },
+    "cline-cli": {
+      "targetId": "cline-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "cline/cline 源码 apps/cli/src/acp/acpAgent.ts 与 session-updates.ts 实查：当前 ACP 服务端直接转发 prompt 文本且未定义静态内置命令表，适配器通过 openAcpSession 兼容运行时上报。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（cline --acp），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "标准 ACP v1 协议与 cline --acp 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "Cline CLI 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "codebuddy": {
+      "targetId": "codebuddy-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "腾讯云 CodeBuddy Code 官方命令表 (codebuddy.ai/docs/cli/slash-commands) 核实内置命令 compact/init/cost/doctor（review 为自定义命令示例，经 .codebuddy/commands 或运行时 available_commands_update 提供）。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（codebuddy --acp），桌面形态由独立的 WorkBuddy 桌面适配器承接。",
+        "contextWindowOverride": "CodeBuddy ACP 启动参数与官方账号会话路径未暴露统一会话级上下文窗口覆盖能力。"
+      }
+    },
+    "codebuddy-cn": {
+      "targetId": "codebuddy-cn-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "腾讯云 CodeBuddy Code 中国站命令表 (codebuddy.cn/docs/cli/slash-commands) 核实内置命令 compact/init/cost/doctor（review 为自定义命令示例，经 .codebuddy/commands 或运行时 available_commands_update 提供）。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（codebuddy --acp 中国站），桌面形态由独立的 WorkBuddy 桌面适配器承接。",
+        "contextWindowOverride": "CodeBuddy CN ACP 启动参数与官方账号会话路径未暴露统一会话级上下文窗口覆盖能力。"
+      }
+    },
+    "codex": {
+      "targetId": "codex-cli",
+      "protocol": "app-server",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "rpc"
+        ],
+        "dynamicSource": "app-server skills/list (skill:<dir>) & .codex/prompts / CODEX_HOME/prompts (prompts:<file>)",
+        "evidence": "Codex App Server 文档与 openai/codex rust-v0.95.0 custom_prompts.rs / prompt_args.rs 核实：compact/review 及动态 skill:/prompts: 全部通过 adapter.session.command 走真实 RPC 派发。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": true,
+        "contextWindowOverride": true,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {}
+    },
+    "copilot-cli": {
+      "targetId": "copilot-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "github/copilot-cli changelog.md 与官方 ACP Server Reference 实查：适配器支持区间 >=0.0.350（0.0.397 始入 ACP，1.0.39 才增补 compact/context/usage/env），未公布项会被服务端当作普通文本，故严格按运行时 available_commands_update 呈现。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（copilot --acp），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "标准 ACP v1 协议与 @github/copilot 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "GitHub Copilot CLI 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "cursor-cli": {
+      "targetId": "cursor-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "Cursor Agent CLI ACP 实查：闭源 agent acp 模式的内置斜杠命令暴露滞后于 TUI（summarize/compress 跨版本不保证），严格按运行时 available_commands_update 与工作区 .cursor/commands 呈现。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（cursor-agent acp），桌面端由独立的 cursor-desktop 适配器承接。",
+        "contextWindowOverride": "标准 ACP v1 协议与 cursor-agent 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "Cursor Agent CLI 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "cursor-desktop": {
+      "targetId": "cursor-desktop",
+      "protocol": "desktop-ax",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "基于 macOS Accessibility 剪贴板粘贴的单向派发模型（dispatchOnly=true），发送前会拼接 promptPreamble 且无法探测或回读 Cursor 桌面端斜杠命令执行结果。",
+        "evidence": "plugins/harness-adapters/agent-desktop-core/src/index.ts DesktopSession.send 源码实查。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": false,
+        "openDesktop": true,
+        "contextWindowOverride": false,
+        "history": false,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": false
+      },
+      "unsupportedReasons": {
+        "openTui": "纯桌面 IDE GUI 应用（Cursor.app），无交互式终端 TUI 形态。",
+        "contextWindowOverride": "macOS AX 桌面派发通道无法向 Electron IDE 注入会话级上下文窗口覆盖参数。",
+        "history": "单向 AX 剪贴板派发模型（dispatchOnly=true）无法从桌面窗口回读完整对话历史。",
+        "usage": "Cursor 桌面版未暴露标准化本地离线 token 用量账本与 adapter.usage.read 解析接口。",
+        "fileSize": "单向 AX 派发模式无本地可追踪的持久化会话 transcript 文件。"
+      }
+    },
+    "droid-cli": {
+      "targetId": "droid-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "Factory Droid CLI 文档与 droid exec --output-format acp 实查：交互 TUI 命令在纯 ACP 模式下不保证静态映射，严格依赖运行时 available_commands_update。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（droid），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "标准 ACP v1 协议与 droid 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "Factory Droid CLI 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "dsh": {
+      "targetId": "dsh-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "Hikoo 通过上游 --profile acp 驱动 DeepSeek Harness，官方 ACP transport 文档明确排除了斜杠命令清单与派发通道（命令注册表仅属于交互与 SDK profile）。",
+        "evidence": "deepseek-ai/deepseek-harness packages/acp/acp 文档与 packages/interaction/commands 源码实查（详见 docs/010）。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": false,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openTui": "DeepSeek Harness 适配器以无头 --profile acp 方式运行，未注册可接管的交互式终端 TUI 启动入口。",
+        "openDesktop": "纯终端无头 CLI 引擎（dsh），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "DeepSeek Harness ACP 协议与启动参数未暴露会话级上下文窗口覆盖选项。"
+      }
+    },
+    "gemini-cli": {
+      "targetId": "gemini-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (acpSession.sendAvailableCommands)",
+        "evidence": "google-gemini/gemini-cli 源码 packages/cli/src/acp/acpCommandHandler.ts 与 commands/*.ts 实查：CommandHandler 精确注册 init/memory/extensions/restore/about/help 并在 ACP 会话动态上报。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（@google/gemini-cli --acp），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "标准 ACP v1 协议与 gemini-cli 启动参数未暴露会话级上下文窗口覆盖选项。"
+      }
+    },
+    "goose-cli": {
+      "targetId": "goose-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (response_builder::available_commands_update)",
+        "evidence": "block/goose 源码 crates/goose/src/agents/execute_commands.rs 与 slash_commands/slash_command.rs 实查：ACP 静态内置 compact/prompts/prompt/skills/doctor/goal/grind/status（已剔除 blocked 的 clear）并动态上报 recipes/skills。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "本适配器对接开源终端引擎 goose acp，未接入独立桌面 GUI 窗口控制。",
+        "contextWindowOverride": "标准 ACP v1 协议与 goose acp 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "Goose CLI 未落盘适配 Hikoo 的标准化离线 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "grok-cli": {
+      "targetId": "grok-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "xAI Grok Build ACP (grok agent stdio) 实查：按运行时动态通过 available_commands_update 公布当前元命令与 ~/.grok/skills，无跨版本固定静态清单。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（xAI Grok Build），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "标准 ACP v1 协议与 grok 启动参数未暴露会话级上下文窗口覆盖选项。"
+      }
+    },
+    "kimi": {
+      "targetId": "kimi-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (KimiAcpSession / captureAcpCommands)",
+        "evidence": "MoonshotAI/kimi-code docs/en/reference/kimi-acp.md 与 packages/acp-server/src/builtin-commands.ts 实查：ACP 支路通过 available_commands_update 上报并经 session/prompt 解析（Daimon 桌面分支无命令通道，详见 docs/010）。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（kimi acp），不直接接管桌面端 GUI 窗口。",
+        "contextWindowOverride": "Kimi ACP 协议与启动参数未暴露会话级上下文窗口覆盖选项。"
+      }
+    },
+    "kiro-cli": {
+      "targetId": "kiro-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "AWS Kiro CLI ACP 官方文档 (kiro.dev) 实查：CLI v2 使用私有 _kiro.dev/commands/* 扩展而 CLI v3 转向协商能力，跨版本无固定 prompt 斜杠清单，严格以运行时 ACP 上报为准。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（kiro-cli acp），桌面 IDE 由独立的 kiro-desktop 适配器承接。",
+        "contextWindowOverride": "标准 ACP v1 协议与 kiro-cli 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "Kiro CLI 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "kiro-desktop": {
+      "targetId": "kiro-desktop",
+      "protocol": "desktop-ax",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "基于 macOS Accessibility 剪贴板粘贴的单向派发模型（dispatchOnly=true），发送前会拼接 promptPreamble 且无法探测或回读 Kiro 桌面端斜杠命令执行结果。",
+        "evidence": "plugins/harness-adapters/agent-desktop-core/src/index.ts DesktopSession.send 源码实查。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": false,
+        "openDesktop": true,
+        "contextWindowOverride": false,
+        "history": false,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": false
+      },
+      "unsupportedReasons": {
+        "openTui": "纯桌面 IDE GUI 应用（Kiro.app），无交互式终端 TUI 形态。",
+        "contextWindowOverride": "macOS AX 桌面派发通道无法向 Kiro 桌面端注入会话级上下文窗口覆盖参数。",
+        "history": "单向 AX 剪贴板派发模型（dispatchOnly=true）无法从桌面窗口回读完整对话历史。",
+        "usage": "Kiro 桌面版未暴露标准化本地离线 token 用量账本与 adapter.usage.read 解析接口。",
+        "fileSize": "单向 AX 派发模式无本地可追踪的持久化会话 transcript 文件。"
+      }
+    },
+    "minimax-code": {
+      "targetId": "minimax-code-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "MiniMax-AI/minimax-code v0.5.0+ packages/tui/src/acp/commands.ts 实查：按版本通过 available_commands_update 发布内置及扩展命令；适配器兼容早期版本且启动前无命令协商，故严格依赖当前会话动态上报。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（minimax-code），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "MiniMax Code ACP 协议与启动参数未暴露会话级上下文窗口覆盖选项。"
+      }
+    },
+    "opencode": {
+      "targetId": "opencode-cli",
+      "protocol": "opencode-http+acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt",
+          "rpc"
+        ],
+        "dynamicSource": "HTTP v1 GET /command & ACP v2 available_commands_update",
+        "evidence": "OpenCode HTTP server 文档 (opencode.ai/docs/server/) 与 anomalyco/opencode v2.3.2 packages/cli/src/acp/prompt.ts 实查：静态声明 compact(rpc)，v1 走 HTTP /command 与 /summarize，v2 通过 ACP available_commands_update 动态发布项目命令（prompt）并支持静态 compact（rpc）。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": true,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI/服务端引擎（opencode HTTP v1 + ACP v2），无独立 macOS 桌面 GUI 应用入口。"
+      }
+    },
+    "openhands-cli": {
+      "targetId": "openhands-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (get_available_slash_commands)",
+        "evidence": "OpenHands/OpenHands-CLI 源码 openhands_cli/acp_impl/slash_commands.py 实查：get_available_slash_commands() 精确定义 help 与 confirm 两条 ACP 斜杠命令并动态推送。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（openhands acp），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "标准 ACP v1 协议与 openhands 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "OpenHands CLI 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "pi-cli": {
+      "targetId": "pi-cli",
+      "protocol": "cli-rpc",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt",
+          "rpc"
+        ],
+        "dynamicSource": "pi --mode rpc get_commands",
+        "evidence": "pi-mono docs/rpc-commands.md 与 v0.57.1 rpc-mode.ts / agent/types.ts 实查：compact 通过原生 RPC compact（含 customInstructions）真实派发，扩展/模板/Skills 经 get_commands 动态发现并经 prompt 执行，并兼容 v0.57.1 agent_end 终态与无终态超时兜底。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（pi --mode rpc），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "Pi RPC 启动参数与协议未暴露会话级上下文窗口覆盖选项。"
+      }
+    },
+    "qoder": {
+      "targetId": "qoder-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "Qoder CLI 官方 ACP 文档 (docs.qoder.com) 实查：--acp 模式内置支持 init/memory/about/help 并通过 openAcpSession 采集运行时 available_commands_update。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（qoder --acp），无独立桌面 GUI 窗口派发。",
+        "contextWindowOverride": "标准 ACP v1 协议与 qoder 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "Qoder CLI 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "qoder-cn": {
+      "targetId": "qoder-cn-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "Qoder CLI CN 官方 ACP 文档 (docs.qoder.cn / docs.qoder.com) 实查：--acp 模式内置支持 init/memory/about/help 并通过 openAcpSession 采集运行时 available_commands_update。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（qoderclicn --acp），无独立桌面 GUI 窗口派发。",
+        "contextWindowOverride": "标准 ACP v1 协议与 qoderclicn 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "Qoder CLI CN 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "qwen-code": {
+      "targetId": "qwen-code-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (Session.sendAvailableCommandsUpdate)",
+        "evidence": "QwenLM/qwen-code 源码 packages/cli/src/ui/commands/*.ts 实查：精确筛选 supportedModes 含 acp 的 13 条非 blocked 内置命令（已剔除仅 interactive 的 help/plan/commit），并与运行时 available_commands_update 合并。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（@qwen-code/qwen-code --acp），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "标准 ACP v1 协议与 qwen 启动参数未暴露会话级上下文窗口覆盖选项。"
+      }
+    },
+    "trae": {
+      "targetId": "trae-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "ByteDance Trae 国际站 CLI (traecli acp serve) 闭源实查：无公开稳定的静态 ACP 内置命令清单，适配器通过 openAcpSession 动态采集运行时 available_commands_update。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": false,
+        "openTui": false,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "skills": "TRAE 国际站 CLI 受限于官方公开发行状态（plugin.json detect=false/launch=false），未开放原生 Skills 注入目录声明。",
+        "openTui": "TRAE 国际站 CLI 适配器未注册 adapter.tui.prepare 终端接管入口，与已全量开放的中国站 trae-cn 区分。",
+        "openDesktop": "终端 CLI 适配器（traecli acp serve），桌面端由独立的 traework 适配器承接。",
+        "contextWindowOverride": "标准 ACP v1 协议与 traecli 启动参数未暴露会话级上下文窗口覆盖选项。"
+      }
+    },
+    "trae-cn": {
+      "targetId": "trae-cn-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (openAcpSession / captureAcpCommands)",
+        "evidence": "ByteDance Trae CN CLI (traecli acp serve) 闭源实查：无公开稳定的静态 ACP 内置命令清单，适配器通过 openAcpSession 动态采集运行时 available_commands_update。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（traecli acp serve 中国站），桌面端由独立的 traework-cn 适配器承接。",
+        "contextWindowOverride": "标准 ACP v1 协议与 traecli 启动参数未暴露会话级上下文窗口覆盖选项。"
+      }
+    },
+    "traework": {
+      "targetId": "traework-desktop",
+      "protocol": "desktop-ax",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "基于 macOS Accessibility 剪贴板粘贴的单向派发模型（dispatchOnly=true），发送前会拼接 promptPreamble 且无法探测或回读 TRAE 桌面端斜杠命令执行结果。",
+        "evidence": "plugins/harness-adapters/agent-desktop-core/src/index.ts DesktopSession.send 源码实查。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": false,
+        "openDesktop": true,
+        "contextWindowOverride": false,
+        "history": false,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": false
+      },
+      "unsupportedReasons": {
+        "openTui": "纯桌面 IDE GUI 应用（Trae.app），无交互式终端 TUI 形态。",
+        "contextWindowOverride": "macOS AX 桌面派发通道无法向 TRAE 桌面端注入会话级上下文窗口覆盖参数。",
+        "history": "单向 AX 剪贴板派发模型（dispatchOnly=true）无法从桌面窗口回读完整对话历史。",
+        "usage": "TRAE 桌面版未暴露标准化本地离线 token 用量账本与 adapter.usage.read 解析接口。",
+        "fileSize": "单向 AX 派发模式无本地可追踪的持久化会话 transcript 文件。"
+      }
+    },
+    "traework-cn": {
+      "targetId": "traework-cn-desktop",
+      "protocol": "desktop-ax",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "基于 macOS Accessibility 剪贴板粘贴的单向派发模型（dispatchOnly=true），发送前会拼接 promptPreamble 且无法探测或回读 TRAE CN 桌面端斜杠命令执行结果。",
+        "evidence": "plugins/harness-adapters/agent-desktop-core/src/index.ts DesktopSession.send 源码实查。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": false,
+        "openDesktop": true,
+        "contextWindowOverride": false,
+        "history": false,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": false
+      },
+      "unsupportedReasons": {
+        "openTui": "纯桌面 IDE GUI 应用（Trae CN.app），无交互式终端 TUI 形态。",
+        "contextWindowOverride": "macOS AX 桌面派发通道无法向 TRAE CN 桌面端注入会话级上下文窗口覆盖参数。",
+        "history": "单向 AX 剪贴板派发模型（dispatchOnly=true）无法从桌面窗口回读完整对话历史。",
+        "usage": "TRAE CN 桌面版未暴露标准化本地离线 token 用量账本与 adapter.usage.read 解析接口。",
+        "fileSize": "单向 AX 派发模式无本地可追踪的持久化会话 transcript 文件。"
+      }
+    },
+    "vibe-cli": {
+      "targetId": "vibe-cli",
+      "protocol": "acp",
+      "nativeCommands": {
+        "mode": "static+dynamic",
+        "dispatch": [
+          "prompt"
+        ],
+        "dynamicSource": "ACP available_commands_update (AcpCommandController.send_commands)",
+        "evidence": "mistralai/mistral-vibe 源码 vibe/acp/commands/registry.py 与 controller.py 实查：精确注册 compact/help/reload/log/retry/usage/proxy-setup/data-retention（已剔除 blocked 的 mcp）并动态上报用户 Skills。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（mistral-vibe / vibe-acp），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "标准 ACP v1 协议与 vibe-acp 启动参数未暴露会话级上下文窗口覆盖选项。",
+        "usage": "Mistral Vibe CLI 未落盘可离线解析的标准化本地 token 用量账本，未实现 adapter.usage.read。"
+      }
+    },
+    "windsurf-desktop": {
+      "targetId": "windsurf-desktop",
+      "protocol": "desktop-ax",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "基于 macOS Accessibility 剪贴板粘贴的单向派发模型（dispatchOnly=true），发送前会拼接 promptPreamble 且无法探测或回读 Windsurf 桌面端斜杠命令执行结果。",
+        "evidence": "plugins/harness-adapters/agent-desktop-core/src/index.ts DesktopSession.send 源码实查。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": false,
+        "openDesktop": true,
+        "contextWindowOverride": false,
+        "history": false,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": false
+      },
+      "unsupportedReasons": {
+        "openTui": "纯桌面 IDE GUI 应用（Windsurf.app），无交互式终端 TUI 形态。",
+        "contextWindowOverride": "macOS AX 桌面派发通道无法向 Windsurf 桌面端注入会话级上下文窗口覆盖参数。",
+        "history": "单向 AX 剪贴板派发模型（dispatchOnly=true）无法从桌面窗口回读完整对话历史。",
+        "usage": "Windsurf 桌面版未暴露标准化本地离线 token 用量账本与 adapter.usage.read 解析接口。",
+        "fileSize": "单向 AX 派发模式无本地可追踪的持久化会话 transcript 文件。"
+      }
+    },
+    "workbuddy": {
+      "targetId": "workbuddy-desktop",
+      "protocol": "desktop-ax",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "默认工作模式为 macOS Accessibility 单向桌面派发（dispatchOnly=true），即使在网关模式下回退至内嵌无头 codebuddy -p 也不提供斜杠命令目录发现通道，无法可靠承载统一斜杠命令体系。",
+        "evidence": "plugins/harness-adapters/agent-desktop-core/src/index.ts 与 vortex-of-ai codebuddy-headless.ts 源码实查。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": false,
+        "openDesktop": true,
+        "contextWindowOverride": false,
+        "history": false,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openTui": "纯桌面 GUI 应用（WorkBuddy.app），终端交互式形态由独立的 codebuddy CLI 适配器承接。",
+        "contextWindowOverride": "默认桌面 AX 派发路径不支持向桌面应用覆盖会话级上下文窗口。",
+        "history": "默认单向 AX 派发模型（dispatchOnly=true）无法从桌面窗口回读完整对话历史。"
+      }
+    },
+    "workbuddy-ai": {
+      "targetId": "workbuddy-ai-desktop",
+      "protocol": "desktop-ax",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "默认工作模式为 macOS Accessibility 单向桌面派发（dispatchOnly=true），即使在网关模式下回退至内嵌无头 codebuddy -p 也不提供斜杠命令目录发现通道，无法可靠承载统一斜杠命令体系。",
+        "evidence": "plugins/harness-adapters/agent-desktop-core/src/index.ts 与 vortex-of-ai codebuddy-headless.ts 源码实查。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": false,
+        "openDesktop": true,
+        "contextWindowOverride": false,
+        "history": false,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openTui": "纯桌面 GUI 应用（WorkBuddy AI.app），终端交互式形态由独立的 codebuddy-cn CLI 适配器承接。",
+        "contextWindowOverride": "默认桌面 AX 派发路径不支持向桌面应用覆盖会话级上下文窗口。",
+        "history": "默认单向 AX 派发模型（dispatchOnly=true）无法从桌面窗口回读完整对话历史。"
+      }
+    },
+    "zcode": {
+      "targetId": "zcode-cli",
+      "protocol": "cli-rpc",
+      "nativeCommands": {
+        "mode": "dynamic-only",
+        "dispatch": [
+          "prompt",
+          "rpc"
+        ],
+        "dynamicSource": "zcode JSON-RPC session open/resume snapshot slashCommands",
+        "evidence": "zai-org/ZCode v3.14.3 slash-commands.ts、builtin-prompt-command.ts 与 server-operations.ts 实查：新建/恢复从会话快照发现 slashCommands，compact/goal 走原生 RPC，自定义命令/init/workflow 走 session/send。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": true,
+        "openTui": true,
+        "openDesktop": false,
+        "contextWindowOverride": false,
+        "history": true,
+        "usage": true,
+        "usageExtraDirs": true,
+        "fileSize": true
+      },
+      "unsupportedReasons": {
+        "openDesktop": "纯终端 CLI 引擎（zcode JSON-RPC），无独立桌面 GUI 应用入口。",
+        "contextWindowOverride": "ZCode JSON-RPC 会话启动协议未暴露上下文窗口覆盖参数。"
+      }
+    },
+    "zed-desktop": {
+      "targetId": "zed-desktop",
+      "protocol": "desktop-ax",
+      "nativeCommands": {
+        "mode": "unsupported",
+        "dispatch": [],
+        "reason": "基于 macOS Accessibility 剪贴板粘贴的单向派发模型（dispatchOnly=true），发送前会拼接 promptPreamble 且无法探测或回读 Zed 桌面端斜杠命令执行结果。",
+        "evidence": "plugins/harness-adapters/agent-desktop-core/src/index.ts DesktopSession.send 与 zed-desktop/src/index.ts 源码实查。"
+      },
+      "capabilities": {
+        "mcp": true,
+        "skills": false,
+        "openTui": false,
+        "openDesktop": true,
+        "contextWindowOverride": false,
+        "history": false,
+        "usage": false,
+        "usageExtraDirs": false,
+        "fileSize": false
+      },
+      "unsupportedReasons": {
+        "skills": "Zed 桌面版无统一原生用户 Skills 挂载目录规范（未配置 nativeSkillMountDir），主要通过 context_servers MCP 扩展能力。",
+        "openTui": "纯桌面编辑器 GUI 应用（Zed.app），无交互式终端 TUI 形态。",
+        "contextWindowOverride": "macOS AX 桌面派发通道无法向 Zed 桌面端注入会话级上下文窗口覆盖参数。",
+        "history": "单向 AX 剪贴板派发模型（dispatchOnly=true）无法从桌面窗口回读完整对话历史。",
+        "usage": "Zed 桌面版未暴露标准化本地离线 token 用量账本与 adapter.usage.read 解析接口。",
+        "fileSize": "单向 AX 派发模式无本地可追踪的持久化会话 transcript 文件。"
+      }
+    }
+  }
+}
