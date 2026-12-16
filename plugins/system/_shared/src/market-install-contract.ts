@@ -243,6 +243,7 @@ export interface MarketProviderSource {
 
 export interface MarketPreviewPackage extends MarketPin {
   upstream?: MarketRelease['upstream'];
+  summary?: string;
   publishedPurpose?: string;
   secretarySource?: {
     name?: string; resolvedName?: string; description?: string; avatar?: string; soul?: string; memory?: string;

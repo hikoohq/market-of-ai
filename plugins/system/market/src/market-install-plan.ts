@@ -751,7 +751,7 @@ export class MarketInstallPlan {
       if (!included.has(release.id)) continue;
       const type = release.manifest.type;
       const pkg: Package = { id: release.id, version: release.version, commit: release.commit_sha, content_sha256: release.content_sha256,
-        dependency_lock: release.dependency_lock, type, name: release.manifest.name, targets: [],
+        dependency_lock: release.dependency_lock, type, name: release.manifest.name, summary: release.manifest.summary, targets: [],
         ...(release.upstream ? { upstream: release.upstream } : {}) };
       this.packages.push(pkg);
       const purpose = publishedPurpose(release);

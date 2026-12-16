@@ -2,7 +2,7 @@
   "specVersion": "1",
   "id": "agent-desktop",
   "name": "Agent Desktop MCP",
-  "description": "使用 Vercel Labs Agent Desktop 的原生 stdio MCP 读取和操作桌面应用，需要系统辅助功能权限。",
+  "description": "使用 Vercel Labs Agent Desktop 的原生 stdio MCP 读取和操作桌面应用，需要系统辅助功能权限，在 Hikoo 隔离工作区的 Seatbelt 沙箱内默认受限。",
   "categories": [
     "研发",
     "审校"

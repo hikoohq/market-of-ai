@@ -4,7 +4,7 @@
   "type": "mcp",
   "market_group": "gear",
   "name": "Agent Desktop MCP",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "owner_github": "official",
   "summary": "通过 Vercel Labs Agent Desktop 的原生 stdio MCP 操作桌面应用。依赖 macOS Accessibility（截图另需 Screen Recording）、Windows UI Automation 或 Linux AT-SPI。Hikoo 隔离工作区的 Seatbelt 沙箱默认限制这些能力。",
   "categories": [

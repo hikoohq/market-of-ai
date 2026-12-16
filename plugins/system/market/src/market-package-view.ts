@@ -16,7 +16,7 @@ export function describePackage(pkg: MarketPreviewPackage, source: Document, pac
       const files = fields(source.files);
       const content = fields(files['SKILL.md']).contentBase64;
       const body = typeof content === 'string' ? Buffer.from(content, 'base64').toString('utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim() : undefined;
-      pkg.skillSource = { description, body: body?.slice(0, 12_000), files: Object.keys(files).slice(0, 32) };
+      pkg.skillSource = { description: description ?? text(pkg.summary), body: body?.slice(0, 12_000), files: Object.keys(files).slice(0, 32) };
       break;
     }
     case 'mcp':
