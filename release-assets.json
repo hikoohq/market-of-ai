@@ -3,9 +3,9 @@
   "format": "agora-release-assets-v1",
   "repo": "hikoohq/market-of-ai",
   "scope": "github_release",
-  "head_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
-  "generated_at": "2026-12-16T08:41:08.585Z",
-  "entry_count": 107,
+  "head_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
+  "generated_at": "2026-12-16T10:03:03.787Z",
+  "entry_count": 118,
   "entries": [
     {
       "repo": "hikoohq/market-of-ai",
@@ -1267,6 +1267,82 @@
     },
     {
       "repo": "hikoohq/market-of-ai",
+      "id": "mcps/agent-desktop",
+      "type": "mcp",
+      "source": "official",
+      "version": "1.0.0",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "9f177a8b08645e2e453638a705ef8d11267025e6acbcbc251675bec652e8aa39",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "mcp.json",
+      "media_type": "application/json",
+      "size": 442,
+      "sha256": "1be21d67c305fb0da9a9ffcf93ef4402113268d36d3ba52e69fea791b9c65750",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "mcps/agent-desktop/readme.md",
+        "mode": "100644",
+        "size": 769,
+        "sha256": "b92040e1f611cdb4d3711d38521dc528c33c1233bfa53bc711019cd0e20e6ba0",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/agent-desktop/readme.md"
+      },
+      "files": [
+        {
+          "path": "mcp.json",
+          "repo_path": "mcps/agent-desktop/mcp.json",
+          "mode": "100644",
+          "size": 442,
+          "sha256": "1be21d67c305fb0da9a9ffcf93ef4402113268d36d3ba52e69fea791b9c65750"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+        "repo_path": "mcps/agent-desktop/mcp.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/agent-desktop/mcp.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "mcps/agent-desktop",
+      "type": "mcp",
+      "source": "official",
+      "version": "1.0.1",
+      "commit_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
+      "content_sha256": "0b5d5672940112442d4df35925aed8634617cdaf925219cd51671914ce9b7332",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "mcp.json",
+      "media_type": "application/json",
+      "size": 504,
+      "sha256": "0fa9846984e591d6ed05fc3b5c7be98ec3c22921ef984ad66063914ef1598d6c",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "mcps/agent-desktop/readme.md",
+        "mode": "100644",
+        "size": 769,
+        "sha256": "b92040e1f611cdb4d3711d38521dc528c33c1233bfa53bc711019cd0e20e6ba0",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/1b9de1c4a9383bd90b503f7a787292a961ffab0f/mcps/agent-desktop/readme.md"
+      },
+      "files": [
+        {
+          "path": "mcp.json",
+          "repo_path": "mcps/agent-desktop/mcp.json",
+          "mode": "100644",
+          "size": 504,
+          "sha256": "0fa9846984e591d6ed05fc3b5c7be98ec3c22921ef984ad66063914ef1598d6c"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
+        "repo_path": "mcps/agent-desktop/mcp.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/1b9de1c4a9383bd90b503f7a787292a961ffab0f/mcps/agent-desktop/mcp.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
       "id": "mcps/context7",
       "type": "mcp",
       "source": "official",
@@ -1301,6 +1377,82 @@
         "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
         "repo_path": "mcps/context7/mcp.json",
         "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/fce27c24fb2f263a5579a6aaa672ced32b77c9da/mcps/context7/mcp.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "mcps/context7",
+      "type": "mcp",
+      "source": "official",
+      "version": "1.0.1",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "569b257fc4eea6c49a29640d410370090495f868d44cab187d95b1c115235ab0",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "mcp.json",
+      "media_type": "application/json",
+      "size": 534,
+      "sha256": "090cd286c51b5f4758c0d41044f12ec0cbf0e40d9cd56398e46c7a9631bd2739",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "mcps/context7/readme.md",
+        "mode": "100644",
+        "size": 179,
+        "sha256": "deb77fbc74133f31075a39aa4f54da66747feb159e8cb791c90bc1e1e87541f0",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/context7/readme.md"
+      },
+      "files": [
+        {
+          "path": "mcp.json",
+          "repo_path": "mcps/context7/mcp.json",
+          "mode": "100644",
+          "size": 534,
+          "sha256": "090cd286c51b5f4758c0d41044f12ec0cbf0e40d9cd56398e46c7a9631bd2739"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+        "repo_path": "mcps/context7/mcp.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/context7/mcp.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "mcps/context7",
+      "type": "mcp",
+      "source": "official",
+      "version": "1.0.2",
+      "commit_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
+      "content_sha256": "a0d0d1eade735833f1aedc89780f46d4bfd8de5bd13f06b499e6659c2f61f9a3",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "mcp.json",
+      "media_type": "application/json",
+      "size": 528,
+      "sha256": "02edfb21da61c10ff5b5c0b2bc34229249bf3bb756fefcbfdd7210d069e8938f",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "mcps/context7/readme.md",
+        "mode": "100644",
+        "size": 179,
+        "sha256": "deb77fbc74133f31075a39aa4f54da66747feb159e8cb791c90bc1e1e87541f0",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/1b9de1c4a9383bd90b503f7a787292a961ffab0f/mcps/context7/readme.md"
+      },
+      "files": [
+        {
+          "path": "mcp.json",
+          "repo_path": "mcps/context7/mcp.json",
+          "mode": "100644",
+          "size": 528,
+          "sha256": "02edfb21da61c10ff5b5c0b2bc34229249bf3bb756fefcbfdd7210d069e8938f"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
+        "repo_path": "mcps/context7/mcp.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/1b9de1c4a9383bd90b503f7a787292a961ffab0f/mcps/context7/mcp.json"
       }
     },
     {
@@ -1343,6 +1495,44 @@
     },
     {
       "repo": "hikoohq/market-of-ai",
+      "id": "mcps/fetch",
+      "type": "mcp",
+      "source": "official",
+      "version": "1.0.1",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "a35e367a46b791fa79a8b52a5adf69315be09542302741533ab2fa401a0e64dd",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "mcp.json",
+      "media_type": "application/json",
+      "size": 493,
+      "sha256": "90a4c6e0d36bb1b697378ac576dba1cd91f62137ed7f8a0da2583ecf52b7a0ea",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "mcps/fetch/readme.md",
+        "mode": "100644",
+        "size": 223,
+        "sha256": "8a031da59bd97d34b18db9d6318b5eec95e33763b6b9da50ce13bcb2b399d683",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/fetch/readme.md"
+      },
+      "files": [
+        {
+          "path": "mcp.json",
+          "repo_path": "mcps/fetch/mcp.json",
+          "mode": "100644",
+          "size": 493,
+          "sha256": "90a4c6e0d36bb1b697378ac576dba1cd91f62137ed7f8a0da2583ecf52b7a0ea"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+        "repo_path": "mcps/fetch/mcp.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/fetch/mcp.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
       "id": "mcps/filesystem-readonly",
       "type": "mcp",
       "source": "official",
@@ -1377,6 +1567,44 @@
         "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
         "repo_path": "mcps/filesystem-readonly/mcp.json",
         "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/fce27c24fb2f263a5579a6aaa672ced32b77c9da/mcps/filesystem-readonly/mcp.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "mcps/filesystem-readonly",
+      "type": "mcp",
+      "source": "official",
+      "version": "1.0.1",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "2983d0cb762cf89ee79cde16b4ffe03453141a4a9b13a5de25b868b5999cebf9",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "mcp.json",
+      "media_type": "application/json",
+      "size": 488,
+      "sha256": "52e8c194da778835df1fb0b348a8f4b9c41b3c3d085683d4c59563a954a2dcd6",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "mcps/filesystem-readonly/readme.md",
+        "mode": "100644",
+        "size": 682,
+        "sha256": "fc6ed5c765510be1676d71803bb4ca7e1c13437248d927958155b7edf6ce47dc",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/filesystem-readonly/readme.md"
+      },
+      "files": [
+        {
+          "path": "mcp.json",
+          "repo_path": "mcps/filesystem-readonly/mcp.json",
+          "mode": "100644",
+          "size": 488,
+          "sha256": "52e8c194da778835df1fb0b348a8f4b9c41b3c3d085683d4c59563a954a2dcd6"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+        "repo_path": "mcps/filesystem-readonly/mcp.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/filesystem-readonly/mcp.json"
       }
     },
     {
@@ -1419,6 +1647,44 @@
     },
     {
       "repo": "hikoohq/market-of-ai",
+      "id": "mcps/github",
+      "type": "mcp",
+      "source": "official",
+      "version": "1.0.1",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "f88ef318f8fa30a06df860cfea02c91515bcd4e928219d82721a00e342f6d30b",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "mcp.json",
+      "media_type": "application/json",
+      "size": 533,
+      "sha256": "6a7d3d28d9e41e3879f901dd865494406593bbe384135ea7d7c785c646aece5b",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "mcps/github/readme.md",
+        "mode": "100644",
+        "size": 179,
+        "sha256": "d097df57b0f341ebbff3483f8c75c2b036bbc6160d1ebc60c8ce1763f2e69ee4",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/github/readme.md"
+      },
+      "files": [
+        {
+          "path": "mcp.json",
+          "repo_path": "mcps/github/mcp.json",
+          "mode": "100644",
+          "size": 533,
+          "sha256": "6a7d3d28d9e41e3879f901dd865494406593bbe384135ea7d7c785c646aece5b"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+        "repo_path": "mcps/github/mcp.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/github/mcp.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
       "id": "mcps/playwright",
       "type": "mcp",
       "source": "official",
@@ -1457,6 +1723,44 @@
     },
     {
       "repo": "hikoohq/market-of-ai",
+      "id": "mcps/playwright",
+      "type": "mcp",
+      "source": "official",
+      "version": "1.0.2",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "462c18a2914d0640fd6dd7c4ea260e9bb5e39f954b72b7139c0505c77ba56ea6",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "mcp.json",
+      "media_type": "application/json",
+      "size": 510,
+      "sha256": "d9736b255a4123a9836fe3e58d6181974c35f98ed72b2fe9d44abaa564e063fb",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "mcps/playwright/readme.md",
+        "mode": "100644",
+        "size": 427,
+        "sha256": "a35643644a3cfa0efd58faf6394363c3c2b494536e46bc1018ddd86d009a150b",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/playwright/readme.md"
+      },
+      "files": [
+        {
+          "path": "mcp.json",
+          "repo_path": "mcps/playwright/mcp.json",
+          "mode": "100644",
+          "size": 510,
+          "sha256": "d9736b255a4123a9836fe3e58d6181974c35f98ed72b2fe9d44abaa564e063fb"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+        "repo_path": "mcps/playwright/mcp.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/playwright/mcp.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
       "id": "mcps/timezone-clock",
       "type": "mcp",
       "source": "official",
@@ -1491,6 +1795,44 @@
         "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
         "repo_path": "mcps/timezone-clock/mcp.json",
         "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/fce27c24fb2f263a5579a6aaa672ced32b77c9da/mcps/timezone-clock/mcp.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "mcps/timezone-clock",
+      "type": "mcp",
+      "source": "official",
+      "version": "1.0.1",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "cbb27d9d7cc2a76e480cdedc383f79c37b32dcb8b6a7f145c6728f9b2e41f1c0",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "mcp.json",
+      "media_type": "application/json",
+      "size": 466,
+      "sha256": "35cb3682364297452fcb157cc75af5a8c124dc8973ff13c7467c9baec65a8705",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "mcps/timezone-clock/readme.md",
+        "mode": "100644",
+        "size": 924,
+        "sha256": "5e8677f408ea5a8aff3afe08bc248101865a5d1761db600f122a4dbf438dc69a",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/timezone-clock/readme.md"
+      },
+      "files": [
+        {
+          "path": "mcp.json",
+          "repo_path": "mcps/timezone-clock/mcp.json",
+          "mode": "100644",
+          "size": 466,
+          "sha256": "35cb3682364297452fcb157cc75af5a8c124dc8973ff13c7467c9baec65a8705"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+        "repo_path": "mcps/timezone-clock/mcp.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/mcps/timezone-clock/mcp.json"
       }
     },
     {
@@ -3987,6 +4329,82 @@
         "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
         "repo_path": "secretary-templates/neko-secretary/secretary.json",
         "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/9f3ca815f25f1dd9b30ab093aaf217d63029db93/secretary-templates/neko-secretary/secretary.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "skills/agent-browser",
+      "type": "skill",
+      "source": "official",
+      "version": "1.0.0",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "eebbd8584e500a6749f6764bb3b5c4a464cbcf06e2b50cfaa076e4f14f34506b",
+      "dependency_lock": [],
+      "kind": "skill_file",
+      "filename": "SKILL.md",
+      "media_type": "application/octet-stream",
+      "size": 3306,
+      "sha256": "7d46deeb0101e84f8d70fd2e5cd18e3b6017edfb973607ff23e95e22c92ce73e",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "skills/agent-browser/readme.md",
+        "mode": "100644",
+        "size": 634,
+        "sha256": "64af77293ba8e9903a173528f917ac0a844379da4e6517f492b7c39e14c83741",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/skills/agent-browser/readme.md"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "repo_path": "skills/agent-browser/payload/SKILL.md",
+          "mode": "100644",
+          "size": 3306,
+          "sha256": "7d46deeb0101e84f8d70fd2e5cd18e3b6017edfb973607ff23e95e22c92ce73e"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+        "repo_path": "skills/agent-browser/payload/SKILL.md",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/skills/agent-browser/payload/SKILL.md"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "skills/agent-desktop",
+      "type": "skill",
+      "source": "official",
+      "version": "1.0.0",
+      "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+      "content_sha256": "98bddfe764f88014ee5fafb9e748757c506b33e0f5592f6ae505170cf79abca5",
+      "dependency_lock": [],
+      "kind": "skill_file",
+      "filename": "SKILL.md",
+      "media_type": "application/octet-stream",
+      "size": 20156,
+      "sha256": "845cbc6d6bb1b0f9cd2a8bf6ada7e8367d0364dab684101cf420ec902c8f9f91",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "skills/agent-desktop/readme.md",
+        "mode": "100644",
+        "size": 790,
+        "sha256": "f016496d76301fc1f332d3827f7cc0c178597723db5cda5dc955a750f5aad35b",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/skills/agent-desktop/readme.md"
+      },
+      "files": [
+        {
+          "path": "SKILL.md",
+          "repo_path": "skills/agent-desktop/payload/SKILL.md",
+          "mode": "100644",
+          "size": 20156,
+          "sha256": "845cbc6d6bb1b0f9cd2a8bf6ada7e8367d0364dab684101cf420ec902c8f9f91"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "90207148dde175e85eeecca88979582c9c78874b",
+        "repo_path": "skills/agent-desktop/payload/SKILL.md",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/90207148dde175e85eeecca88979582c9c78874b/skills/agent-desktop/payload/SKILL.md"
       }
     },
     {
