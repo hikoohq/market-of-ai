@@ -71,7 +71,7 @@ jobs:
 
       - name: Keep the ZIP and preparation manifest for release handoff
         id: upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.package.outputs.artifact_name }}
           path: ${{ runner.temp }}/agora-skill-candidate/
