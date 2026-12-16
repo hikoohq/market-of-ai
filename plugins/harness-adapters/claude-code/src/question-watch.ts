@@ -93,12 +93,16 @@ export class BlockingQuestionWatchdog {
       this.pending.delete(key);
       if (this.notified.has(key)) return;
       this.notified.add(key);
-      this.emit({
-        type: "notice",
-        messageId: current.messageId,
-        level: "warn",
-        text: formatBlockingQuestionNotice(current.name, current.input, this.clientName),
-      });
+      try {
+        this.emit({
+          type: "notice",
+          messageId: current.messageId,
+          level: "warn",
+          text: formatBlockingQuestionNotice(current.name, current.input, this.clientName),
+        });
+      } catch {
+        // An advisory notice must not interrupt the session.
+      }
     }, this.delayMs);
     timer.unref?.();
     this.pending.set(key, { messageId, name, input, timer });

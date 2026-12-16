@@ -41,6 +41,7 @@ import {
 } from "./transcript.js";
 
 const METRICS_THROTTLE_MS = 500;
+const PROCESS_EXIT_GRACE_MS = 100;
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_IMAGE_BASE64_CHARS = 4_718_592;
 
@@ -109,6 +110,13 @@ const UNVERIFIED_STEER = {
   reason: HARNESS_STEER_REASONS.UNVERIFIED,
 } as const;
 
+export function watchClaudeProcessErrors(child: ChildProcess, onError: (error: Error) => void): void {
+  child.on("error", onError);
+  child.stdin?.on("error", onError);
+  child.stdout?.on("error", onError);
+  child.stderr?.on("error", () => {});
+}
+
 export class ClaudeStreamSession implements HarnessSession {
   readonly id: string;
   readonly targetId = CLAUDE_TARGET_ID;
@@ -149,6 +157,8 @@ export class ClaudeStreamSession implements HarnessSession {
   private metricsTimer?: NodeJS.Timeout;
   private metricsPendingMessageId?: string;
   private closed = false;
+  private closeReason?: string;
+  private streamEndTimer?: NodeJS.Timeout;
   private commands?: readonly HarnessNativeCommand[];
   private resolveReady!: () => void;
   private readonly ready = new Promise<void>((resolve) => { this.resolveReady = resolve; });
@@ -173,17 +183,21 @@ export class ClaudeStreamSession implements HarnessSession {
     this.historyDir = params.historyDir;
     this.isGateway = params.isGateway ?? false;
 
-    this.transport.onMessage((raw) => this.handleMessage(raw));
+    this.transport.onMessage((raw) => this.handleStreamEvent(() => this.handleMessage(raw)));
     this.transport.onClose((error) => {
-      const reason = error?.message
-        ? `Claude Code stream closed: ${error.message}`
-        : "Claude Code stream closed.";
-      this.terminate(reason);
+      if (this.closed) return;
+      if (error) this.terminate(`Claude Code stream closed: ${error.message}`);
+      else {
+        // stdout can reach EOF before Node reports the child's exit status.
+        this.streamEndTimer = setTimeout(() => this.terminate("Claude Code stream closed."), PROCESS_EXIT_GRACE_MS).unref();
+      }
     });
     this.child.once("exit", (code, signal) => {
       const reason = `Claude Code process exited (code=${String(code)}, signal=${String(signal)})`;
       this.terminate(reason);
     });
+    watchClaudeProcessErrors(this.child, error => this.terminate(`Claude Code process error: ${error.message}`));
+    this.child.stderr?.resume();
   }
 
   async waitReady(timeoutMs: number): Promise<void> {
@@ -247,27 +261,46 @@ export class ClaudeStreamSession implements HarnessSession {
     } else if (!this.metricsTimer) {
       this.metricsTimer = setTimeout(() => {
         this.metricsTimer = undefined;
-        this.flushMetrics();
+        this.handleStreamEvent(() => this.flushMetrics());
       }, METRICS_THROTTLE_MS - elapsed);
       this.metricsTimer.unref();
     }
   }
 
-  private terminate(reason: string): void {
-    this.resolveReady();
+  private handleStreamEvent(handle: () => void): void {
     if (this.closed) return;
+    try { handle(); }
+    catch (error) {
+      this.terminate(`Claude Code stream error: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private endSession(reason: string): void {
     this.closed = true;
+    this.resolveReady();
+    clearTimeout(this.streamEndTimer);
+    this.streamEndTimer = undefined;
     if (this.pendingTurn) this.lastMetrics = rollbackSpeed(this.lastMetrics, this.pendingTurn.prevMetrics);
-    this.flushMetrics();
-    this.transport.close();
+    try { this.flushMetrics(); } catch { this.clearMetricsThrottle(); }
     this.clearPending(reason);
-    void this.closeResources().catch(() => undefined).then(() => this.emit({ type: "session-closed", reason }));
+    try { this.transport.close(); } catch {}
+  }
+
+  private terminate(reason: string): void {
+    if (this.closed) return;
+    this.closeReason = reason;
+    this.endSession(reason);
+    void this.closeResources().catch(() => undefined).then(() => {
+      this.emit({ type: "session-closed", reason });
+      this.listeners.clear();
+      this.quotaListeners.clear();
+    });
   }
 
   private closeResources(): Promise<void> {
     return this.closing ??= (async () => {
       try {
-        if (await stopOwned(this.child)) await this.saveHistory(true);
+        if (await stopOwned(this.child).catch(() => false)) await this.saveHistory(true);
       } finally {
         await rm(this.tempDir, { recursive: true, force: true }).catch(() => undefined);
       }
@@ -418,15 +451,23 @@ export class ClaudeStreamSession implements HarnessSession {
       timer.unref?.();
       this.pendingControls.set(requestId, { targetId, settle });
       try {
-        this.transport.send({ type: "control_request", request_id: requestId, request: { subtype: "interrupt" } });
+        this.writeFrame({ type: "control_request", request_id: requestId, request: { subtype: "interrupt" } });
       } catch (error) {
         settle(error);
       }
     });
   }
 
+  private writeFrame(message: Record<string, unknown>): void {
+    try { this.transport.send(message); }
+    catch (error) {
+      this.terminate(`Claude Code stream error: ${error instanceof Error ? error.message : String(error)}`);
+      throw error;
+    }
+  }
+
   private sendUserMessage(messageId: string, text: string, attachments?: HarnessImageAttachment[]): void | Promise<void> {
-    const write = (images: ImageBlock[] = []) => this.transport.send({
+    const write = (images: ImageBlock[] = []) => this.writeFrame({
       type: "user",
       uuid: messageId,
       session_id: this.nativeSessionId,
@@ -449,11 +490,23 @@ export class ClaudeStreamSession implements HarnessSession {
   }
 
   onEvent(listener: (event: HarnessTurnEvent) => void): () => void {
+    const reason = this.closeReason;
+    if (reason !== undefined) {
+      let subscribed = true;
+      queueMicrotask(() => {
+        if (subscribed) {
+          try { listener({ type: "session-closed", reason }); } catch {}
+        }
+      });
+      return () => { subscribed = false; };
+    }
+    if (this.closed) return () => {};
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
   onQuota(listener: (quota: HarnessQuotaUpdate) => void): () => void {
+    if (this.closed) return () => {};
     this.quotaListeners.add(listener);
     return () => { this.quotaListeners.delete(listener); };
   }
@@ -466,11 +519,9 @@ export class ClaudeStreamSession implements HarnessSession {
 
   async close(): Promise<void> {
     if (!this.closed) {
-      this.closed = true;
-      if (this.pendingTurn) this.lastMetrics = rollbackSpeed(this.lastMetrics, this.pendingTurn.prevMetrics);
-      this.flushMetrics();
-      this.clearPending("Claude session is closed.");
-      this.transport.close();
+      this.endSession("Claude session is closed.");
+      this.listeners.clear();
+      this.quotaListeners.clear();
     }
     await this.closeResources();
   }
@@ -671,10 +722,6 @@ export class ClaudeStreamSession implements HarnessSession {
     if (messageId === activeId || !this.isBusy()) this.turnStream.reset();
 
     const settledTurn = matchesPending ? pending : null;
-    if (settledTurn) {
-      this.pendingTurn = null;
-      settledTurn.signalCleanup?.();
-    }
     const followUpBuffer = settledTurn ? null : this.followUp;
     if (!settledTurn) this.followUp = { text: "", prevMetrics: this.lastMetrics };
 
@@ -758,6 +805,10 @@ export class ClaudeStreamSession implements HarnessSession {
       ...(observedModel ? { observedModel } : {}),
       ...(errorText ? { error: errorText } : this.lastMetrics ? { metrics: this.lastMetrics } : {}),
     };
+    if (settledTurn) {
+      settledTurn.signalCleanup?.();
+      this.pendingTurn = null;
+    }
     if (errorText) this.emit({ type: "turn-failed", messageId, error: errorText });
     else this.emit({ type: "turn-completed", result });
     settledTurn?.resolve(result);

@@ -39,7 +39,7 @@ import {
   resolveClaudePermissionModeFlag,
 } from "./artifacts.js";
 import { CLAUDE_TARGET_ID, claudeLocation, claudeLoginStatus, discoverClaudeExecutables, shareClaudeLogin } from "./location.js";
-import { ClaudeStreamSession } from "./session.js";
+import { ClaudeStreamSession, watchClaudeProcessErrors } from "./session.js";
 import { asRecord, asString, claudeConfigDir, listClaudeSessions, preserveClaudeHistory, readClaudeHistory, restoreClaudeHistory } from "./transcript.js";
 import { readUsage } from "./usage.js";
 import { readClaudeOfflineQuota } from "./quota.js";
@@ -217,7 +217,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       await stopOwned(child);
       throw unavailable("Failed to open stdio pipes for Claude Code.");
     }
-    child.stderr?.resume();
     const transport = new LineTransport({ input: child.stdout, output: child.stdin });
     const requestId = randomUUID();
     let timer: NodeJS.Timeout | undefined;
@@ -232,16 +231,22 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         };
         timer = setTimeout(() => finish(unavailable("Claude Code model discovery timed out.")), timeoutMs);
         timer.unref();
+        watchClaudeProcessErrors(child, error => finish(unavailable(`Claude Code model discovery failed: ${error.message}`)));
+        child.stderr?.resume();
         transport.onMessage((raw) => {
-          const msg = asRecord(raw);
-          if (msg?.type !== "control_response") return;
-          const response = asRecord(msg.response);
-          if (asString(response?.request_id) !== requestId) return;
-          if (response?.subtype !== "success") {
-            finish(unavailable(asString(response?.error) ?? "Claude Code model discovery failed."));
-            return;
+          try {
+            const msg = asRecord(raw);
+            if (msg?.type !== "control_response") return;
+            const response = asRecord(msg.response);
+            if (asString(response?.request_id) !== requestId) return;
+            if (response?.subtype !== "success") {
+              finish(unavailable(asString(response?.error) ?? "Claude Code model discovery failed."));
+              return;
+            }
+            finish(null, parseClaudeModels(asRecord(response.response)?.models));
+          } catch (error) {
+            finish(unavailable(`Claude Code model discovery failed: ${error instanceof Error ? error.message : String(error)}`));
           }
-          finish(null, parseClaudeModels(asRecord(response.response)?.models));
         });
         transport.onClose((error) => {
           finish(unavailable(error?.message ? `Claude Code stream closed: ${error.message}` : "Claude Code exited before returning models."));
@@ -258,8 +263,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       return { models, grouping: "none", source: "protocol" };
     } finally {
       clearTimeout(timer);
-      transport.close();
-      await stopOwned(child);
+      try { transport.close(); } catch {}
+      await stopOwned(child).catch(() => false);
     }
   }
 
@@ -369,7 +374,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       throw error;
     }
 
-    child.stderr?.resume();
     const transport = new LineTransport({ input: child.stdout, output: child.stdin });
     const session = new ClaudeStreamSession({
       child,
