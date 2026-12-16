@@ -4,7 +4,7 @@
   "type": "identity_template",
   "market_group": "people",
   "name": "大圣女",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "owner_github": "official",
   "summary": "Claude Opus 5.5 (Max) · 大圣女，纯人物基础身份（不绑岗位职责与技能），适合担任架构、空头审查或跨厂商核心候补。",
   "categories": [

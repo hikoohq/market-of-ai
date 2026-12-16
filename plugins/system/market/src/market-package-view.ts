@@ -1,3 +1,4 @@
+import { resolveIdentityNameTemplate } from '@hikoo-core/ai-law-contracts';
 import type { Document } from '@hikoo-core/ai-scroll-spec';
 import { fields, text, type MarketInstallOptions, type MarketPreviewPackage, type MarketSecretaryGovernance } from '@hikoo-plugins/system-shared';
 
@@ -8,6 +9,8 @@ const references = (value: unknown) => list(value).map(fields).flatMap(row =>
 
 export function describePackage(pkg: MarketPreviewPackage, source: Document, packages: MarketPreviewPackage[], options: MarketInstallOptions) {
   const description = text(source.description);
+  const findIdentityPackage = (id?: string) =>
+    id ? packages.find(row => row.id === id || row.id === 'identity-templates/' + id) : undefined;
   switch (pkg.type) {
     case 'skill': {
       const files = fields(source.files);
@@ -28,9 +31,30 @@ export function describePackage(pkg: MarketPreviewPackage, source: Document, pac
       const lanes = list(idle.lanes).map(fields).flatMap(lane => typeof lane.id === 'string'
         ? [{ id: lane.id, name: text(lane.name), memberIds: strings(lane.memberIds) }] : []);
       pkg.groupSource = { description, leadMemberId: text(source.leadMemberId), rules: text(source.rules), sharedTools: references(source.sharedTools),
-        members: list(source.members).map(fields).flatMap(member => typeof member.id === 'string' && typeof member.name === 'string'
-          ? [{ id: member.id, name: member.name, role: text(member.role), identity: text(member.identity), harness: text(member.harness),
-            instructions: text(member.instructions), tools: references(member.tools) }] : []),
+        members: list(source.members).map(fields).flatMap(member => {
+          if (typeof member.id !== 'string' || typeof member.name !== 'string') return [];
+          const overrideName = text(member.overrideName);
+          const identity = text(member.identity);
+          const harness = text(member.harness);
+          const identityPkg = findIdentityPackage(identity);
+          const identityHintName = text(fields(member.identityHint).name);
+          const resolvedName = resolveIdentityNameTemplate(
+            overrideName || member.name,
+            identityPkg?.name ?? identityHintName,
+            [identity, harness, member.id],
+          ) || member.id;
+          return [{
+            id: member.id,
+            name: member.name,
+            overrideName,
+            resolvedName,
+            role: text(member.role),
+            identity,
+            harness,
+            instructions: text(member.instructions),
+            tools: references(member.tools),
+          }];
+        }),
         patrol: source.patrol ? { enabled: typeof patrol.enabled === 'boolean' ? patrol.enabled : undefined,
           memberId: text(patrol.memberId), intervalMinutes: typeof patrol.intervalMinutes === 'number' ? patrol.intervalMinutes : undefined } : undefined,
         idleWatch: source.idleWatch ? { mode: text(idle.mode), lanes } : undefined, orgChart: source.orgChart };
@@ -38,9 +62,12 @@ export function describePackage(pkg: MarketPreviewPackage, source: Document, pac
     }
     case 'secretary_template': {
       const id = text(source.identity);
-      const identity = packages.find(row => row.id === id || row.id === 'identity-templates/' + id);
-      const name = text(source.name), identityName = identity?.name.replaceAll('{identity}', '').trim() ?? '';
-      pkg.secretarySource = { name, resolvedName: name?.replaceAll('{identity}', () => identityName).trim(), description: description ?? text(source.bio),
+      const identity = findIdentityPackage(id);
+      const name = text(source.name);
+      const resolvedName = name
+        ? resolveIdentityNameTemplate(name, identity?.name, [id, text(source.harness)])
+        : undefined;
+      pkg.secretarySource = { name, resolvedName, description: description ?? text(source.bio),
         avatar: text(source.avatar) ?? identity?.identitySource?.avatar, soul: text(source.soul), memory: text(source.memory),
         dispatchOnly: typeof source.dispatchOnly === 'boolean' ? source.dispatchOnly : undefined,
         patrolIntervalMinutes: typeof source.patrolIntervalMinutes === 'number' ? source.patrolIntervalMinutes : undefined,

@@ -199,6 +199,8 @@ export interface MarketGroupTemplateSource {
   members: Array<{
     id: string;
     name: string;
+    overrideName?: string;
+    resolvedName?: string;
     role?: string;
     identity?: string;
     harness?: string;

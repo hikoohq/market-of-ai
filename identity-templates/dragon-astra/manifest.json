@@ -4,7 +4,7 @@
   "type": "identity_template",
   "market_group": "people",
   "name": "特大龙女",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "owner_github": "official",
   "summary": "GPT-6.2 Astra (Max) · 特大龙女，纯人物基础身份（不绑岗位职责与技能），擅长深度边界审计与遗漏排查。",
   "categories": [

@@ -61,8 +61,9 @@ test('workspace binds immutable market packages, group roles, fixture and one ru
   await assert.rejects(operate(['init', scenario, a, developer + '@9.0.0']), /版本/);
   await assert.rejects(operate(['init', scenario, a, 'secretary-templates/neko-secretary']), /身份或项目组/);
   await assert.rejects(operate(['init', '../unknown', a, developer]), /workspace-assessment/);
+  const developerVersion = index.items.find(item => item.id === developer).version;
   fs.writeFileSync(path.join(repo, developer, 'identity.json'), '{"name":"dirty template"}');
-  const { output } = await operate(['init', scenario, a, developer + '@1.0.0']);
+  const { output } = await operate(['init', scenario, a, `${developer}@${developerVersion}`]);
   const handoff = JSON.parse(fs.readFileSync(output.participant));
   assert.equal(handoff.subject.commit, version);
   assert.equal(handoff.subject.type, 'identity');

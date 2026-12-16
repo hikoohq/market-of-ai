@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isEvaluationFeatureEnabled } from "@hikoo-core/ai-law-contracts";
+import { isEvaluationFeatureEnabled, resolveIdentityNameTemplate } from "@hikoo-core/ai-law-contracts";
 import {
   AvatarValuePreview,
   Button,
@@ -407,7 +407,7 @@ function BlueprintDisclosure({ preview, en }: { preview: MarketPreview; en: bool
               <ul className="mup-blueprint-list">
                 {t.groupSource.members.map((m) => (
                   <li key={m.id}>
-                    <strong>{m.name}</strong>
+                    <strong>{m.resolvedName?.trim() || resolveIdentityNameTemplate(m.overrideName?.trim() || m.name, undefined, [m.identity, m.harness, m.id]) || m.id}</strong>
                     {m.id === t.groupSource?.leadMemberId && (
                       <span className="mup-pill">{en ? "Lead" : "负责人"}</span>
                     )}
@@ -648,7 +648,13 @@ export function MarketOnePageUpgradePreview({
   const summary = useMemo(() => collectUpgradeSummary(preview, options, en), [preview, options, en]);
   const { identities, others } = useMemo(() => splitUpgradeItems(preview?.upgrades), [preview?.upgrades]);
   const targetMemberNames = useMemo(
-    () => new Map((preview?.target.groupSource?.members ?? []).map((m) => [m.id, m.name])),
+    () =>
+      new Map(
+        (preview?.target.groupSource?.members ?? []).map((m) => [
+          m.id,
+          m.resolvedName?.trim() || resolveIdentityNameTemplate(m.overrideName?.trim() || m.name, undefined, [m.identity, m.harness, m.id]) || m.id,
+        ]),
+      ),
     [preview?.target.groupSource?.members],
   );
   const pkgById = useMemo(
