@@ -65,6 +65,7 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   mcp: true,
   skills: true,
   skillInjection: "native-directory",
+  permissionModes: ["read-only", "edits", "full-access"],
   modelOverride: true,
   isolatedProfile: true,
   identityLogin: true,
@@ -333,6 +334,8 @@ export class AntigravityCliAdapter implements HarnessAdapter {
       const rawEffort = options.reasoningEffort?.trim();
       const effort = rawEffort && rawEffort !== "default" ? rawEffort : selection?.effort;
       const configured = new Set((options.mcpServers ?? []).map((server) => server.name).filter(Boolean));
+      const restricted = options.assessmentWorkspace || options.omitTools;
+      const permissionPolicy = restricted || options.permissionMode === "read-only" ? "reject" : "allow-once";
       const session = await openAcpSession(connection, {
         label: this.displayName,
         targetId: this.targetId,
@@ -348,6 +351,7 @@ export class AntigravityCliAdapter implements HarnessAdapter {
         reasoningEffort: effort,
         reasoningEffortConfigId: "thought_level",
         usingGateway: false,
+        permissionPolicy,
         approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
       }).catch(async error => { await cleanup(); throw error; });
       return session;

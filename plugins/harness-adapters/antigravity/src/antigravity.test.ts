@@ -758,6 +758,57 @@ test("steer fails immediately on either side of the submission boundary", async 
   assert.deepEqual([submit.mock.callCount(), read.mock.callCount()], [1, 1]);
 });
 
+test("Antigravity tracks non-daemon background tasks until completion or restart", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "hikoo-ag-background-")), nativeId = "native";
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = transcriptFile(nativeId, dir, true);
+  await mkdir(dirname(file), { recursive: true });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  let failRunState = false;
+  const host = { connected: true, unregisterMcp() {},
+    async callBridge() {
+      if (failRunState) throw unavailable("Fixture state query failed.");
+      return { state: { runState: "RUN_STATE_IDLE" } };
+    },
+  } as unknown as AntigravityBridgeHost;
+  const session = new AntigravityDesktopSession(host, nativeId, undefined, undefined, 10, undefined, dir);
+  t.after(() => session.close());
+  const state = async () => (await session.status()).state;
+  assert.equal(await state(), "idle");
+
+  const started = (callId: string, taskId: string) => ({ type: "GENERIC", tool_call_id: callId, status: "RUNNING",
+    content: "Tool is running as a background task with task id: " + taskId + "." });
+  await writeFile(file, jsonl([
+    { type: "PLANNER_RESPONSE", tool_calls: [{ id: "daemon", name: "run_command", args: '{"IsDaemon": true,' },
+      { id: "work", name: "run_command", args: { IsDaemon: false } }] },
+    { type: "GENERIC", tool_call_id: "daemon", status: "RUNNING", content: "Starting the server" },
+    started("daemon", "task-daemon"), started("work", "task-10"),
+  ]));
+  assert.deepEqual(await session.status(), { state: "running", nativeSessionId: nativeId, reason: "后台任务执行中" });
+  await appendFile(file, jsonl([{ type: "SYSTEM_MESSAGE",
+    content: '<SYSTEM_MESSAGE>\n[Message] sender=system priority=MESSAGE_PRIORITY_HIGH content=Why does the log say Task id "task-10" finished?\n</SYSTEM_MESSAGE>' }]));
+  assert.equal(await state(), "running");
+  const saved = file + ".saved";
+  await rename(file, saved);
+  await mkdir(file);
+  assert.equal(await state(), "running");
+  await rm(file, { recursive: true });
+  await rename(saved, file);
+  t.mock.timers.tick(5_000);
+  failRunState = true;
+  assert.equal(await state(), "running");
+  failRunState = false;
+
+  await appendFile(file, jsonl([{ type: "SYSTEM_MESSAGE",
+    content: `<SYSTEM_MESSAGE>\n[Message] sender=${nativeId}/task-10 priority=MESSAGE_PRIORITY_HIGH content=Task finished\n</SYSTEM_MESSAGE>` }]));
+  assert.equal(await state(), "idle");
+
+  await appendFile(file, jsonl([started("next", nativeId + "/task-202")]));
+  assert.equal(await state(), "running");
+  await appendFile(file, jsonl([restartNotice]));
+  assert.equal(await state(), "idle");
+});
+
 test("Antigravity idle async-reply syncs background callbacks deterministically without duplicating send() or polling when idle", { timeout: 10_000 }, async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), "hikoo-ag-async-"));
   t.after(() => rm(dataDir, { recursive: true, force: true }));
@@ -784,7 +835,10 @@ test("Antigravity idle async-reply syncs background callbacks deterministically 
       if (method === "conversation.send") {
         await appendFile(file, jsonl([
           { type: "SYSTEM_MESSAGE", content: `<SYSTEM_MESSAGE>\n[Message] sender=system priority=MESSAGE_PRIORITY_HIGH content=${params.text}\n</SYSTEM_MESSAGE>` },
-          { type: "PLANNER_RESPONSE", status: "DONE", model: "gemini-3", content: "Turn 1 acknowledged." },
+          { type: "PLANNER_RESPONSE", status: "RUNNING", model: "gemini-3",
+            tool_calls: [{ id: "background", name: "run_command" }, { id: "inspect", name: "read_file" }] },
+          { type: "GENERIC", tool_call_id: "background", status: "RUNNING",
+            content: "Tool is running as a background task with task id: task-101." },
         ]));
         return { submitted: true };
       }
@@ -807,13 +861,23 @@ test("Antigravity idle async-reply syncs background callbacks deterministically 
   const session = new AntigravityDesktopSession(host, convId, undefined, undefined, 15, undefined, dataDir);
   t.after(() => session.close());
   const asyncReplies: Extract<HarnessTurnEvent, { type: "async-reply" }>[] = [];
-  session.onEvent((event) => {
-    if (event.type === "async-reply") asyncReplies.push(event);
+  const handoff = new Promise<void>(resolve => {
+    session.onEvent(event => {
+      if (event.type === "async-reply") asyncReplies.push(event);
+      if (event.type === "tool-update" && event.callId === "background" && event.status === "completed") resolve();
+    });
   });
 
-  // 1. Ordinary send() must not produce a duplicate async-reply.
-  const turn1 = await session.send("Run background task", { messageId: "m1" });
-  assert.equal(turn1.text, "Turn 1 acknowledged.");
+  // An outstanding ordinary tool keeps the turn open. Its result allows the background handoff to finish the turn.
+  let settled = false;
+  const turn = session.send("Run background task", { messageId: "m1" }).finally(() => { settled = true; });
+  await Promise.race([handoff, turn]);
+  await delay(45);
+  assert.equal(settled, false);
+  await appendFile(file, jsonl([{ type: "GENERIC", tool_call_id: "inspect", status: "DONE", content: "Inspected." }]));
+  const turn1 = await turn;
+  assert.deepEqual([turn1.accepted, turn1.complete, turn1.text], [true, true, undefined]);
+  assert.equal((await session.status()).state, "running");
   await delay(60);
   assert.equal(asyncReplies.length, 0);
 

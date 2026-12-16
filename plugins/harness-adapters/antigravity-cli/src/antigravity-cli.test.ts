@@ -117,7 +117,7 @@ peer.onRequest("session/set_config_option", ({ configId, value }) => {
 peer.onRequest("session/prompt", async () => {
   const outcomes = [];
   for (const name of ["mcp__team__echo", "shell"]) {
-    const options = ["allow_once", "reject_once"].map(kind => ({ kind, optionId: kind }));
+    const options = ["allow_always", "allow_once", "reject_always", "reject_once"].map(kind => ({ kind, optionId: kind }));
     const outcome = await peer.call("session/request_permission", {
       sessionId, toolCall: { toolCallId: name, name }, options,
     });
@@ -269,19 +269,33 @@ test("antigravity-cli declines an effort excluded by the attached model", async 
   assert.deepEqual(JSON.parse(await readFile(stateFile, "utf8")).calls, []);
 });
 
-test("antigravity-cli runs an ACP turn and only approves configured MCP", async (t) => {
+test("antigravity-cli resolves ACP permissions with one-time decisions", async t => {
   const fixture = await fakeAgy(t);
-  const adapter = createAntigravityCliAdapter();
-  const session = await adapter.openSession({
-    entryPath: fixture.script, cwd: fixture.root, action: "new",
-    mcpServers: [{ name: "team", transport: "stdio", command: process.execPath }],
-  });
-  t.after(() => session.close());
-  assert.equal(await session.fileSize?.(), 0);
-  const result = await session.send("Check permissions");
-  assert.ok((await session.fileSize?.())! > 0);
-  await session.close();
-  assert.equal(await session.fileSize?.(), null);
-  assert.equal(result.complete, true);
-  assert.deepEqual(JSON.parse(result.text ?? ""), ["allow_once", "reject_once"]);
+  for (const [name, options, shellDecision] of [
+    ["default", {}, "allow_once"],
+    ["inherit", { permissionMode: "inherit" }, "allow_once"],
+    ["edits", { permissionMode: "edits" }, "allow_once"],
+    ["full-access", { permissionMode: "full-access" }, "allow_once"],
+    ["read-only", { permissionMode: "read-only" }, "reject_once"],
+    ["assessment", { assessmentWorkspace: true }, "reject_once"],
+    ["omit tools", { omitTools: true }, "reject_once"],
+  ] as const) {
+    await t.test(name, async () => {
+      const session = await createAntigravityCliAdapter().openSession({
+        entryPath: fixture.script, cwd: fixture.root, action: "new", ...options,
+        environment: { homeDir: fixture.root },
+        mcpServers: [{ name: "team", transport: "stdio", command: process.execPath }],
+      });
+      try {
+        if (name === "default") assert.equal(await session.fileSize?.(), 0);
+        const result = await session.send("Check permissions");
+        assert.equal(result.complete, true);
+        assert.deepEqual(JSON.parse(result.text ?? ""), ["allow_once", shellDecision]);
+        if (name === "default") assert.ok((await session.fileSize?.())! > 0);
+      } finally {
+        await session.close();
+      }
+      if (name === "default") assert.equal(await session.fileSize?.(), null);
+    });
+  }
 });

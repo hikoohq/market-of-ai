@@ -1,5 +1,5 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { HarnessHistoryOptions, HarnessMessage, HarnessMessagePart, HarnessSessionMetrics } from "@hikoo-core/ai-law-contracts";
 import { limitToolFields, readJsonlWindow } from "@hikoo-core/ai-tide-core";
@@ -37,12 +37,22 @@ export function parseRow(line: string): Record<string, unknown> | undefined {
 function string(value: unknown): string | undefined { return typeof value === "string" ? value : undefined; }
 function display(value: unknown) { return string(value) ?? JSON.stringify(value); }
 
+export function backgroundTaskId(output?: string): string | undefined {
+  return /\bTool is running as a background task with task id:\s*["']?([^\s"',;)\]]+)/i.exec(output ?? "")?.[1]?.replace(/\.$/, "");
+}
+
+function backgroundTaskFromResult(row: Record<string, unknown>) {
+  const status = string(row.status)?.toLowerCase();
+  if (row.type === "TOOL_ERROR" || row.error || status === "error" || status === "failed") return;
+  return backgroundTaskId(string(row.output ?? row.content ?? row.text));
+}
+
 function systemMessageEnvelope(row: Record<string, unknown>, content: string) {
   const opening = /(?:^|\r?\n)\s*<SYSTEM_MESSAGE\b[^>\r\n]*>\s*/.exec(content);
   const openingTag = opening?.[0] ?? "";
   // Read envelope metadata only. A user's submitted text can contain the same markers.
   const header = content.slice(opening ? opening.index + openingTag.length : 0).trimStart().split(/\r?\n|\scontent\s*=/, 1)[0];
-  const sender = /\bsender\s*=\s*["']?([^\s"']+)/i.exec(header)?.[1];
+  const sender = string(row.sender)?.trim() || /\bsender\s*=\s*["']?([^\s"']+)/i.exec(header)?.[1];
   const lowPriority = /^(?:MESSAGE_PRIORITY_)?LOW$/i.test(string(row.priority) ?? "")
     || /\bpriority\s*=\s*["']?(?:MESSAGE_PRIORITY_)?LOW\b/i.test(openingTag + header);
   const backgroundCallback = /^background[ _-]callback$/i.test(string(row.source) ?? "")
@@ -50,7 +60,7 @@ function systemMessageEnvelope(row: Record<string, unknown>, content: string) {
     || /^\[(?:Callback|Background[ _-]Callback)\]/i.test(header);
   const noticeHeader = /^\[Notice\]/i.test(header);
   const nonSystemSender = sender !== undefined && sender.toLowerCase() !== "system";
-  return { lowPriority, backgroundCallback, noticeHeader, nonSystemSender };
+  return { sender, lowPriority, backgroundCallback, noticeHeader, nonSystemSender };
 }
 
 export function isInternalSystemMessage(row: Record<string, unknown>, content: string): boolean {
@@ -110,19 +120,22 @@ function transcriptMessage(row: Record<string, unknown>, id: string, pending?: P
     for (const call of calls) parts.push(call.part);
     part = { type: "text", text: content.trim() };
   } else if (type === "GENERIC") {
-    const result = pending && takeGenericToolResult(row, pending, allowUnlinked);
+    if (!pending?.length) return;
+    const resultRow = row.status !== "DONE" && backgroundTaskFromResult(row) ? { ...row, status: "DONE" } : row;
+    const result = takeGenericToolResult(resultRow, pending, allowUnlinked);
     if (!result) return;
     part = result.part;
   } else if (type === "TOOL_CALL" || type === "TOOL_INVOCATION" || type === "TOOL_OUTPUT" || type === "TOOL_ERROR") {
     const invocation = type === "TOOL_CALL" || type === "TOOL_INVOCATION";
     const nativeStatus = row.status;
-    const status = nativeStatus === "error" || nativeStatus === "failed" || type === "TOOL_ERROR" || row.error ? "error"
+    const handoff = type !== "TOOL_CALL" && backgroundTaskFromResult(row);
+    const status = handoff ? "completed" : nativeStatus === "error" || nativeStatus === "failed" || type === "TOOL_ERROR" || row.error ? "error"
       : nativeStatus === "pending" || nativeStatus === "running" || nativeStatus === "completed" ? nativeStatus
       : invocation ? "running" : "completed";
     part = limitToolFields({ type: "tool", name: string(row.tool_name) ?? string(row.name) ?? string(row.tool) ?? "tool",
       callId: string(row.tool_call_id) ?? string(row.call_id) ?? id, status,
       input: display(row.input ?? row.arguments ?? (invocation ? row.content : undefined)),
-      output: display(row.output ?? row.error ?? (!invocation ? row.content : undefined)) });
+      output: display(row.output ?? row.error ?? (handoff || !invocation ? row.content ?? row.text : undefined)) });
   } else if (type === "THINKING" || type === "REASONING" || type === "PLANNER_THOUGHT" || type === "PLANNER_THINKING") {
     part = { type: "reasoning", text: (string(row.reasoning) ?? content).trim() };
   } else if (isErrorStep(type)) {
@@ -423,6 +436,124 @@ export function transcriptEndOffsetSync(file: string): number | undefined {
   }
 }
 
+async function readCompleteTranscriptWindow(fh: FileHandle, size: number, offset: number) {
+  const start = Math.max(offset, size - MAX_TRANSCRIPT_READ_BYTES);
+  const length = size - start;
+  const buffer = Buffer.allocUnsafe(length);
+  let readTotal = 0;
+  while (readTotal < length) {
+    const { bytesRead } = await fh.read(buffer, readTotal, length - readTotal, start + readTotal);
+    if (!bytesRead) break;
+    readTotal += bytesRead;
+  }
+  const read = buffer.subarray(0, readTotal);
+  const first = start > offset ? read.indexOf(10) + 1 : 0;
+  return { read, start, first, end: read.lastIndexOf(10) + 1 };
+}
+
+type BackgroundTaskCall = { id?: string; daemon: boolean };
+export interface BackgroundTaskScan {
+  file: string;
+  inode: number;
+  offset: number;
+  active: Set<string>;
+  calls: BackgroundTaskCall[];
+}
+
+const daemonKeys = ["IsDaemon", "isDaemon", "is_daemon"];
+function hasDaemonFlag(row: Record<string, unknown>) {
+  return daemonKeys.some(key => row[key] === true) || [row.args, row.input, row.arguments].some(args => {
+    if (typeof args === "string") return /(?:^|[,{]\s*)["']?(?:isDaemon|is_daemon)["']?\s*:\s*true\b/i.test(args.trimStart());
+    return args && typeof args === "object" && daemonKeys.some(key => (args as Record<string, unknown>)[key] === true);
+  });
+}
+
+function trackBackgroundTaskRow(scan: BackgroundTaskScan, row: Record<string, unknown>) {
+  const type = row.type;
+  if (type === "PLANNER_RESPONSE") {
+    scan.calls = Array.isArray(row.tool_calls) ? row.tool_calls.flatMap((call: unknown) => {
+      if (!call || typeof call !== "object" || Array.isArray(call)) return [];
+      const fields = call as Record<string, unknown>;
+      return [{ id: string(fields.tool_call_id) ?? string(fields.call_id) ?? string(fields.id), daemon: hasDaemonFlag(fields) }];
+    }) : [];
+    return;
+  }
+  if (type === "USER_INPUT") {
+    scan.calls = [];
+    return;
+  }
+  if (type === "SYSTEM_MESSAGE") {
+    const content = string(row.content) ?? string(row.text) ?? "";
+    if (!isInternalSystemMessage(row, content)) {
+      scan.calls = [];
+      return;
+    }
+    if (/\bBackground tasks stopped due to server restart\b/i.test(content)) {
+      scan.active.clear();
+      scan.calls = [];
+      return;
+    }
+    if (!scan.active.size) return;
+    const { sender } = systemMessageEnvelope(row, content);
+    const finished = Array.from(content.matchAll(/\bTask id\s+["']?([^\s"']+)["']?\s+(?:finished|completed|failed|cancelled|canceled|stopped|killed|exited)\b/gi),
+      match => match[1]);
+    if (sender) finished.push(sender);
+    for (const id of scan.active) {
+      if (finished.some(task => task === id || task.endsWith("/" + id) || id.endsWith("/" + task))) scan.active.delete(id);
+    }
+    return;
+  }
+  if (type !== "TOOL_CALL" && type !== "TOOL_INVOCATION" && type !== "GENERIC" && type !== "TOOL_OUTPUT" && type !== "TOOL_ERROR") return;
+  const taskId = type === "TOOL_CALL" ? undefined : backgroundTaskFromResult(row);
+  const status = string(row.status)?.toLowerCase();
+  const terminal = type === "TOOL_ERROR" || (type === "TOOL_OUTPUT" && status !== "running" && status !== "pending")
+    || (type === "GENERIC" && genericToolStatus(row) !== undefined)
+    || (type === "TOOL_INVOCATION" && (status === "done" || status === "completed" || status === "error" || status === "failed" || Boolean(row.error)));
+  const id = string(row.tool_call_id) ?? string(row.call_id);
+  if (type === "TOOL_CALL" || (type === "TOOL_INVOCATION" && !taskId && !terminal)) {
+    const callId = id ?? string(row.id);
+    const existing = callId === undefined ? undefined : scan.calls.find(call => call.id === callId);
+    const daemon = hasDaemonFlag(row);
+    if (existing) existing.daemon ||= daemon;
+    else scan.calls.push({ id: callId, daemon });
+    return;
+  }
+  if (!taskId && !terminal) return;
+  const linked = id === undefined ? -1 : scan.calls.findIndex(call => call.id === id);
+  const index = linked >= 0 ? linked : scan.calls.findIndex(call => id === undefined || call.id === undefined);
+  const [call] = index < 0 ? [] : scan.calls.splice(index, 1);
+  if (taskId && !call?.daemon && !hasDaemonFlag(row)) scan.active.add(taskId);
+}
+
+export async function scanBackgroundTaskFile(file: string, previous?: BackgroundTaskScan): Promise<BackgroundTaskScan | undefined> {
+  try {
+    const fh = await open(file, "r");
+    try {
+      const { size, ino } = await fh.stat();
+      const scan = previous?.file === file && previous.inode === ino && previous.offset <= size
+        ? previous : { file, inode: ino, offset: 0, active: new Set<string>(), calls: [] };
+      if (size === scan.offset) return scan;
+      const { read, start, first, end } = await readCompleteTranscriptWindow(fh, size, scan.offset);
+      if (start > scan.offset) {
+        scan.active.clear();
+        scan.calls = [];
+      }
+      for (let cursor = first; cursor < end;) {
+        const nl = read.indexOf(10, cursor);
+        const row = parseRow(read.subarray(cursor, nl).toString("utf8"));
+        if (row) trackBackgroundTaskRow(scan, row);
+        cursor = nl + 1;
+      }
+      if (end) scan.offset = start + end;
+      return scan;
+    } finally {
+      await fh.close();
+    }
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : previous;
+  }
+}
+
 export async function readAsyncCallbackTurns(file: string, offset: number): Promise<AsyncCallbackScanResult> {
   let fh;
   try {
@@ -442,19 +573,8 @@ export async function readAsyncCallbackTurns(file: string, offset: number): Prom
     if (size === offset) {
       return { size, shrank: false, turns: [], safeSkipOffset: offset };
     }
-    const start = Math.max(offset, size - MAX_TRANSCRIPT_READ_BYTES);
-    const length = size - start;
-    const buffer = Buffer.allocUnsafe(length);
-    let readTotal = 0;
-    while (readTotal < length) {
-      const { bytesRead } = await fh.read(buffer, readTotal, length - readTotal, start + readTotal);
-      if (bytesRead === 0) break;
-      readTotal += bytesRead;
-    }
-    const read = buffer.subarray(0, readTotal);
-    const end = read.lastIndexOf(10) + 1;
+    const { read, start, first, end } = await readCompleteTranscriptWindow(fh, size, offset);
     if (!end) return { size: offset, shrank: false, turns: [], safeSkipOffset: offset };
-    const first = start > offset ? read.indexOf(10) + 1 : 0;
 
     type OpenAsyncTurn = {
       startOffset: number;
@@ -598,20 +718,10 @@ export async function readTranscriptRange(
     const requested = hasOffset ? offset : 0;
     if (scope && !hasOffset) return { content: "", size, truncated: false, turnState: "unconfirmed" };
     if (requested >= size) return { content: "", size, truncated: false };
-    const start = Math.max(requested, size - MAX_TRANSCRIPT_READ_BYTES);
-    if (scope && start > requested) return { content: "", size, truncated: true, turnState: "unconfirmed" };
-    const length = size - start;
-    const buffer = Buffer.allocUnsafe(length);
-    let readTotal = 0;
-    while (readTotal < length) {
-      const { bytesRead } = await fh.read(buffer, readTotal, length - readTotal, start + readTotal);
-      if (bytesRead === 0) break;
-      readTotal += bytesRead;
-    }
-    const read = buffer.subarray(0, readTotal);
-    const end = read.lastIndexOf(10) + 1;
+    if (scope && size - requested > MAX_TRANSCRIPT_READ_BYTES)
+      return { content: "", size, truncated: true, turnState: "unconfirmed" };
+    const { read, start, first, end } = await readCompleteTranscriptWindow(fh, size, requested);
     if (!end) return { content: "", size: requested, truncated: start > requested };
-    const first = start > requested ? read.indexOf(10) + 1 : 0;
     const raw = read.subarray(first, end).toString("utf8");
     // Match input boundaries before compaction can omit rows from the returned transcript.
     const turn = scope && selectTurn(raw, scope);

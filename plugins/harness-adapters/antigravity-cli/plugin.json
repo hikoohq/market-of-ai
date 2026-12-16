@@ -95,6 +95,7 @@
       "mcp": true,
       "skills": true,
       "skillInjection": "native-directory",
+      "permissionModes": ["read-only", "edits", "full-access"],
       "modelOverride": true,
       "isolatedProfile": true,
       "identityLogin": true,

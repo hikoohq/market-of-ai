@@ -32,9 +32,9 @@ import {
 import { BlockingQuestionWatchdog, QUESTION_TOOL_WARN_DELAY_MS } from "./question-watch.js";
 import { desktopQuotaExhausted, quotaUpdateFromError } from "./quota.js";
 import {
-  extractAntigravityMetrics, matchesTranscriptPayload, mergeAntigravityMetrics, parseAntigravityTranscript,
-  readAsyncCallbackTurns, readTranscriptHistory, transcriptEndOffsetSync, transcriptFile, transcriptReplyState,
-  type AntigravityTurnInput, type AsyncCallbackTurn, type PendingToolCall, type TranscriptRange, type TranscriptTurnScope,
+  backgroundTaskId, extractAntigravityMetrics, matchesTranscriptPayload, mergeAntigravityMetrics, parseAntigravityTranscript,
+  readAsyncCallbackTurns, readTranscriptHistory, scanBackgroundTaskFile, transcriptEndOffsetSync, transcriptFile, transcriptReplyState,
+  type AntigravityTurnInput, type AsyncCallbackTurn, type BackgroundTaskScan, type PendingToolCall, type TranscriptRange, type TranscriptTurnScope,
 } from "./transcript-file.js";
 
 const METRICS_THROTTLE_MS = 500;
@@ -79,6 +79,7 @@ export class AntigravityDesktopSession implements HarnessSession {
   readonly targetId = ANTIGRAVITY_TARGET_ID;
   private _nativeSessionId: string | null;
   private transcriptPaths?: { id: string; full: string; compact: string };
+  private bgTaskScan?: Promise<BackgroundTaskScan | undefined>;
 
   private readonly listeners = new Set<(event: HarnessTurnEvent) => void>();
   private readonly quotaListeners = new Set<(quota: HarnessQuotaUpdate) => void>();
@@ -266,13 +267,26 @@ export class AntigravityDesktopSession implements HarnessSession {
     }
     if (!nativeSessionId) return { state: this.activeTurnSteers ? "running" : "idle", nativeSessionId, ...metrics };
     const { state, disconnected, reason } = await this.observeRunState(nativeSessionId, { timeoutMs: STATUS_RUN_STATE_TIMEOUT_MS });
+    if (this.closed) return { state: "exited", nativeSessionId, ...metrics };
     if (disconnected) return { state: "unknown", nativeSessionId, reason: desktopDisconnected, ...metrics };
     if (state === "RUN_STATE_RUNNING" || state === "RUN_STATE_CANCELLING" || (reason && this.activeTurnSteers)) {
       return { state: "running", nativeSessionId, ...metrics };
     }
-    if (state === "RUN_STATE_IDLE") return { state: "idle", nativeSessionId, ...metrics };
-    if (reason && this.lastKnownRunState?.conversationId === nativeSessionId) {
-      return { state: this.lastKnownRunState.state, nativeSessionId, ...metrics };
+    if (state === "RUN_STATE_IDLE") {
+      const file = transcriptFile(nativeSessionId, this.transcriptDir);
+      this.bgTaskScan = Promise.resolve(this.bgTaskScan).then(previous =>
+        this.closed ? undefined : scanBackgroundTaskFile(file, previous));
+    }
+    const known = this.lastKnownRunState?.conversationId === nativeSessionId ? this.lastKnownRunState.state : undefined;
+    if (state === "RUN_STATE_IDLE" || (reason && known === "idle")) {
+      const count = (await this.bgTaskScan)?.active.size ?? 0;
+      if (this.closed) return { state: "exited", nativeSessionId, ...metrics };
+      if (count) return { state: "running", nativeSessionId,
+        reason: count === 1 ? "后台任务执行中" : String(count) + " 个后台任务执行中", ...metrics };
+      return { state: "idle", nativeSessionId, ...metrics };
+    }
+    if (reason && known) {
+      return { state: known, nativeSessionId, ...metrics };
     }
     return { state: "unknown", nativeSessionId, reason: reason ?? desktopTimeout, ...metrics };
   }
@@ -491,9 +505,11 @@ export class AntigravityDesktopSession implements HarnessSession {
             completedReply ||= replyState === "complete";
             const confirmedFromTranscript = latestReply &&
               (reachedNextInput || (replyState === "complete" && !this.mcpProxy?.hasPendingQuestion));
+            const idleTurn = rs === "RUN_STATE_IDLE" && appended.turnState === "matched" && !confirmedFromTranscript && !this.mcpProxy?.hasPendingQuestion;
+            const handedOff = idleTurn && !appended.truncated && responses.some(message => message.parts.some(part =>
+              part.type === "tool" && part.status === "completed" && backgroundTaskId(part.output)));
             let confirmedWhileIdle = false;
-            if (rs === "RUN_STATE_IDLE" && appended.turnState === "matched" && !confirmedFromTranscript &&
-                replyState !== "running" && !this.mcpProxy?.hasPendingQuestion && canConfirmWhileIdle() &&
+            if (idleTurn && (handedOff || (replyState !== "running" && canConfirmWhileIdle())) &&
                 !responses.some(message => message.parts.some(part => part.type === "tool" &&
                   part.callId !== undefined && !finishedTools.has(part.callId)))) {
               if (idleCandidate?.size !== appended.size || idleCandidate.content !== appended.content) {
@@ -962,6 +978,7 @@ export class AntigravityDesktopSession implements HarnessSession {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.bgTaskScan = undefined;
     this.invalidateRunState();
     this.lastKnownRunState = undefined;
     this.closeIdleWatcher();
