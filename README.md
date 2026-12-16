@@ -1,56 +1,62 @@
+简体中文 | [English](./README_EN.md)
+
+[![Hikoo](https://img.shields.io/badge/Project-Hikoo-blue)](https://github.com/hikoohq/hikoo)
+[![Releases](https://img.shields.io/badge/Desktop-Releases-blue)](https://github.com/hikoohq/hikoo/releases)
+[![Website](https://img.shields.io/badge/Hikoo-Website-555)](https://hikoohq.com)
+[![License](https://img.shields.io/badge/License-Apache--2.0-green)](./LICENSE)
+
 # AI 市集 · Market of AI
 
-Hikoo 官方统一开源市场仓库（统一承载声明式清单/评测题库与官方可执行插件源码）。
+Hikoo 的官方开源市场。社区可通过 PR 投稿声明式资源，官方可执行插件由维护者审校。
 
-## 目录结构与权限边界
+## 目录与权限边界
 
-### 1. 市场声明式清单与评测题库（社区开放投稿，受 `scripts/validate.mjs` 与独立双审治理）
-- `manifest.json` / `taxonomy.json` / `owners.json` / `release-assets.json`：自动生成的版本锁定清单、分类词表与归属账本
-- `identity-templates/`：官方与社区 AI 身份模板（10 项起手模板）
-- `secretary-templates/`：官方与社区秘书模板（4 项起手模板）
-- `group-templates/`：官方与社区项目组协作蓝图（8 项模板，含纯调度分权与全能负责人小队）
-- `provider-presets/`：模型网关供应商预设（30 家主流与国内直连供应商）
-- `skills/`：官方与社区封存 Skill（8 枚，采用 `payload/SKILL.md` v5 布局）
-- `mcps/`：官方与社区 MCP 配置配方（6 枚，含工作区文件、时区、GitHub、Context7、Fetch、Playwright）
-- `scenarios/` / `judges/` / `labs/`：评测标准题库与裁判标准（13 题、7 裁判）
-- `channels/` / `harness-adapters/`：官方与社区可执行插件的市场清单条目
+### 社区可投稿的目录资源
 
-### 2. 官方可执行插件源码（仅官方维护者审批，见 `.github/CODEOWNERS`）
-- `plugins/system/_shared/`：市场与评测系统插件共享的纯协议类型与工具包（`@hikoo-plugins/system-shared`，含浏览器安全入口 `@hikoo-plugins/system-shared/browser`）。
-- `plugins/system/market/`：官方市场系统插件（`hikoo.market`，`privileges: ["market", "harness", "avatar"]`，独占 Git 目录缓存，提供 `market` 能力、外壳「市场与评测」容器的「市场」Tab、`hikoo://install` 深链承接与跨插件投稿；运行期对评测零依赖）。
-- `plugins/system/evaluation/`：官方评测系统插件（`hikoo.evaluation`，`privileges: ["evaluation", "harness"]`，提供 `evaluation` 能力、外壳「市场与评测」容器的「评测」Tab 与全舞台评测抽屉；单向通过只读 `market.package.*` RPC 消费市场包，数据落 `~/.hikoo/evaluation/`）。
-- `plugins/channels/`：9 个官方外部渠道插件（`telegram`、`whatsapp`、`line`、`lark`、`wechat`、`discord`、`slack`、`dingtalk`、`wecom`），共用 `_shared`。
-- `plugins/harness-adapters/`：38 个官方 Harness 适配器插件（29 家 CLI/ACP/RPC + Antigravity 桌面侧车 + 8 家 `agent-desktop` 通用桌面/IDE 自动化），共用 `cli-auth-core` 与 `agent-desktop-core`。
+- **模板与预设。** [身份模板](./identity-templates/)、[秘书模板](./secretary-templates/)、[项目组协作蓝图](./group-templates/)和[模型供应商预设](./provider-presets/)。
+- **工具资源。** 新投稿的 [Skill 包](./skills/) 须包含根目录 `readme.md` 与 `payload/SKILL.md`，并可在 `upstream` 中固定上游提交。[MCP 配置配方](./mcps/)的新投稿须通过 `upstream` 声明第三方来源。
+- **评测与插件条目。** [情景题库](./scenarios/)、[裁判标准](./judges/)与[试验材料](./labs/)见[评测库指南](./docs/assessment-library.md)（桌面端评测在 0.1.0 暂未默认开放）。[渠道](./channels/)和 [Harness 适配器](./harness-adapters/)的社区投稿须提交已签名归档、发布者公钥与绑定源码提交的构建证明。
 
-## 常用校验命令
+常规投稿只更新所提交的资源目录。根目录的 `manifest.json`、`owners.json`、`release-assets.json` 由维护工具生成，分类与许可规则由 [taxonomy.json](./taxonomy.json) 管理。
 
-```bash
-# 校验全部声明式清单与治理单测
+### 维护者审校的官方可执行插件
+
+- **系统插件。** [`hikoo.market`](./plugins/system/market/) 管理 Git 目录缓存、深链安装和社区投稿。[`hikoo.evaluation`](./plugins/system/evaluation/) 承载评测插件源码，在 0.1.0 桌面端暂未默认开放。
+- **9 个消息渠道。** 由 Hikoo 维护的[渠道插件](./plugins/channels/)包括 Telegram、Discord、Slack、Lark、DingTalk、WeCom、WhatsApp、LINE 和 WeChat。其中 WhatsApp 插件为非官方接入，存在账号封禁风险，详见其 [NOTICE](./plugins/channels/whatsapp/NOTICE)。
+- **38 个 Harness 适配器。** [官方适配器插件](./plugins/harness-adapters/)覆盖 CLI、ACP、RPC 引擎，以及 Antigravity 和桌面与 IDE 自动化适配。
+
+维护责任见 [CODEOWNERS](./.github/CODEOWNERS)。
+
+## 社区投稿与发布
+
+按 [PR 模板](./.github/pull_request_template.md) 自查许可、权限声明和上游来源。资源投稿与官方插件或规则维护分开提交。可在 [Market of AI Issues](https://github.com/hikoohq/market-of-ai/issues) 讨论资源和适配器问题。
+
+合并后的声明式资源由 CI 重建目录并同步公开市场。多文件 Skill 还需发布不可变 GitHub Release ZIP 资产。社区渠道或适配器随 PR 提交签名归档与构建证明，合并后须经独立发布流程才可下载。
+
+## 本地校验与构建
+
+使用 Node.js 22.12 或更新版本与 pnpm 10.31.0，在仓库根目录执行。目录投稿需运行清单校验和目录测试。
+
+```sh
 pnpm run validate
 pnpm run test:catalog
-
-# 重建 manifest.json 与 owners.json
-pnpm run build:manifest
-
-# 扫描 / 生成 / 校验公开分发映射 release-assets.json
-pnpm run release:assets
-pnpm run release:publish   # 仅为缺失回执的多文件 Skill 创建不可变 GitHub Release 并更新 release-assets.json
-pnpm run release:verify
-
-# 构建、边界检查并验证全部可执行插件
-pnpm install --frozen-lockfile && pnpm verify
 ```
 
-## 公开分发与发布流程（Release Assets）
+维护者可重建目录索引，并核对公开发布资产映射。
 
-公开站点（`docker-compose.public.yml`）通过 `MARKET_PUBLIC_CATALOG_BASE_URL` 与 `MARKET_PUBLIC_DELIVERY_SOURCE` 读取同一次已审快照中的 `manifest.json`、`taxonomy.json` 与 `release-assets.json`。
+```sh
+pnpm run build:manifest
+pnpm run release:verify
+```
 
-- **声明式资源、评测题库、单文件 Skill**：合并至 `main` 后，先由 [build-manifest.yml](.github/workflows/build-manifest.yml) 重建 `manifest.json` / `owners.json`，再由 [market-release.yml](.github/workflows/market-release.yml) 自动复用已有回执重建并校验 `release-assets.json`，快进 `catalog-live` 指针并触发服务端同步。
-- **多文件 Skill（`skill_zip`）**：须在开启 Immutable Releases 的 `hikoohq/market-of-ai` 上发布不可变 GitHub Release（Tag：`agora-asset-<id>-v<version>-<commit12>`），将回执写入 `release-receipts.json` 后重建 `release-assets.json`；`market-release.yml`（或本地 `pnpm run release:publish`）会自动完成打包、草稿上传、不可变发布、回执登记与全量 `--verify`。
-- **官方可执行插件（`plugins/`）**：随桌面端（`vortex-of-ai`）发版内置分发，不占用市场 `release-assets.json`；社区可执行插件当前走受控审阅流程，合并后不会自动进入公开直链下载。
+需要构建并验证可执行插件时，先按 [Vortex of AI](https://github.com/hikoohq/vortex-of-ai) 的构建说明，在相邻目录构建本仓 `vortex.ref` 指定的 Vortex 提交，再执行下列命令。
 
-## 许可、投稿与下架
+```sh
+pnpm install --frozen-lockfile && pnpm run verify
+```
 
-- **仓库许可**：本仓库默认采用 [Apache-2.0](LICENSE) 许可；各个市场资源包的具体开源协议以对应目录 `manifest.json` 的 `license` 字段为准（须位于 [taxonomy.json](taxonomy.json) 的 `allowedLicenses` 白名单内）。
-- **投稿声明**：向本仓库提交 PR 或通过市场投稿，即表示你确认有权提交该内容，并同意以仓库声明的许可证（默认 Apache-2.0，或 manifest 中声明的允许许可证）公开发布。投稿前请阅读 [.github/pull_request_template.md](.github/pull_request_template.md) 自查清单。
-- **安全披露与下架**：发现恶意内容、密钥泄露或版权/许可争议，请参阅 [SECURITY.md](SECURITY.md) 走私密披露或下架申诉流程。
+`verify` 包含构建、仓库健康与边界检查、类型检查、单测、目录校验。
+
+## 许可、安全与下架
+
+仓库默认采用 [Apache-2.0](./LICENSE)。市场资源包的许可由各自的 `manifest.json` 声明，并须符合 [taxonomy.json](./taxonomy.json) 的 `allowedLicenses`。WhatsApp 渠道插件采用 [GPL-3.0-only](./plugins/channels/whatsapp/LICENSE)。安全披露与版权下架流程见 [SECURITY.md](./SECURITY.md)。
