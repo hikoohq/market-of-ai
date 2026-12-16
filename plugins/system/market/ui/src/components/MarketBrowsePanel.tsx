@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScenarioRef } from "@hikoo-core/ai-law-contracts";
-import { AvatarBadge, MarketCatalogList, Button, marketPin, nextSelectionAfterCatalogRefresh, resolveAvatarSrc, usePaperToast, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
+import { AvatarBadge, Button, marketPin, nextSelectionAfterCatalogRefresh, resolveAvatarSrc, usePaperToast, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketAdoptedCopy, MarketCatalogItem, MarketCatalogView, MarketPin } from "@hikoo-plugins/system-shared/browser";
 import type { PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
+import { MarketCatalogList } from "./MarketCatalogList.js";
 import { MarketInstallPanel } from "./MarketInstallPanel.js";
 import { MarketPublicationPanel, type MarketPublicationMode } from "./MarketPublicationPanel.js";
 import { pt } from "../i18n.js";

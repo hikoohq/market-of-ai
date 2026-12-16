@@ -106,6 +106,181 @@
   text-overflow: ellipsis;
 }
 
+/* Style 1 upstream attribution (cards + installation preview detail) */
+.market-upstream-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  min-width: 0;
+  font-size: var(--sp-text-meta);
+  line-height: 1.4;
+}
+
+.market-upstream-primary {
+  min-width: 0;
+  color: var(--sp-ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.market-upstream-link,
+.market-upstream-pinned-link {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--sp-ink-2);
+  text-decoration: none;
+  border-radius: var(--sp-radius-s, 4px);
+  transition: color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.market-upstream-link-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.market-upstream-link--pill {
+  padding: 2px 8px;
+  border: 1px solid var(--sp-line);
+  background: var(--sp-tag-bg, var(--sp-paper-raised));
+  font-size: var(--sp-text-data-small, var(--sp-text-meta));
+}
+
+.market-upstream-arrow {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .market-upstream-link:hover,
+  .market-upstream-pinned-link:hover {
+    color: var(--sp-ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .market-upstream-link--pill:hover {
+    border-color: var(--sp-line-strong);
+    background: var(--sp-raised-hover, var(--sp-paper-raised));
+    text-decoration: none;
+  }
+}
+
+.market-upstream-link:active,
+.market-upstream-pinned-link:active {
+  transform: scale(0.97);
+}
+
+.market-upstream-link:focus-visible,
+.market-upstream-pinned-link:focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.market-upstream-card {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--sp-line);
+  border-radius: var(--sp-radius-m, 8px);
+  background: var(--sp-paper-raised);
+  min-width: 0;
+}
+
+.market-upstream-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.market-upstream-card-primary {
+  min-width: 0;
+  color: var(--sp-ink);
+  font-size: var(--sp-text-body);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.market-upstream-card-anchor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  font-size: var(--sp-text-data-small, var(--sp-text-meta));
+}
+
+.market-upstream-code {
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: var(--sp-radius-s, 4px);
+  background: var(--sp-tag-bg, transparent);
+  color: var(--sp-ink-2);
+  font-family: var(--sp-font-mono);
+  font-size: var(--sp-text-data-small, var(--sp-text-meta));
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.market-upstream-note {
+  margin: 0;
+  color: var(--sp-ink-3, var(--sp-ink-2));
+  font-size: var(--sp-text-meta);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .market-upstream-row {
+    gap: 3px 8px;
+  }
+  .market-upstream-link-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .market-upstream-card {
+    padding: 9px 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-upstream-link,
+  .market-upstream-pinned-link {
+    transition: none;
+  }
+  .market-upstream-link:active,
+  .market-upstream-pinned-link:active {
+    transform: none;
+  }
+}
+
+:root[data-sp-reduced-motion="true"] .market-upstream-link,
+:root[data-sp-reduced-motion="true"] .market-upstream-pinned-link {
+  transition: none;
+}
+
+:root[data-sp-reduced-motion="true"] .market-upstream-link:active,
+:root[data-sp-reduced-motion="true"] .market-upstream-pinned-link:active {
+  transform: none;
+}
+
 .market-purpose-field { display: grid; gap: 6px; }
 .market-purpose-field textarea { line-height: 1.55; resize: vertical; }
 .market-purpose-actions { margin-top: 4px; align-items: center; }

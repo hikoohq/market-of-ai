@@ -22,6 +22,8 @@ import { MarketFieldLifecycle, type FieldAction } from "./MarketFieldLifecycle.j
 import { MarketOnePageUpgradePreview } from "./MarketOnePageUpgradePreview.js";
 import { isOnePageManagedType, isProviderPresetType, previewNeedsOnePageUpgrade } from "./market-upgrade-model.js";
 import type { MarketPublicationMode } from "./MarketPublicationPanel.js";
+import { resolveUpstreamAttribution } from "../upstream-attribution.js";
+import { UpstreamDetailCard } from "./UpstreamAttributionView.js";
 
 interface SubjectOverviewMeta {
   id: string;
@@ -202,6 +204,12 @@ export function MarketInstallPanel({
       latestPreview.pin.commit === pin.commit &&
       previewNeedsOnePageUpgrade(latestPreview),
   );
+  const pinnedRelease = useMemo(
+    () =>
+      versions.find((r) => r.version === pin.version && r.commit_sha === pin.commit) ??
+      versions.find((r) => r.commit_sha === pin.commit),
+    [pin.commit, pin.version, versions],
+  );
 
   return (
     <>
@@ -292,8 +300,18 @@ export function MarketInstallPanel({
               : undefined
           }
           allowHarnessRegistration
-          renderTargetOverview={(p) => (
+          renderTargetOverview={(p) => {
+            const packageUpstream = "upstream" in p ? (p as { upstream?: unknown }).upstream : undefined;
+            const upstreamAttribution = resolveUpstreamAttribution(packageUpstream ?? pinnedRelease?.upstream);
+            return (
             <>
+              {upstreamAttribution && (
+                <UpstreamDetailCard
+                  attribution={upstreamAttribution}
+                  en={en}
+                  openExternal={bridge?.openExternal}
+                />
+              )}
               {showOnePageBanner && p.id === pin.id && !isProviderPresetType(p.type) && (
                 <section className="mup-callout mup-callout--info mup-entry-banner" aria-label={en ? "One-page upgrade available" : "一页式升级与合并预览"}>
                   <strong>
@@ -348,7 +366,8 @@ export function MarketInstallPanel({
                 </div>
               )}
             </>
-          )}
+            );
+          }}
           renderInstalledActions={({ target }, { pkg: p, options, edit, totalCopies }) => {
             const selectButton =
               totalCopies > 1 ? (
