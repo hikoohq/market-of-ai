@@ -3,18 +3,20 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { temporaryHome } from './testing/home.js';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { isVortexError, toJsonRpcError, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
+import { isVortexError, toJsonRpcError, type PluginHostBridge, type RpcCallContext } from '@hikoo-core/ai-law-contracts';
 import { writeResource, type Document } from '@hikoo-core/ai-scroll-spec';
-import { lockedPin, templateReceiptKey, type MarketInstallOptions, type MarketProtocol, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
+import { lockedPin, templateReceiptKey, type MarketInstallOptions, type MarketInstallResult, type MarketPreview,
+  type MarketProtocol, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 import { MarketCatalog } from './market-catalog.js';
 import { MarketInstaller } from './market-install.js';
-import { marketCallerAccess } from './market-scope.js';
+import { marketCallerAccess, marketReadAccess } from './market-scope.js';
 import { marketPlugin } from './plugin.js';
 import { fixtureCatalog, fixtureRelease, pin } from './testing/catalog.js';
 
 import { identityOptions, ownerRpc } from './testing/owners.js';
 
 const commit = 'a'.repeat(40);
+const groupsCaller = { callerKind: 'plugin', callerId: 'hikoo.as-ai-has-written', callerPrivileges: ['groups'] } satisfies RpcCallContext;
 
 test('market.preview exposes the pin mismatch reference and the invalid argument category', async t => {
   const home = await temporaryHome(t);
@@ -50,6 +52,60 @@ test('market.preview exposes the pin mismatch reference and the invalid argument
   });
 });
 
+test('market read and install admit privileged groups plugins and preserve caller scope checks', () => {
+  const hand = { page: 'hand', document: 'trusted-document' } as const;
+  const cases: [RpcCallContext | undefined, boolean][] = [
+    [groupsCaller, true],
+    [{ callerKind: 'host', callerId: 'host' }, true],
+    [{ callerKind: 'ui', callerId: 'hikoo.market' }, true],
+    [{ callerKind: 'ui', callerId: 'hikoo.hand-of-ai', marketCaller: hand }, true],
+    [{ ...groupsCaller, marketCaller: hand }, false],
+    [{ callerKind: 'plugin', callerId: groupsCaller.callerId }, false],
+    [{ callerKind: 'plugin', callerId: 'hikoo.hand-of-ai', callerPrivileges: ['tooling'] }, false],
+    [{ callerKind: 'member', callerId: 'worker' }, false],
+    [{ callerKind: 'cli', callerId: 'cli' }, false],
+    [{ callerKind: 'ui', callerId: 'hikoo.hand-of-ai' }, false],
+    [undefined, false],
+  ];
+  for (const [caller, allowed] of cases) {
+    assert.deepEqual([marketCallerAccess(caller), marketReadAccess(caller)], [allowed, allowed], JSON.stringify(caller));
+  }
+});
+
+test('groups plugin RPC installs a skill only with the reviewed market preview', async t => {
+  const home = await temporaryHome(t);
+  const content = '---\nname: notes\ndescription: Take notes.\n---\n';
+  const skill = fixtureRelease(commit, { id: 'skills/notes', name: 'Notes', type: 'skill',
+    market_group: 'tooling', entrypoints: { skill: 'SKILL.md' } }, { 'SKILL.md': content });
+  t.mock.method(MarketCatalog.prototype, 'resolve', fixtureCatalog(1, [skill]).resolve);
+  const instance = await marketPlugin.activate({
+    pluginId: marketPlugin.manifest.id, homeDir: home, dataDir: home, configDir: home, cacheDir: home,
+    host: {
+      listCapabilities: () => [], listCapabilityProviders: () => [], onEvent: () => () => {}, emitEvent() {},
+      async callCapability<T>(_capability: string, method: string, params?: unknown) {
+        return await ownerRpc(home, method, params) as T;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  });
+  t.after(() => instance.dispose?.());
+  const preview = instance.methods!['market.preview'], install = instance.methods!['market.install'];
+  const request = { ...pin(skill) }, wrongPreview = { ...request, previewId: '0'.repeat(64) };
+  const unprivileged = { callerKind: 'plugin', callerId: groupsCaller.callerId } as const;
+  await assert.rejects(async () => preview(request, unprivileged), { code: 'FORBIDDEN' });
+  await assert.rejects(async () => install(wrongPreview, unprivileged), { code: 'FORBIDDEN' });
+
+  const review = await preview(request, groupsCaller) as MarketPreview;
+  assert.equal(review.ready, true, JSON.stringify(review.issues));
+  const rejected = await install(wrongPreview, groupsCaller) as MarketInstallResult;
+  assert.equal(!rejected.ok && rejected.error.code, 'PREVIEW_CHANGED');
+  const skillFile = join(home, 'skills', 'notes', 'SKILL.md');
+  await assert.rejects(readFile(skillFile), { code: 'ENOENT' });
+  const adopted = await install({ ...request, previewId: review.previewId }, groupsCaller) as MarketInstallResult;
+  assert.equal(adopted.ok, true, JSON.stringify(adopted));
+  assert.equal(await readFile(skillFile, 'utf8'), content);
+});
+
 test('Hand rejects a locked executable dependency before consulting Throne or writing a receipt', async t => {
   const home = await temporaryHome(t);
   const channel = fixtureRelease(commit, { id: 'channels/telegram', name: 'Telegram', type: 'channel',
@@ -63,9 +119,6 @@ test('Hand rejects a locked executable dependency before consulting Throne or wr
   };
   const installer = new MarketInstaller(home, fixtureCatalog(4, [channel, skill]), host);
   const hand = { page: 'hand', document: 'trusted-document' } as const;
-  assert.equal(marketCallerAccess({ callerKind: 'ui', callerId: 'hikoo.hand-of-ai', marketCaller: hand }), true);
-  assert.equal(marketCallerAccess({ callerKind: 'ui', callerId: 'hikoo.hand-of-ai' }), false);
-  assert.equal(marketCallerAccess({ callerKind: 'plugin', callerId: 'hikoo.hand-of-ai', marketCaller: hand }), false);
   await assert.rejects(installer.preview(pin(skill), hand), { code: 'FORBIDDEN' });
   const adopted = await installer.install({ ...pin(skill), previewId: 'outside-this-scope' }, hand);
   assert.equal(adopted.ok ? 'unexpected successful install' : adopted.error.code, 'FORBIDDEN');
