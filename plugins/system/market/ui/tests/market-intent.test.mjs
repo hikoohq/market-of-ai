@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { marketHashFocus, readMarketIntent } from "../src/market-intent.ts";
+import { marketHashFocus, readInstalledFocus, readMarketIntent } from "../src/market-intent.ts";
 import { marketFilters, filterMarketItems, marketPin } from "../src/market-model.ts";
 
 const pin = { id: "group-templates/solo-assistant-studio", version: "1.0.0", commit: "fd254a04ec9ed90aac806a6300038544fb2b52ed" };
@@ -45,4 +45,19 @@ test("market filters use registry metadata and preserve actual commit identity",
   assert.deepEqual(filterMarketItems(items, { query: "助理", values: { group: ["people"], category: ["秘书"] } }), [group]);
   assert.deepEqual(filterMarketItems(items, { query: "", values: { tag: ["助理"], source: ["community"] } }), []);
   assert.deepEqual(marketPin(group), pin);
+});
+
+test("readInstalledFocus recognizes tab=installed|adopted with itemId and legacy settings/plugins payloads", () => {
+  assert.deepEqual(readInstalledFocus({ pageId: "market", tab: "installed", itemId: "hikoo.channel-telegram" }), {
+    itemId: "hikoo.channel-telegram",
+  });
+  assert.deepEqual(readInstalledFocus({ pageId: "market", tab: "adopted", itemId: "neko" }), {
+    itemId: "neko",
+  });
+  assert.deepEqual(readInstalledFocus({ tab: "installed" }), {});
+  assert.deepEqual(readInstalledFocus({ pageId: "settings", tab: "plugins", itemId: "vortex.adapter.codex" }), {
+    itemId: "vortex.adapter.codex",
+  });
+  assert.equal(readInstalledFocus({ pageId: "market", tab: "market" }), null);
+  assert.equal(readInstalledFocus({ pageId: "plugin-hikoo-path-of-ai", tab: "installed" }), null);
 });

@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { normalizeScenarioRef, type ShellFocusPayload } from "@hikoo-core/ai-law-contracts";
-import { Button, PaperSegmented, PaperToastProvider, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
-import type { MarketAdoptedCopy } from "@hikoo-plugins/system-shared/browser";
-import { clearConsumedHashFocus, marketHashFocus } from "./market-intent.js";
-import { MarketAdopted } from "./components/MarketAdopted.js";
+import { Button, PaperSegmented, PaperToastProvider, StatusBadge, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
+import type { MarketCatalogItem, MarketCatalogView } from "@hikoo-plugins/system-shared/browser";
+import { clearConsumedHashFocus, marketHashFocus, readInstalledFocus } from "./market-intent.js";
+import { MarketAdopted, type InstalledFocusRequest } from "./components/MarketAdopted.js";
 import { MarketBrowsePanel, type PublishLaunchRequest } from "./components/MarketBrowsePanel.js";
 import type { MarketPublicationMode } from "./components/MarketPublicationPanel.js";
 import { useMarketAdopted } from "./useMarketAdopted.js";
 import { useMarketNavigation } from "./useMarketNavigation.js";
+import { usePluginInventory } from "./usePluginInventory.js";
 
-type MarketSubView = "browse" | "adopted";
+type MarketSubView = "browse" | "installed";
 
 const DEFAULT_PLATFORM_ORIGIN = "https://hikoohq.com";
 
@@ -56,6 +57,14 @@ function initialPublishRequest(
   return null;
 }
 
+function initialInstalledState(): { view: MarketSubView; focus: InstalledFocusRequest | null } {
+  const installed = readInstalledFocus(marketHashFocus(window.location.hash));
+  if (installed) {
+    return { view: "installed", focus: installed.itemId ? { itemId: installed.itemId, seq: 1 } : null };
+  }
+  return { view: "browse", focus: null };
+}
+
 export function MarketHubApp() {
   return (
     <PaperToastProvider>
@@ -71,11 +80,18 @@ function MarketHubAppInner() {
     if (!bridge) return;
     void bridge.invoke("shell.navigate", { pageId }).catch(() => {});
   }, [bridge]);
-  const [marketView, setMarketView] = useState<MarketSubView>("browse");
-  const [adoptedSelection, setAdoptedSelection] = useState<MarketAdoptedCopy | undefined>();
+
+  const initial = useMemo(() => initialInstalledState(), []);
+  const [marketView, setMarketView] = useState<MarketSubView>(initial.view);
+  const [installedFocus, setInstalledFocus] = useState<InstalledFocusRequest | null>(initial.focus);
   const [adoptedBusy, setAdoptedBusy] = useState(false);
   const [platformOrigin, setPlatformOrigin] = useState(DEFAULT_PLATFORM_ORIGIN);
+  const [catalogItems, setCatalogItems] = useState<MarketCatalogItem[]>([]);
   const [publishRequest, setPublishRequest] = useState<PublishLaunchRequest | null>(() => initialPublishRequest(navigateBack));
+  const focusSeqRef = useRef(1);
+  const marketViewRef = useRef<MarketSubView>(initial.view);
+  marketViewRef.current = marketView;
+  const catalogLoadedOnceRef = useRef(false);
 
   useEffect(() => {
     if (!bridge) return;
@@ -91,15 +107,59 @@ function MarketHubAppInner() {
     };
   }, [bridge]);
 
+  const adopted = useMarketAdopted();
+  const { reload: reloadAdopted } = adopted;
+  const pluginInventory = usePluginInventory(
+    () => {
+      void reloadAdopted(false);
+    },
+    () => {
+      if (marketViewRef.current === "installed") {
+        void reloadAdopted(false);
+      }
+    },
+  );
+  const { reload: reloadInventory } = pluginInventory;
+
+  const handleCatalogLoaded = useCallback((next: MarketCatalogView) => {
+    catalogLoadedOnceRef.current = true;
+    setCatalogItems(next.items);
+  }, []);
+
+  const refreshCatalogItems = useCallback(async (refresh: boolean) => {
+    if (!bridge) return;
+    try {
+      const next = await bridge.invoke<MarketCatalogView>("market.list", { refresh });
+      if (next?.items) {
+        catalogLoadedOnceRef.current = true;
+        setCatalogItems(next.items);
+      }
+    } catch {
+      // Keep existing cached catalog items when online refresh is temporarily unreachable.
+    }
+  }, [bridge]);
+
+  // When landing directly on Installed via deep link, fetch cached online catalog once so plugins can detect updates.
+  useEffect(() => {
+    if (marketView !== "installed" || catalogLoadedOnceRef.current || !bridge) return;
+    void refreshCatalogItems(false);
+  }, [bridge, marketView, refreshCatalogItems]);
+
   const openMarket = useCallback(() => {
     setMarketView("browse");
   }, []);
-  const openAdopted = useCallback(() => {
-    setMarketView("adopted");
-  }, []);
 
-  const adopted = useMarketAdopted();
-  const { reload: reloadAdopted } = adopted;
+  const openInstalled = useCallback((itemId?: string) => {
+    setMarketView("installed");
+    if (itemId && itemId.trim()) {
+      setInstalledFocus({ itemId: itemId.trim(), seq: ++focusSeqRef.current });
+    } else {
+      setInstalledFocus(null);
+    }
+    void reloadAdopted(false);
+    void reloadInventory();
+  }, [reloadAdopted, reloadInventory]);
+
   const updates = useMemo(
     () => adopted.copies.filter((copy) => copy.type !== "provider_preset" && Boolean(copy.update)),
     [adopted.copies],
@@ -107,6 +167,11 @@ function MarketHubAppInner() {
   const marketNavigation = useMarketNavigation(openMarket);
 
   const handleFocus = useCallback((payload: ShellFocusPayload) => {
+    const installedTarget = readInstalledFocus(payload);
+    if (installedTarget) {
+      openInstalled(installedTarget.itemId);
+      return;
+    }
     if (payload.tab === "publish" || payload.tab === "market" || payload.intentId || payload.action === "publish") {
       setMarketView("browse");
       if (payload.tab === "publish" || (payload.action === "publish" && payload.itemId)) {
@@ -121,7 +186,7 @@ function MarketHubAppInner() {
         });
       }
     }
-  }, [navigateBack]);
+  }, [navigateBack, openInstalled]);
 
   useUiEvent("shell.focus", (raw) => {
     if (raw && typeof raw === "object") {
@@ -130,7 +195,8 @@ function MarketHubAppInner() {
   });
 
   useEffect(() => {
-    if (marketHashFocus(window.location.hash)?.intentId) {
+    const hashFocus = marketHashFocus(window.location.hash);
+    if (hashFocus?.intentId || readInstalledFocus(hashFocus)) {
       const cleaned = clearConsumedHashFocus(window.location.hash);
       if (cleaned !== window.location.hash) {
         window.history.replaceState(null, "", cleaned || window.location.pathname + window.location.search);
@@ -147,78 +213,110 @@ function MarketHubAppInner() {
     }).catch(() => {});
   }, [bridge]);
 
+  const handleInstalledApplied = useCallback(() => {
+    void reloadAdopted(false);
+    void reloadInventory();
+  }, [reloadAdopted, reloadInventory]);
+
+  const totalInstalledCount = pluginInventory.installedPluginCount + adopted.copies.length;
+
   return (
-      <main className="path-root path-market-root" id="market-page" data-dialog-inert-root="">
-        <div className="path-market-source">
-          <div className="path-market-subnav">
+    <main className="path-root path-market-root" id="market-page" data-dialog-inert-root="">
+      <div className="path-market-source">
+        <div className="path-market-subnav">
+          <div className="path-market-subnav-left">
             <PaperSegmented
               size="small"
-              ariaLabel={en ? "Market view" : "市场视图"}
+              ariaLabel={en ? "Plugins and Market view" : "插件与市场视图"}
               value={marketView}
               options={[
-                { value: "browse", label: en ? "Browse Market" : "浏览市场" },
+                { value: "browse", label: en ? "Discover" : "发现" },
                 {
-                  value: "adopted",
+                  value: "installed",
                   label: en ? "Installed" : "已安装",
-                  count: adopted.copies.length > 0 ? adopted.copies.length : undefined,
+                  count: totalInstalledCount > 0 ? totalInstalledCount : undefined,
                 },
               ]}
               onChange={(next) => {
                 if (adoptedBusy) return;
                 const view = next as MarketSubView;
                 setMarketView(view);
-                if (view === "adopted") {
-                  setAdoptedSelection(undefined);
+                if (view === "installed") {
+                  setInstalledFocus(null);
                   void reloadAdopted(false);
+                  void reloadInventory();
                 }
               }}
             />
-            {bridge?.openExternal && (
-              <Button
-                size="small"
-                variant="quiet"
-                onClick={() => void bridge.openExternal?.(`${platformOrigin}/market`).catch(() => undefined)}
+            {pluginInventory.errorCount > 0 && marketView !== "installed" && (
+              <button
+                type="button"
+                className="market-subnav-alert"
+                onClick={() => openInstalled()}
               >
-                {en ? "Open Web Market ↗" : "在 Web 查看开源市场 ↗"}
-              </Button>
+                <StatusBadge tone="error">
+                  {en
+                    ? `${pluginInventory.errorCount} plugin issue(s)`
+                    : `${pluginInventory.errorCount} 项插件异常`}
+                </StatusBadge>
+              </button>
             )}
           </div>
-          <div className="path-market-view">
-            {marketView === "adopted" ? (
-              <MarketAdopted
-                adopted={adopted}
-                selected={adoptedSelection}
-                busy={adoptedBusy}
-                onPreview={(copy) => setAdoptedSelection(copy)}
-                onClose={() => setAdoptedSelection(undefined)}
-                onBusy={(busy) => { setAdoptedBusy(busy); marketNavigation.onBusy(busy); }}
-                onApplied={() => {
-                  setAdoptedSelection(undefined);
-                  void reloadAdopted(false);
-                }}
-                onMarket={(pin) => {
-                  if (pin) marketNavigation.onSelect(pin);
-                  else marketNavigation.onClear();
-                  openMarket();
-                }}
-                onViewLocalIdentity={viewLocalIdentity}
-              />
-            ) : (
-              <MarketBrowsePanel
-                active={marketView === "browse"}
-                {...marketNavigation}
-                publishRequest={publishRequest}
-                onClearPublishRequest={() => setPublishRequest(null)}
-                updates={updates}
-                reloadAdopted={reloadAdopted}
-                onAdopted={openAdopted}
-                onViewLocalIdentity={viewLocalIdentity}
-                onReturnToPage={navigateBack}
-                onInstalled={() => void reloadAdopted(false)}
-              />
-            )}
-          </div>
+          {bridge?.openExternal && (
+            <Button
+              size="small"
+              variant="quiet"
+              onClick={() => void bridge.openExternal?.(`${platformOrigin}/market`).catch(() => undefined)}
+            >
+              {en ? "Open Web Market ↗" : "在 Web 查看开源市场 ↗"}
+            </Button>
+          )}
         </div>
-      </main>
+        <div className="path-market-view">
+          {marketView === "installed" ? (
+            <MarketAdopted
+              adopted={adopted}
+              inventory={pluginInventory.inventory}
+              inventoryLoading={pluginInventory.loading}
+              inventoryLoaded={pluginInventory.loaded}
+              inventoryError={pluginInventory.error}
+              managementAvailable={pluginInventory.managementAvailable}
+              tools={pluginInventory.tools}
+              catalogItems={catalogItems}
+              focusRequest={installedFocus}
+              busy={adoptedBusy}
+              onBusy={(busy) => { setAdoptedBusy(busy); marketNavigation.onBusy(busy); }}
+              onApplied={handleInstalledApplied}
+              onMarket={(pin) => {
+                if (pin) marketNavigation.onSelect(pin);
+                else marketNavigation.onClear();
+                openMarket();
+              }}
+              reloadInventory={reloadInventory}
+              refreshCatalog={refreshCatalogItems}
+              onViewLocalIdentity={viewLocalIdentity}
+            />
+          ) : (
+            <MarketBrowsePanel
+              active={marketView === "browse"}
+              {...marketNavigation}
+              publishRequest={publishRequest}
+              onClearPublishRequest={() => setPublishRequest(null)}
+              updates={updates}
+              reloadAdopted={reloadAdopted}
+              inventory={pluginInventory.inventory}
+              managementAvailable={pluginInventory.managementAvailable}
+              tools={pluginInventory.tools}
+              reloadInventory={reloadInventory}
+              onCatalogLoaded={handleCatalogLoaded}
+              onAdopted={openInstalled}
+              onViewLocalIdentity={viewLocalIdentity}
+              onReturnToPage={navigateBack}
+              onInstalled={handleInstalledApplied}
+            />
+          )}
+        </div>
+      </div>
+    </main>
   );
 }

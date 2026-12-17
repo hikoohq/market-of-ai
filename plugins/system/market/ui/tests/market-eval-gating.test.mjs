@@ -68,7 +68,7 @@ test("MarketAdopted hides evaluation copy and button in coming-soon mode", () =>
   });
   assert.equal(emptyHtml.includes("尚未从市场安装资源副本"), true);
   assert.equal(emptyHtml.includes("选择左侧已安装条目查看详情"), true);
-  assert.equal(emptyHtml.includes("可在此查看版本状态、升级差异或管理本机副本。"), true);
+  assert.equal(emptyHtml.includes("统一管理 9 类已安装组件"), true);
   assert.equal(emptyHtml.includes("发起评测"), false);
   assert.equal(emptyHtml.includes("evaluations"), false);
   assert.equal(emptyHtml.includes(">评测<"), false);
@@ -85,7 +85,7 @@ test("MarketAdopted hides evaluation copy and button in coming-soon mode", () =>
     onBusy: () => {},
     onMarket: () => {},
   });
-  assert.equal(detailHtml.includes("在市场查看"), true);
+  assert.equal(detailHtml.includes("在发现页查看"), true);
   assert.equal(detailHtml.includes(">评测<"), false);
   assert.equal(detailHtml.includes(">Evaluate<"), false);
 });

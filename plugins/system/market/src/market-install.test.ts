@@ -54,12 +54,14 @@ test('market.preview exposes the pin mismatch reference and the invalid argument
 
 test('market read and install admit privileged groups plugins and preserve caller scope checks', () => {
   const hand = { page: 'hand', document: 'trusted-document' } as const;
+  const skill = { page: 'skill', document: hand.document } as const;
   const cases: [RpcCallContext | undefined, boolean][] = [
     [groupsCaller, true],
     [{ callerKind: 'host', callerId: 'host' }, true],
     [{ callerKind: 'ui', callerId: 'hikoo.market' }, true],
-    [{ callerKind: 'ui', callerId: 'hikoo.hand-of-ai', marketCaller: hand }, true],
-    [{ ...groupsCaller, marketCaller: hand }, false],
+    [{ callerKind: 'ui', callerId: 'hikoo.hand-of-ai', marketCaller: skill }, true],
+    [{ callerKind: 'ui', callerId: 'hikoo.hand-of-ai', marketCaller: hand }, false],
+    [{ ...groupsCaller, marketCaller: skill }, false],
     [{ callerKind: 'plugin', callerId: groupsCaller.callerId }, false],
     [{ callerKind: 'plugin', callerId: 'hikoo.hand-of-ai', callerPrivileges: ['tooling'] }, false],
     [{ callerKind: 'member', callerId: 'worker' }, false],
@@ -131,21 +133,23 @@ test('market preview uses the selected historical release for upstream attributi
   assert.equal(selected.skillSource?.description, summary);
 });
 
-test('Hand rejects a locked executable dependency before consulting Throne or writing a receipt', async t => {
+test('single-category scopes reject unrelated roots and locked executable dependencies', async t => {
   const home = await temporaryHome(t);
   const channel = fixtureRelease(commit, { id: 'channels/telegram', name: 'Telegram', type: 'channel',
     market_group: 'infra', entrypoints: { plugin: 'plugin.tar.gz' } });
-  const skill = fixtureRelease(commit, { id: 'skills/notes', name: 'Notes', type: 'skill',
-    market_group: 'tooling', entrypoints: { skill: 'SKILL.md' } });
-  skill.dependency_lock = [lockedPin(channel)];
+  const secretary = fixtureRelease(commit, { id: 'secretary-templates/coordinator', name: 'Coordinator', type: 'secretary_template',
+    market_group: 'people', entrypoints: { secretary: 'secretary.json' } });
+  secretary.dependency_lock = [lockedPin(channel)];
   const host: PluginHostBridge = {
     listCapabilities: () => [], listCapabilityProviders: () => [], onEvent: () => () => {}, emitEvent() {},
     async callCapability() { assert.fail('Throne must not be consulted for this closure'); },
   };
-  const installer = new MarketInstaller(home, fixtureCatalog(4, [channel, skill]), host);
-  const hand = { page: 'hand', document: 'trusted-document' } as const;
-  await assert.rejects(installer.preview(pin(skill), hand), { code: 'FORBIDDEN' });
-  const adopted = await installer.install({ ...pin(skill), previewId: 'outside-this-scope' }, hand);
+  const installer = new MarketInstaller(home, fixtureCatalog(4, [channel, secretary]), host);
+  const scope = { page: 'secretary', document: 'trusted-document' } as const;
+  await assert.rejects(installer.list(false, scope, ['secretary_template', 'channel']), { code: 'FORBIDDEN' });
+  await assert.rejects(installer.preview(pin(secretary), scope), { code: 'FORBIDDEN' });
+  await assert.rejects(new MarketInstaller(home, fixtureCatalog(4, [channel]), host).preview(pin(channel), scope), { code: 'FORBIDDEN' });
+  const adopted = await installer.install({ ...pin(secretary), previewId: 'outside-this-scope' }, scope);
   assert.equal(adopted.ok ? 'unexpected successful install' : adopted.error.code, 'FORBIDDEN');
   await assert.rejects(readFile(join(home, 'market', 'installations.json')), { code: 'ENOENT' });
 });
@@ -621,6 +625,7 @@ test('a provider preset uses the sole matching subscription or saves an API-key 
   const host = { async callCapability<T>(_name: string, method: string, params: unknown) {
     if (method === 'gateways.list') return { gateways: [...creations].map(([id, value]) => ({ id, ...value, ...value.document })) } as T;
     if (method === 'gateways.adapters') return { subscriptionTargets } as T;
+    if (method === 'market.gateways.delete') assert.fail('Market tried to delete the retained local provider');
     if (method === 'market.gateways.create') {
       const input = params as { id: string; document: Document; apiKey?: string };
       creations.set(input.id, input);
@@ -653,6 +658,16 @@ test('a provider preset uses the sole matching subscription or saves an API-key 
   assert.deepEqual(installed.target.templateInstances?.map(row => [row.localId, row.base.version]).sort(),
     [['provider-1', preset.version], ['provider-2', preset.version]]);
   assert.deepEqual(installed.changes.map(row => row.action), ['reuse', 'reuse']);
+
+  const localId = 'self-managed';
+  creations.set(localId, { document: { name: 'Local provider', protocol: 'openai-responses' } });
+  const kept = { ...pin(preset), options: { localIds: { [preset.id]: localId }, keepExisting: [preset.id] } };
+  const reviewed = await installer.preview(kept);
+  assert.equal(reviewed.ready, true);
+  assert.deepEqual(reviewed.changes.map(row => row.action), ['reuse']);
+  assert.equal((await installer.install({ ...kept, previewId: reviewed.previewId })).ok, true);
+  await assert.rejects(installer.uninstall({ type: 'provider_preset', localId }), { code: 'MARKET_COPY_NOT_ADOPTED' });
+  assert.equal(creations.get(localId)?.document.name, 'Local provider');
 });
 
 test('only a changed community MCP requires one confirmation as a root or dependency', async t => {

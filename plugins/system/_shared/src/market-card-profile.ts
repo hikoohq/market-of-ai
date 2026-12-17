@@ -1,10 +1,12 @@
+import { summarizeSecretarySoul } from '@hikoo-core/ai-law-contracts';
 import type { VerifiedMarketPackage } from './market-catalog-format.js';
 import { isPurposeTemplate, type PurposeTemplateType } from './market-template-purpose.js';
 
 export type MarketCardProfile =
   | { kind: 'identity_template'; harness: string; model?: string; reasoning_effort?: string;
       gateway?: string; tool_count: number; has_system_prompt: boolean; avatar?: string }
-  | { kind: 'secretary_template'; identity_id: string; identity_name?: string; has_soul: boolean; has_memory_template: boolean; avatar?: string }
+  | { kind: 'secretary_template'; identity_id: string; identity_name?: string; has_soul: boolean; has_memory_template: boolean;
+      soul_title?: string; soul_summary?: string; guidelines?: string[]; avatar?: string }
   | { kind: 'group_template'; member_count: number; lead_name?: string; identity_count: number; patrol_enabled: boolean; avatar?: string };
 
 const entry = { identity_template: 'identity', secretary_template: 'secretary', group_template: 'group' } as const;
@@ -59,7 +61,12 @@ export function deriveCardProfile(pkg: VerifiedMarketPackage): MarketCardProfile
     if (!identity) return;
     const identity_id = identity.startsWith('identity-templates/') ? identity : 'identity-templates/' + identity;
     const avatar = text(doc.avatar);
-    return { kind: type, identity_id, has_soul: !!text(doc.soul), has_memory_template: !!text(doc.memory),
+    const soul = text(doc.soul), memory = text(doc.memory);
+    const summary = summarizeSecretarySoul(soul, memory);
+    return { kind: type, identity_id, has_soul: !!soul, has_memory_template: !!memory,
+      ...(summary?.title ? { soul_title: summary.title } : {}),
+      ...(summary?.persona ? { soul_summary: summary.persona } : {}),
+      ...(summary?.guidelines.length ? { guidelines: summary.guidelines } : {}),
       ...(avatar ? { avatar } : {}) };
   }
   if (!Array.isArray(doc.members)) return;

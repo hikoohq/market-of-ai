@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScenarioRef } from "@hikoo-core/ai-law-contracts";
 import { AvatarBadge, Button, marketPin, nextSelectionAfterCatalogRefresh, resolveAvatarSrc, usePaperToast, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
-import type { MarketAdoptedCopy, MarketCatalogItem, MarketCatalogView, MarketPin } from "@hikoo-plugins/system-shared/browser";
-import type { PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
+import type { MarketAdoptedCopy, MarketCatalogView, MarketPin, PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
+import {
+  mergeDiscoverCatalog,
+  runtimeRowId,
+  type DiscoverCatalogRow,
+  type PluginInventory,
+  type ShellToolEntry,
+} from "../plugin-inventory.js";
+import { BundledPluginDetail } from "./BundledPluginDetail.js";
 import { MarketCatalogList } from "./MarketCatalogList.js";
 import { MarketInstallPanel } from "./MarketInstallPanel.js";
 import { MarketPublicationPanel, type MarketPublicationMode } from "./MarketPublicationPanel.js";
@@ -20,30 +27,57 @@ const harnessLabels: Record<string, string> = {
   "codex-cli": "Codex CLI", "claude-code-cli": "Claude Code CLI", "antigravity-desktop": "Antigravity 桌面端", "opencode-cli": "OpenCode CLI",
 };
 
-function cardComposition(item: MarketCatalogItem, en: boolean) {
+export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: boolean) {
   const profile = item.card_profile;
+  if (item.type === "secretary_template" && profile?.kind === "secretary_template") {
+    const hasSoulBlock = Boolean(profile.soul_title || profile.soul_summary || profile.guidelines?.length);
+    const identityFacts = [
+      profile.identity_name ?? profile.identity_id,
+      !hasSoulBlock && profile.has_soul ? (en ? "Working boundaries" : "行事边界") : undefined,
+      profile.has_memory_template ? (en ? "Initial memory" : "初始记忆") : undefined,
+    ].filter(Boolean).join(" · ");
+    return (
+      <>
+        {identityFacts && <p className="market-card-composition" title={identityFacts}>{identityFacts}</p>}
+        {hasSoulBlock && (
+          <div className="market-card-soul" aria-label={en ? "Secretary persona summary" : "秘书人格摘要"}>
+            {profile.soul_title && <strong className="market-card-soul-title">{profile.soul_title}</strong>}
+            {profile.soul_summary && <p className="market-card-soul-persona">{profile.soul_summary}</p>}
+            {profile.guidelines && profile.guidelines.length > 0 && (
+              <div className="market-card-soul-tags">
+                {profile.guidelines.slice(0, 3).map((g, idx) => (
+                  <span key={idx} className="market-card-soul-tag" title={g}>{g}</span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
   const harness = profile?.kind === "identity_template" ? profile.harness
     : item.type === "identity_template" && typeof item.compat?.target_id === "string" ? item.compat.target_id : undefined;
   let facts: Array<string | undefined> = [];
   if (profile?.kind === "identity_template") {
     facts = [harnessLabels[profile.harness] ?? profile.harness, profile.model, profile.reasoning_effort,
       en ? profile.tool_count + " tools" : profile.tool_count + " 个工具"];
-  } else if (profile?.kind === "secretary_template") {
-    facts = [profile.identity_name ?? profile.identity_id, profile.has_soul ? en ? "Working boundaries" : "行事边界" : undefined,
-      profile.has_memory_template ? en ? "Initial memory" : "初始记忆" : undefined];
   } else if (profile?.kind === "group_template") {
     facts = [en ? profile.member_count + " members" : profile.member_count + " 人编制",
       profile.lead_name && (en ? "Lead " : "负责人 ") + profile.lead_name];
-  } else if (harness) facts = [harnessLabels[harness] ?? harness];
+  } else if (harness) {
+    facts = [harnessLabels[harness] ?? harness];
+  } else if (item.originKind === "runtime" && item.runtimePlugin?.capabilities?.length) {
+    facts = [item.runtimePlugin.capabilities.slice(0, 3).join(" · ")];
+  }
   const line = facts.filter(Boolean).join(" · ");
   const groupAvatar = profile?.kind === "group_template" && profile.avatar && resolveAvatarSrc(profile.avatar)
     ? profile.avatar
     : undefined;
   if (groupAvatar) {
     return (
-      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+      <div className="market-group-avatar-row">
         <AvatarBadge src={groupAvatar} name={item.name} size="s" tone="gold" />
-        {line && <p className="market-card-composition" style={{ minWidth: 0, flex: "1 1 auto" }} title={line}>{line}</p>}
+        {line && <p className="market-card-composition" title={line}>{line}</p>}
       </div>
     );
   }
@@ -69,8 +103,13 @@ interface Props {
   onBusy: (busy: boolean) => void;
   onInstalled: () => void;
   updates: MarketAdoptedCopy[];
-  onAdopted: () => void;
+  onAdopted: (itemId?: string) => void;
   reloadAdopted: (refresh: boolean) => Promise<void>;
+  inventory?: PluginInventory;
+  managementAvailable?: boolean;
+  tools?: readonly ShellToolEntry[];
+  reloadInventory?: () => Promise<void>;
+  onCatalogLoaded?: (catalog: MarketCatalogView) => void;
   onViewLocalIdentity?: (localId: string) => void;
   onReturnToPage?: (pageId: string) => void;
   publishRequest?: PublishLaunchRequest | null;
@@ -85,7 +124,26 @@ function catalogSignature(catalog?: MarketCatalogView): string {
   return `${catalog.catalog_revision}|${rows.join(",")}`;
 }
 
-export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy, onInstalled, updates, onAdopted, reloadAdopted, onViewLocalIdentity, onReturnToPage, publishRequest, onClearPublishRequest }: Props) {
+export function MarketBrowsePanel({
+  active,
+  selection,
+  onSelect,
+  onClear,
+  onBusy,
+  onInstalled,
+  updates,
+  onAdopted,
+  reloadAdopted,
+  inventory,
+  managementAvailable = true,
+  tools,
+  reloadInventory,
+  onCatalogLoaded,
+  onViewLocalIdentity,
+  onReturnToPage,
+  publishRequest,
+  onClearPublishRequest,
+}: Props) {
   const bridge = useUiBridge();
   const en = useUiLocale().startsWith("en");
   const toast = usePaperToast();
@@ -99,9 +157,11 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
   const [loadError, setLoadError] = useState("");
   const [publication, setPublication] = useState<MarketPublicationMode>();
   const [publicationLocalId, setPublicationLocalId] = useState<string>();
+  const [runtimeSelection, setRuntimeSelection] = useState<{ pluginId: string; sequence: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const request = useRef(0);
+  const runtimeSeq = useRef(0);
   const catalogRef = useRef<MarketCatalogView | undefined>(undefined);
   const loadingRef = useRef(false);
   const busyRef = useRef(false);
@@ -114,6 +174,19 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
   const pin = selection && "pin" in selection ? selection.pin : null;
   const pinRef = useRef(pin);
   pinRef.current = pin;
+
+  // Keep parent callbacks in refs so parent re-renders never invalidate `reload` or cancel inflight catalog loads (B1).
+  const onCatalogLoadedRef = useRef(onCatalogLoaded);
+  onCatalogLoadedRef.current = onCatalogLoaded;
+  const reloadAdoptedRef = useRef(reloadAdopted);
+  reloadAdoptedRef.current = reloadAdopted;
+  const reloadInventoryRef = useRef(reloadInventory);
+  reloadInventoryRef.current = reloadInventory;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
+  const mergedCatalog = useMemo(() => mergeDiscoverCatalog(catalog, inventory), [catalog, inventory]);
+
   const handleBusy = useCallback((value: boolean) => {
     busyRef.current = value;
     setBusy(value);
@@ -143,6 +216,10 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
       onSelect(updatedPin, { source: "refresh" });
     }
   }, [onClear, onSelect]);
+
+  const syncSelectionRef = useRef(syncSelectionWithCatalog);
+  syncSelectionRef.current = syncSelectionWithCatalog;
+
   const reload = useCallback(async (refresh: boolean, manual = false) => {
     if (!bridge) return;
     const seq = ++request.current;
@@ -157,22 +234,24 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
         const previousCatalog = catalogRef.current;
         catalogRef.current = next;
         setCatalog(next);
-        syncSelectionWithCatalog(next, previousCatalog);
-        void reloadAdopted(false);
+        onCatalogLoadedRef.current?.(next);
+        syncSelectionRef.current(next, previousCatalog);
         if (manual) {
+          void reloadInventoryRef.current?.().catch(() => undefined);
+          void reloadAdoptedRef.current(false).catch(() => undefined);
           const afterSig = catalogSignature(next);
           const count = next.items.length;
           if (beforeSig && beforeSig === afterSig) {
-            toast.push({
+            toastRef.current.push({
               tone: "info",
               title: en ? "Catalog is up to date" : "目录已是最新",
-              text: en ? `${count} resources available, no changes.` : `当前共 ${count} 项资源，暂无变更。`,
+              text: en ? `${count} online resources synced, no changes.` : `当前共 ${count} 项在线资源，暂无变更。`,
             });
           } else {
-            toast.push({
+            toastRef.current.push({
               tone: "ok",
               title: en ? "Catalog refreshed" : "目录已更新",
-              text: en ? `Synced latest catalog (${count} resources).` : `已同步最新目录（共 ${count} 项）。`,
+              text: en ? `Synced latest catalog (${count} online resources).` : `已同步最新目录（共 ${count} 项在线资源）。`,
             });
           }
         }
@@ -186,8 +265,8 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
             if (seq === request.current && cached) {
               catalogRef.current = cached;
               setCatalog(cached);
+              onCatalogLoadedRef.current?.(cached);
               setLoadError("");
-              void reloadAdopted(false);
             }
           } catch {
             // Keep primary refresh error visible when no local cache exists.
@@ -196,7 +275,7 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
         if (catalogRef.current) {
           setLoadError("");
           if (manual || refresh) {
-            toast.push({
+            toastRef.current.push({
               tone: "warn",
               title: en ? "Refresh failed" : "目录刷新失败",
               text: en ? `${message} Showing cached catalog.` : `${message} 当前仍显示本地缓存。`,
@@ -205,7 +284,7 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
         } else {
           setLoadError(message);
           if (manual) {
-            toast.push({
+            toastRef.current.push({
               tone: "warn",
               title: en ? "Refresh failed" : "目录刷新失败",
               text: message,
@@ -219,7 +298,8 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
         setLoading(false);
       }
     }
-  }, [bridge, en, reloadAdopted, syncSelectionWithCatalog, toast]);
+  }, [bridge, en]);
+
   useEffect(() => {
     if (!effectiveActive) return;
     const timer = window.setTimeout(() => void reload(false), 0);
@@ -245,6 +325,7 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
       followLatestRef.current = false;
     }
     if (selection && selection.source !== "refresh") {
+      setRuntimeSelection(null);
       setPublication(undefined);
       setPublicationLocalId(undefined);
     }
@@ -253,14 +334,22 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
     if (busy || dirty || busyRef.current || dirtyRef.current || activePublication || !catalog) return;
     syncSelectionWithCatalog(catalog, catalog);
   }, [activePublication, busy, catalog, dirty, syncSelectionWithCatalog]);
+
   const publishedPin = (type: PurposeTemplateType, slug: string) => {
     const item = catalog?.items.find(row => row.id === templateDirectory[type] + "/" + slug.trim());
     return item && marketPin(item);
   };
-  const handleOpenRow = useCallback((item: MarketCatalogItem) => {
+  const handleOpenRow = useCallback((item: DiscoverCatalogRow) => {
+    if (item.originKind === "runtime" && item.runtimePlugin) {
+      followLatestRef.current = false;
+      onClear({ source: "user" });
+      setRuntimeSelection({ pluginId: item.runtimePlugin.id, sequence: ++runtimeSeq.current });
+      return;
+    }
+    setRuntimeSelection(null);
     followLatestRef.current = true;
     onSelect(marketPin(item), { source: "user" });
-  }, [onSelect]);
+  }, [onClear, onSelect]);
   const handleSelectVersion = useCallback((nextPin: MarketPin) => {
     followLatestRef.current = Boolean(
       catalogRef.current?.items.some(
@@ -271,8 +360,21 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
   }, [onSelect]);
   const handleClearSelection = useCallback(() => {
     followLatestRef.current = false;
+    setRuntimeSelection(null);
     onClear();
   }, [onClear]);
+
+  const selectedRuntimePlugin = useMemo(() => {
+    if (!runtimeSelection) return undefined;
+    return inventory?.plugins.find((p) => p.id === runtimeSelection.pluginId);
+  }, [runtimeSelection, inventory]);
+
+  useEffect(() => {
+    if (runtimeSelection && inventory && !selectedRuntimePlugin) {
+      setRuntimeSelection(null);
+    }
+  }, [runtimeSelection, inventory, selectedRuntimePlugin]);
+
   if (activePublication) {
     return (
       <MarketPublicationPanel
@@ -294,37 +396,102 @@ export function MarketBrowsePanel({ active, selection, onSelect, onClear, onBusy
       />
     );
   }
-  return <MarketCatalogList title={pt("path.market.title")} catalog={catalog} quickField="type" loading={loading} busy={busy} error={loadError}
-    selectionKey={selection?.sequence} selectedId={pin?.id} onRefresh={() => void reload(true, true)}
-    showCompactSummary cardComposition={(item, en) => cardComposition(item, en)}
-    actions={<>
-      {updates.length > 0 && (
-        <Button size="small" onClick={onAdopted}>{pt("path.adopted.count", { count: updates.length })}</Button>
-      )}
-      <Button size="small" onClick={() => setPublication("identity")}>{en ? "Publish / Update" : "发布 / 更新"}</Button>
-    </>}
-    onOpen={handleOpenRow}
-    onClearSelection={handleClearSelection}
-    detail={selection && "error" in selection ? <section className="market-inspector">
-      <h2>{en ? "Cannot open preview" : "无法打开安装预览"}</h2><p role="alert" className="market-issue">{selection.error}</p><Button onClick={() => {
+
+  const activeSelectionKey = selectedRuntimePlugin
+    ? `runtime-${runtimeSelection?.sequence}`
+    : selection?.sequence;
+  const activeSelectedId = selectedRuntimePlugin
+    ? runtimeRowId(selectedRuntimePlugin.id)
+    : pin?.id;
+
+  const detailNode = selectedRuntimePlugin ? (
+    <BundledPluginDetail
+      key={selectedRuntimePlugin.id}
+      plugin={selectedRuntimePlugin}
+      tool={tools?.find((t) => t.id === selectedRuntimePlugin.id)}
+      managementAvailable={managementAvailable}
+      busy={busy}
+      onBusy={handleBusy}
+      onChanged={onInstalled}
+      onClose={handleClearSelection}
+      onManageInstalled={
+        selectedRuntimePlugin.source !== "available" ? (id) => onAdopted(`plugin:${id}`) : undefined
+      }
+    />
+  ) : selection && "error" in selection ? (
+    <section className="market-inspector">
+      <h2>{en ? "Cannot open preview" : "无法打开安装预览"}</h2>
+      <p role="alert" className="market-issue">{selection.error}</p>
+      <Button onClick={() => {
         const ret = selection.returnPageId;
         handleClearSelection();
         if (ret) onReturnToPage?.(ret);
-      }}>{selection.returnPageId ? (en ? "Back to previous page" : "返回原页面") : (en ? "Back to market" : "返回市场")}</Button>
-    </section> : selection && pin ? (() => {
-      const item = catalog?.items.find(row => row.id === pin.id);
-      const subjectMeta = item ? { id: item.id, name: item.name, type: item.type, categories: item.categories, tags: item.tags } : { id: pin.id };
-      const returnPageId = selection.returnPageId;
-      const returnToOrigin = returnPageId && onReturnToPage ? () => {
-        handleClearSelection();
-        onReturnToPage(returnPageId);
-      } : undefined;
-      return <MarketInstallPanel key={selection.sequence} pin={pin} subjectMeta={subjectMeta} active={effectiveActive} onSelect={handleSelectVersion}
+      }}>
+        {selection.returnPageId ? (en ? "Back to previous page" : "返回原页面") : (en ? "Back to market" : "返回发现")}
+      </Button>
+    </section>
+  ) : selection && pin ? (() => {
+    const mergedRow = mergedCatalog?.items.find((row) => row.id === pin.id);
+    const item = catalog?.items.find(row => row.id === pin.id);
+    const subjectMeta = item ? { id: item.id, name: item.name, type: item.type, categories: item.categories, tags: item.tags } : { id: pin.id };
+    const returnPageId = selection.returnPageId;
+    const returnToOrigin = returnPageId && onReturnToPage ? () => {
+      handleClearSelection();
+      onReturnToPage(returnPageId);
+    } : undefined;
+    return (
+      <MarketInstallPanel
+        key={selection.sequence}
+        pin={pin}
+        subjectMeta={subjectMeta}
+        bundledPlugin={mergedRow?.runtimePlugin}
+        active={effectiveActive}
+        onSelect={handleSelectVersion}
         versions={catalog?.releases.filter(r => r.id === pin.id) || []}
-        onCancel={returnToOrigin ?? handleClearSelection} onBusy={handleBusy} onDirtyChange={handleDirtyChange} onInstalled={async () => { onInstalled(); await reload(false); }}
+        onCancel={returnToOrigin ?? handleClearSelection}
+        onBusy={handleBusy}
+        onDirtyChange={handleDirtyChange}
+        onInstalled={async () => {
+          onInstalled();
+          await reload(false);
+        }}
         onViewLocalIdentity={onViewLocalIdentity}
+        onManageInstalled={(itemId) => onAdopted(itemId)}
         onOpenPublishForCopy={(mode, localId) => { setPublicationLocalId(localId); setPublication(mode); }}
         onSkillContribution={() => setPublication("skillContribution")}
-        onAuthorRevision={resource => setPublication(`${resource}Revision`)}/>;
-    })() : undefined}/>;
+        onAuthorRevision={resource => setPublication(`${resource}Revision`)}
+      />
+    );
+  })() : undefined;
+
+  return (
+    <MarketCatalogList
+      title={en ? "Discover Plugins & Market" : "发现插件与市场"}
+      catalog={mergedCatalog}
+      quickField="type"
+      loading={loading}
+      busy={busy}
+      error={loadError}
+      selectionKey={activeSelectionKey}
+      selectedId={activeSelectedId}
+      onRefresh={() => void reload(true, true)}
+      showCompactSummary
+      cardComposition={(item, isEn) => renderDiscoverCardComposition(item, isEn)}
+      actions={
+        <>
+          {updates.length > 0 && (
+            <Button size="small" onClick={() => onAdopted()}>
+              {pt("path.adopted.count", { count: updates.length })}
+            </Button>
+          )}
+          <Button size="small" onClick={() => setPublication("identity")}>
+            {en ? "Publish / Update" : "发布 / 更新"}
+          </Button>
+        </>
+      }
+      onOpen={handleOpenRow}
+      onClearSelection={handleClearSelection}
+      detail={detailNode}
+    />
+  );
 }

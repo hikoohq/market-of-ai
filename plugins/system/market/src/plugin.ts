@@ -1,4 +1,4 @@
-import { registerErrorRefs, type PluginModule } from '@hikoo-core/ai-law-contracts';
+import { isValidPluginId, registerErrorRefs, type PluginModule } from '@hikoo-core/ai-law-contracts';
 import { resolveHikooHome } from '@hikoo-core/ai-scroll-spec';
 import { communityPinSchema, nonEmptyStringSchema, hikooIdSchema, z } from '@hikoo-core/ai-tide-core';
 import { definePlugin, rpcMethod } from '@hikoo-core/ai-tide-core/plugin';
@@ -89,6 +89,7 @@ const previewSchema = pinSchema.extend({
 });
 const installSchema = previewSchema.extend({ previewId: z.string().regex(/^[a-f0-9]{64}$/) });
 const localCopy = z.strictObject({ localId: hikooIdSchema });
+const adoptedCopy = localCopy.extend({ type: z.enum(['skill', 'mcp', 'identity_template', ...templateTypes]) });
 const selectionDigest = z.string().regex(/^[a-f0-9]{64}$/);
 const contributionSelection = localCopy.extend({ previewId: selectionDigest, selected: z.array(selectionDigest).min(1) });
 const revisionVersion = z.strictObject({ version: z.string() });
@@ -216,8 +217,12 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
       }),
       'market.adopted.forget': rpcMethod({
         access: { kind: 'plugin', allowOwnUi: true, allowPrivileges: ['market', 'groups', 'gateway', 'tooling', 'identity-auth', 'harness'] },
-        serialize: true, input: localCopy.extend({ type: z.enum(['skill', 'mcp', 'identity_template', ...templateTypes]) }),
-        handler: ({ type, localId }) => lifecycleRpc(() => market.forget(type, localId)),
+        serialize: true, input: adoptedCopy,
+        handler: ({ type, localId }, caller) => lifecycleRpc(() => market.forget(type, localId, caller?.callerKind === 'plugin')),
+      }),
+      'market.adopted.forgetPlugin': rpcMethod({
+        access: 'ownUi', serialize: true, input: z.strictObject({ pluginId: z.string().refine(isValidPluginId) }),
+        handler: ({ pluginId }) => lifecycleRpc(() => market.forgetPlugin(pluginId)),
       }),
       'market.preview': rpcMethod({
         access: marketCallerAccess, input: previewSchema,
@@ -233,6 +238,10 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
           if (installedIds.length) await defaultSync.onManualInstall(installedIds);
           return result;
         },
+      }),
+      'market.uninstall': rpcMethod({
+        access: marketCallerAccess, serialize: true, input: adoptedCopy.extend({ removeBrowsers: z.boolean().optional() }),
+        handler: (params, caller) => lifecycleRpc(() => market.uninstall(params, caller?.marketCaller)),
       }),
       'market.community.stage': rpcMethod({
         access: 'host', input: communityPinSchema, handler: input => lifecycleRpc(async () => {

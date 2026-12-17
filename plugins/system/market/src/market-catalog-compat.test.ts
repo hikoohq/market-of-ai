@@ -6,9 +6,10 @@ import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fromJsonRpcError, isVortexError, toJsonRpcError } from '@hikoo-core/ai-law-contracts';
 import {
-  checkSuccessor, fullCommit, hash, lockedPin, mcpReceipt, packageDigest, readIndex, skillReceipt,
+  checkSuccessor, fullCommit, hash, lockedPin, mcpReceipt, packageDigest, readIndex, skillReceipt, version,
   type CatalogRelease, type MarketInstallResult, type MarketPin, type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
+import { compareVersion } from '@hikoo-plugins/system-shared/browser';
 import { MarketCatalog } from './market-catalog.js';
 import { marketPlugin } from './plugin.js';
 import { fixtureRelease } from './testing/catalog.js';
@@ -21,6 +22,14 @@ const taxonomy = { version: '1.0.0', officialCategories: [], allowedLicenses: ['
 const taxonomyBytes = json(taxonomy);
 const catalogBase = { schema_version: '1.1', repo: 'hikoohq/market-of-ai', catalog_revision: 1, head_sha: authorCommit,
   taxonomy_sha: hash(taxonomyBytes).slice(0, 16), item_count: 0, items: [], releases: [], rollbacks: [] };
+
+test('the browser entry compares prerelease identifiers numerically while the catalog keeps its version format', () => {
+  assert.ok(compareVersion('1.1.0-rc.10', '1.1.0-rc.2') > 0);
+  assert.ok(compareVersion('1.1.0', '1.1.0-rc.10') > 0);
+  assert.equal(compareVersion('v1.1.0+desktop', '1.1.0'), 0);
+  assert.equal(version.safeParse('1.1.0+desktop').success, false);
+  assert.equal(version.safeParse('1.1.0-rc.02').success, false);
+});
 
 async function fixture(t: TestContext) {
   const dir = await temporaryHome(t), repo = join(dir, 'repo');

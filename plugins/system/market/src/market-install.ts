@@ -1,20 +1,30 @@
+import { join } from 'node:path';
 import { forbidden, isVortexError, type MarketCaller, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
-import { matchCommunityRevocation, writeJsonAtomic } from '@hikoo-core/ai-tide-core';
+import { object } from '@hikoo-core/ai-scroll-spec';
+import { matchCommunityRevocation, readJsonFile, writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import {
   error, fingerprint, MarketInstallError, receiptPath, receiptState, resourceSnapshot, type CatalogRelease,
   type Installations, type MarketAdoptedType, type MarketAdoptedView, type MarketCatalogView, type MarketInstallRequest, type MarketInstallResult,
-  type MarketIssue, type MarketPackageType, type MarketPin, type MarketPreview, type MarketPreviewRequest, type VerifiedMarketPackage,
+  type MarketIssue, type MarketPackageType, type MarketPin, type MarketPreview, type MarketPreviewRequest,
+  type MarketUnboundChannelAccount, type MarketUninstallRequest, type MarketUninstallResult, type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
-import { adoptedVersions, forgetAdoptedCopy, localAdoptedCopies } from './market-adopted.js';
+import { adoptedResourceMissing, adoptedVersions, forgetAdoptedCopy, forgetPackageTarget, hasAdoptedReceipt, localAdoptedCopies } from './market-adopted.js';
 import type { MarketCatalog } from './market-catalog.js';
 import { MarketInstallPlan } from './market-install-plan.js';
 import { marketHost } from './market-install-plugins.js';
 import type { SubscriptionTarget } from './market-install-presets.js';
 import { executeMarketSteps } from './market-install-steps.js';
 import { dependenciesOf } from './market-resource-adapters.js';
-import { marketPolicies } from './market-scope.js';
+import { marketPolicy } from './market-scope.js';
 
 const CORE = 'vortex.core';
+const uninstallRoutes = {
+  skill: ['tooling', 'market.skills.delete'],
+  mcp: ['tooling', 'market.mcp.delete'],
+  group_template: ['groups', 'market.templates.delete'],
+  secretary_template: ['groups', 'market.secretaries.delete'],
+  provider_preset: ['gateway', 'market.gateways.delete'],
+} as const satisfies Record<Exclude<MarketAdoptedType, 'identity_template'>, readonly [string, string]>;
 type CatalogReader = Pick<MarketCatalog, 'list' | 'resolve' | 'approvedBase'>;
 
 function safeIssue(cause: unknown, packageId: string, secrets: string[]): MarketIssue {
@@ -44,6 +54,25 @@ function topologicalPackages(packages: VerifiedMarketPackage[]) {
   return ordered;
 }
 
+function readUnboundChannels(raw: unknown): MarketUnboundChannelAccount[] | undefined {
+  if (!raw || typeof raw !== 'object' || !('unboundChannels' in raw)) return undefined;
+  const list = (raw as { unboundChannels?: unknown }).unboundChannels;
+  if (!Array.isArray(list) || !list.length) return undefined;
+  const parsed: MarketUnboundChannelAccount[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Record<string, unknown>;
+    if (typeof rec.pluginId !== 'string' || typeof rec.accountId !== 'string') continue;
+    parsed.push({
+      pluginId: rec.pluginId,
+      accountId: rec.accountId,
+      ...(typeof rec.label === 'string' ? { label: rec.label } : {}),
+      reassignedToSecretaryId: typeof rec.reassignedToSecretaryId === 'string' ? rec.reassignedToSecretaryId : null,
+    });
+  }
+  return parsed.length ? parsed : undefined;
+}
+
 export class MarketInstaller {
   private readonly receipts: string;
 
@@ -65,26 +94,79 @@ export class MarketInstaller {
   }
 
   async adopted(refresh = false, scope?: MarketCaller): Promise<MarketAdoptedView> {
+    const root = scope && marketPolicy(scope).root;
     const state = await this.state();
     let pruned = false;
     const all = await localAdoptedCopies(state, this.host, (type, id) => {
       pruned = forgetAdoptedCopy(state, type, id) || pruned;
     });
-    if (pruned) await this.persistReceipt(state);
-    const copies = scope ? all.filter(copy => marketPolicies[scope.page].root.includes(copy.type)) : all;
+    // The view reflects the owner's current state even while a receipt write is pending.
+    if (pruned) await this.persistReceipt(state).catch(() => undefined);
+    const copies = root ? all.filter(copy => root.includes(copy.type)) : all;
     if (!copies.length) return { copies: [] };
     const catalog = await this.catalog.list(refresh).catch(() => undefined);
     return { copies: adoptedVersions(copies, catalog), ...(!catalog ? { catalogUnavailable: true } : {}) };
   }
 
-  async forget(type: MarketAdoptedType, localId: string) {
+  async forget(type: MarketAdoptedType, localId: string, onlyIfMissing = false) {
     const state = await this.state();
-    const removed = forgetAdoptedCopy(state, type, localId);
-    if (removed) await this.persistReceipt(state);
-    return { removed };
+    if (!forgetAdoptedCopy(state, type, localId)) return { removed: false };
+    // A queued install may have recreated the resource since the owner deleted it.
+    if (onlyIfMissing && !await adoptedResourceMissing(this.host, type, localId)) return { removed: false };
+    await this.persistReceipt(state);
+    return { removed: true };
+  }
+
+  async forgetPlugin(pluginId: string) {
+    const state = await this.state();
+    if (!forgetPackageTarget(state, 'plugin', pluginId)) return { removed: false };
+    const registry = object(await readJsonFile<unknown>(join(this.home, 'registry.json'), {}), 'plugin registry');
+    if (Object.hasOwn(registry, pluginId)) return { removed: false };
+    await this.persistReceipt(state);
+    return { removed: true };
+  }
+
+  async uninstall({ type, localId, removeBrowsers }: MarketUninstallRequest, scope?: MarketCaller): Promise<MarketUninstallResult> {
+    if (scope && !marketPolicy(scope).root.includes(type)) throw forbidden('当前市场书签无权卸载该类型的资源。');
+    const state = await this.state();
+    if (!hasAdoptedReceipt(state, type, localId))
+      throw error('MARKET_COPY_NOT_ADOPTED', '该条目没有有效的市场采纳记录，请刷新已安装列表。');
+    forgetAdoptedCopy(state, type, localId);
+
+    let alreadyMissing: boolean;
+    let unboundChannels: MarketUnboundChannelAccount[] | undefined;
+    try {
+      if (type === 'identity_template') {
+        alreadyMissing = await this.host.callCapability('hikoo.core', 'identities.remove', {
+          identity: localId, ...(removeBrowsers === undefined ? {} : { removeBrowsers }),
+        }, { pluginId: CORE }) === false;
+      } else {
+        const [capability, method] = uninstallRoutes[type];
+        const ownerResult = await this.host.callCapability(capability, method, { id: localId });
+        alreadyMissing = ownerResult === false;
+        if (type === 'secretary_template' && !alreadyMissing) {
+          unboundChannels = readUnboundChannels(ownerResult);
+        }
+      }
+    } catch (cause) {
+      if (!isVortexError(cause) || cause.code !== 'NOT_FOUND' ||
+        !await adoptedResourceMissing(this.host, type, localId).catch(() => false)) throw cause;
+      alreadyMissing = true;
+    }
+
+    const receiptPending = await this.persistReceipt(state).then(() => false, () => true);
+    return {
+      removed: true, type, localId, dataPreserved: type !== 'identity_template' || removeBrowsers !== true || alreadyMissing,
+      ...(alreadyMissing ? { alreadyMissing: true } : {}),
+      ...(receiptPending ? { receiptPending: true } : {}),
+      ...(unboundChannels ? { unboundChannels } : {}),
+    };
   }
 
   async list(refresh?: boolean, scope?: MarketCaller, types?: MarketPackageType[]): Promise<MarketCatalogView> {
+    const root = scope && marketPolicy(scope).root;
+    if (root && types && (types.length !== 1 || !root.includes(types[0])))
+      throw forbidden('当前市场书签无权查看所请求的资源类型。');
     const all = await this.catalog.list(refresh);
     const adoptedStatus = new Map<string, { copies: number; updates: number }>();
     try {
@@ -118,7 +200,6 @@ export class MarketInstaller {
     const hasCommunityExecutables = all.items.some(row => row.source === 'community' && (row.type === 'channel' || row.type === 'harness_adapter'));
     const show = !hasCommunityExecutables || await marketHost<boolean>(this.host, 'preferences.community');
     if (show && !scope && !types) return { ...all, items: all.items.map(annotateItem), releases: all.releases.map(notice) };
-    const root = scope ? marketPolicies[scope.page].root : undefined;
     const items = all.items.filter(item => (!root || root.includes(item.type)) && (!types || types.includes(item.type)) &&
       (show || item.source !== 'community' || item.type !== 'channel' && item.type !== 'harness_adapter'));
     const ids = new Set(items.map(item => item.id));
@@ -128,16 +209,14 @@ export class MarketInstaller {
   }
 
   private async plan(request: MarketPreviewRequest, scope: MarketCaller | undefined, secrets: string[]) {
+    const policy = scope && marketPolicy(scope);
     const pin: MarketPin = { id: request.id, version: request.version, commit: request.commit };
     const { catalog_revision, packages } = await this.catalog.resolve(pin);
     const root = packages.at(-1);
     if (!root || root.id !== pin.id || root.version !== pin.version || root.commit_sha !== pin.commit)
       throw error('PIN_MISMATCH', '市场解析结果与指定封存版本不同。');
-    if (scope) {
-      const policy = marketPolicies[scope.page];
-      if (!policy.root.includes(root.manifest.type) || packages.some(pkg => !policy.effects.includes(pkg.manifest.type)))
-        throw forbidden('当前市场书签无权采用该资源或其锁定依赖。');
-    }
+    if (policy && (!policy.root.includes(root.manifest.type) || packages.some(pkg => !policy.effects.includes(pkg.manifest.type))))
+      throw forbidden('当前市场书签无权采用该资源或其锁定依赖。');
 
     const usesPreset = packages.some(pkg => pkg.manifest.type === 'provider_preset');
     const [state, adapters, allowCommunity] = await Promise.all([

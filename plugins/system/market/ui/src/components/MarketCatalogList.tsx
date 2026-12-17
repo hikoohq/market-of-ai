@@ -10,7 +10,6 @@ import {
   WorkbenchList,
   buildTagBookmarkOptions,
   hasActiveFilters,
-  marketTypeName,
   resolveAvatarSrc,
   useCardDensity,
   useUiBridge,
@@ -21,10 +20,19 @@ import {
   type MarketRevocation,
   type MarketRows,
 } from "@hikoo-core/ai-weaver-ui/react";
+import {
+  discoverCardBadge,
+  fineTypeLabel,
+  pluginSourceLabel,
+  pluginStatusBadge,
+  type MarketMajorGroupId,
+} from "../plugin-inventory.js";
 import { resolveUpstreamAttribution } from "../upstream-attribution.js";
 import {
   MARKET_BOOKMARKS_EVENT,
   buildCatalogFilters,
+  buildFineTypeOptions,
+  buildMajorGroupOptions,
   filterCatalogItems,
   filterMarketItemsByBookmarks,
   pruneStaleCatalogFilter,
@@ -83,6 +91,32 @@ function ReleaseNotice({
   );
 }
 
+function resolveCardStatus(
+  item: CatalogItemWithUpstream,
+  en: boolean,
+): { tone: "ok" | "waiting" | "error" | "info" | "idle"; label: string } | undefined {
+  if (item.runtimePlugin) {
+    return pluginStatusBadge(item.runtimePlugin, en, item.local_status === "updatable");
+  }
+  if (item.local_status === "updatable") {
+    return { tone: "waiting", label: en ? "Update available" : "可更新" };
+  }
+  if (item.local_status === "installed") {
+    return {
+      tone: "ok",
+      label:
+        item.local_copies && item.local_copies > 1
+          ? en
+            ? `Installed (${item.local_copies})`
+            : `已安装 (${item.local_copies})`
+          : en
+            ? "Installed"
+            : "已安装",
+    };
+  }
+  return undefined;
+}
+
 export interface MarketCatalogListProps<T extends CatalogItemWithUpstream> {
   title: string;
   catalog?: MarketRows<T>;
@@ -101,7 +135,7 @@ export interface MarketCatalogListProps<T extends CatalogItemWithUpstream> {
   cardComposition?: (row: T, en: boolean) => ReactNode;
 }
 
-/** Local Market catalog presentation with Style 1 upstream attribution and zero vortex-of-ai changes. */
+/** Unified Market & Plugins discovery catalog with 3 major groups × 9 fine types and Style 1 upstream attribution. */
 export function MarketCatalogList<T extends CatalogItemWithUpstream>({
   title,
   catalog,
@@ -179,30 +213,43 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
     const scopedCatalog: MarketRows<T> = { ...catalog, items: bookmarkScopedItems };
     return buildCatalogFilters(scopedCatalog, activeBookmarkTags.length === 0 && quickField === "type" ? "type" : "", en, filter);
   }, [activeBookmarkTags.length, bookmarkScopedItems, catalog, en, filter, quickField]);
-  const hasMultipleCatalogTypes = useMemo(() => {
-    const seen = new Set<string>();
-    for (const item of bookmarkScopedItems) {
-      seen.add(item.type);
-      if (seen.size > 1) return true;
-    }
-    return false;
-  }, [bookmarkScopedItems]);
-  const typeOptions = useMemo(
-    () => filterFields.find((f) => f.id === "type")?.options ?? [],
-    [filterFields],
+
+  const groupOptions = useMemo(
+    () => buildMajorGroupOptions(bookmarkScopedItems, filter, en),
+    [bookmarkScopedItems, en, filter],
   );
-  const typeTotalCount = useMemo(
-    () => typeOptions.reduce((sum, opt) => sum + (opt.count ?? 0), 0),
-    [typeOptions],
+  const groupTotalCount = useMemo(
+    () => groupOptions.reduce((sum, opt) => sum + opt.count, 0),
+    [groupOptions],
   );
+  const fineTypeOptions = useMemo(
+    () => buildFineTypeOptions(bookmarkScopedItems, filter, en),
+    [bookmarkScopedItems, en, filter],
+  );
+  const fineTotalCount = useMemo(
+    () => fineTypeOptions.reduce((sum, opt) => sum + opt.count, 0),
+    [fineTypeOptions],
+  );
+  const hasMultipleCatalogTypes = fineTypeOptions.length > 1 || groupOptions.length > 1;
   const toolbarFields = useMemo(() => filterFields.filter((f) => f.id !== "type"), [filterFields]);
+  const activeGroups = filter.values.group ?? [];
   const activeTypes = filter.values.type ?? [];
+
   const handleFilterChange = useCallback(
     (next: FilterState) => {
       setFilter((prev) => reconcileCatalogFilter(bookmarkScopedItems, prev, next));
     },
     [bookmarkScopedItems],
   );
+
+  const selectGroup = useCallback(
+    (group?: MarketMajorGroupId) => {
+      const nextGroup = !group || (activeGroups.length === 1 && activeGroups[0] === group) ? [] : [group];
+      handleFilterChange({ ...filter, values: { ...filter.values, group: nextGroup, type: [] } });
+    },
+    [activeGroups, filter, handleFilterChange],
+  );
+
   const selectType = useCallback(
     (value?: string) => {
       const next = !value || (activeTypes.length === 1 && activeTypes[0] === value) ? [] : [value];
@@ -241,12 +288,12 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
   }, [selectionKey]);
 
   const emptyTitle = loading
-    ? en ? "Loading the Market of AI catalog…" : "正在获取市场目录…"
+    ? en ? "Loading the Market of AI catalog…" : "正在获取插件与市场目录…"
     : error
       ? en ? "Catalog unavailable" : "目录暂不可用"
       : filtering
         ? en ? "No matching resources" : "没有匹配的资源"
-        : en ? "No published resources" : "暂无已发布的资源";
+        : en ? "No published resources" : "暂无可用资源";
 
   return (
     <div className="paper-scroll-body sp-market-market">
@@ -271,28 +318,57 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
           listCount={catalog && (items.length === catalog.items.length ? items.length : `${items.length}/${catalog.items.length}`)}
           listHeadingContent={
             hasMultipleCatalogTypes ? (
-              <div className="sp-market-type-bar" role="group" aria-label={en ? "Resource types" : "资源类型"}>
-                <button
-                  type="button"
-                  className="sp-market-type-pill"
-                  aria-pressed={activeTypes.length === 0}
-                  onClick={() => selectType()}
-                >
-                  <span>{en ? "All" : "全部"}</span>
-                  <span className="sp-market-type-count">{typeTotalCount}</span>
-                </button>
-                {typeOptions.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    className="sp-market-type-pill"
-                    aria-pressed={activeTypes.includes(opt.value)}
-                    onClick={() => selectType(opt.value)}
-                  >
-                    <span>{opt.label}</span>
-                    {opt.count !== undefined && <span className="sp-market-type-count">{opt.count}</span>}
-                  </button>
-                ))}
+              <div className="market-taxonomy-bars">
+                {groupOptions.length > 1 && (
+                  <div className="sp-market-type-bar market-major-group-bar" role="group" aria-label={en ? "Major groups" : "大类分组"}>
+                    <button
+                      type="button"
+                      className="sp-market-type-pill market-major-pill"
+                      aria-pressed={activeGroups.length === 0}
+                      onClick={() => selectGroup()}
+                    >
+                      <span>{en ? "All" : "全部"}</span>
+                      <span className="sp-market-type-count market-num">{groupTotalCount}</span>
+                    </button>
+                    {groupOptions.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className="sp-market-type-pill market-major-pill"
+                        aria-pressed={activeGroups.includes(opt.value)}
+                        onClick={() => selectGroup(opt.value)}
+                      >
+                        <span>{opt.label}</span>
+                        <span className="sp-market-type-count market-num">{opt.count}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {fineTypeOptions.length > 1 && (
+                  <div className="sp-market-type-bar market-fine-type-bar" role="group" aria-label={en ? "Resource types" : "细分品类"}>
+                    <button
+                      type="button"
+                      className="sp-market-type-pill"
+                      aria-pressed={activeTypes.length === 0}
+                      onClick={() => selectType()}
+                    >
+                      <span>{activeGroups.length === 1 ? (en ? "All in group" : "本组全部") : (en ? "All types" : "全部品类")}</span>
+                      <span className="sp-market-type-count market-num">{fineTotalCount}</span>
+                    </button>
+                    {fineTypeOptions.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className="sp-market-type-pill"
+                        aria-pressed={activeTypes.includes(opt.value)}
+                        onClick={() => selectType(opt.value)}
+                      >
+                        <span>{opt.label}</span>
+                        <span className="sp-market-type-count market-num">{opt.count}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : undefined
           }
@@ -318,7 +394,7 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
               state={filter}
               onChange={handleFilterChange}
               fields={toolbarFields}
-              searchPlaceholder={en ? "Search resources, authors or tags…" : "搜索资源、作者或标签…"}
+              searchPlaceholder={en ? "Search plugins, resources, SOUL personas, authors or tags…" : "搜索插件、资源、秘书人格、作者或标签…"}
               resultCount={items.length}
               density={density}
               onDensityChange={setDensity}
@@ -339,7 +415,7 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
                 getKey={(item) => item.id}
                 selectedKey={selectedId}
                 density={density}
-                ariaLabel={en ? "Market resources" : "市场资源"}
+                ariaLabel={en ? "Market and plugin resources" : "插件与市场资源"}
                 onOpen={(item) => {
                   if (!busy) {
                     setView("split");
@@ -373,39 +449,47 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
                   ) : (
                     extraComposition
                   );
-                  const metrics = attribution
-                    ? item.dependency_lock && item.dependency_lock.length > 0
-                      ? [{ label: en ? "Pinned dependencies" : "锁定依赖", value: item.dependency_lock.length }]
-                      : undefined
-                    : [
-                        { label: en ? "Maintainer" : "维护者", value: item.owner_github || item.source },
-                        ...(item.dependency_lock
-                          ? [{ label: en ? "Pinned dependencies" : "锁定依赖", value: item.dependency_lock.length }]
-                          : []),
-                      ];
+                  const isRuntimeOnly = item.originKind === "runtime";
+                  const metrics = isRuntimeOnly
+                    ? [
+                        { label: en ? "Plugin ID" : "插件 ID", value: item.nativePluginId || item.id },
+                        {
+                          label: en ? "Source" : "来源",
+                          value: item.runtimePlugin
+                            ? pluginSourceLabel(item.runtimePlugin.source, en)
+                            : (en ? "Installed locally" : "本机已装"),
+                        },
+                      ]
+                    : attribution
+                      ? item.dependency_lock && item.dependency_lock.length > 0
+                        ? [{ label: en ? "Pinned dependencies" : "锁定依赖", value: item.dependency_lock.length }]
+                        : undefined
+                      : [
+                          { label: en ? "Maintainer" : "维护者", value: item.owner_github || item.source },
+                          ...(item.dependency_lock && item.dependency_lock.length > 0
+                            ? [{ label: en ? "Pinned dependencies" : "锁定依赖", value: item.dependency_lock.length }]
+                            : []),
+                        ];
+
+                  const badge = attribution
+                    ? undefined
+                    : discoverCardBadge(
+                        {
+                          originKind: item.originKind ?? "online",
+                          isShippedBundled: Boolean(item.isShippedBundled),
+                          source: item.source === "official" ? "official" : "community",
+                          runtimePlugin: item.runtimePlugin,
+                        },
+                        en,
+                      );
 
                   return {
                     title: item.name,
                     leading,
-                    status:
-                      item.local_status === "updatable"
-                        ? { tone: "waiting", label: en ? "Update available" : "可更新" }
-                        : item.local_status === "installed"
-                          ? {
-                              tone: "ok",
-                              label:
-                                item.local_copies && item.local_copies > 1
-                                  ? en
-                                    ? `Installed (${item.local_copies})`
-                                    : `已安装 (${item.local_copies})`
-                                  : en
-                                    ? "Installed"
-                                    : "已安装",
-                            }
-                          : undefined,
+                    status: resolveCardStatus(item, en),
                     meta: (
                       <>
-                        {marketTypeName(item.type, en)} · v{item.version}
+                        {fineTypeLabel(item.type, en)} · v{item.version}
                         {item.revocation && (
                           <span className="market-card-notice" data-severity={item.revocation.severity}>
                             <ReleaseNotice {...item.revocation} en={en} />
@@ -417,11 +501,7 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
                     showCompactSummary,
                     composition,
                     tags: [...new Set([...(bookmarks[item.id] ?? []), ...(item.categories ?? []), ...(item.tags ?? [])])],
-                    badge: attribution
-                      ? undefined
-                      : item.source === "official"
-                        ? en ? "Official" : "官方"
-                        : en ? "Community" : "社区",
+                    badge,
                     metrics,
                   };
                 }}
@@ -500,7 +580,7 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
                 {detail}
               </div>
             ) : (
-              <EmptyState center title={en ? "Select a resource to preview" : "选择资源以预览安装"} />
+              <EmptyState center title={en ? "Select a resource to preview" : "选择左侧插件或资源查看详情"} />
             )
           }
         />

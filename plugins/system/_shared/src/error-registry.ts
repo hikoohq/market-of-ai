@@ -77,6 +77,7 @@ export const PLUGIN_ERROR_REGISTRY: readonly ErrorRegistryEntry[] = [
   { code: 'MARKET_CATALOG_FETCH_FAILED', ref: 'MK-2470', categories: ['UNAVAILABLE'], retryable: true },
   { code: 'MARKET_CATALOG_INCOMPATIBLE', ref: 'MK-2480', categories: ['FAILED_PRECONDITION'], retryable: false },
   { code: 'MARKET_CATALOG_INVALID', ref: 'MK-2490', categories: ['FAILED_PRECONDITION'], retryable: false },
+  { code: 'MARKET_COPY_NOT_ADOPTED', ref: 'MK-2500', categories: ['FAILED_PRECONDITION'], retryable: false },
   { code: 'MARKET_DOWNGRADE_BLOCKED', ref: 'MK-1954', categories: ['FAILED_PRECONDITION'], retryable: false },
   { code: 'MCP_EXPORT_UNSAFE', ref: 'MK-1967', categories: ['FAILED_PRECONDITION'], retryable: false },
   { code: 'MCP_NOT_FOUND', ref: 'MK-1988', categories: ['FAILED_PRECONDITION'], retryable: false },
@@ -193,6 +194,7 @@ export type MarketInstallErrorCode =
   | 'LOCAL_SCENARIO_EXISTS'
   | 'LOCAL_SCENARIO_READBACK_FAILED'
   | 'MARKET_DOWNGRADE_BLOCKED'
+  | 'MARKET_COPY_NOT_ADOPTED'
   | 'MARKET_LOGIN_REQUIRED'
   | 'MCP_EXPORT_UNSAFE'
   | 'MCP_NOT_FOUND'

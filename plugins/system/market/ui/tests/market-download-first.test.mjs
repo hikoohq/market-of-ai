@@ -111,7 +111,7 @@ function withViewportWidth(width, fn) {
   }
 }
 
-test("MarketAdopted renders native-page actions, tabular version numbers, and restricts uninstall to identities", () => {
+test("MarketAdopted renders native-page actions, tabular version numbers, and supports local uninstall for all 6 non-plugin types", () => {
   const copies = [
     {
       type: "identity_template",
@@ -165,19 +165,19 @@ test("MarketAdopted renders native-page actions, tabular version numbers, and re
 
   const templateHtml = renderAdopted({ ...baseProps, selected: copies[1] });
   assert.equal(templateHtml.includes("前往模板页查看"), true);
-  assert.equal(templateHtml.includes(">卸载<"), false);
+  assert.equal(templateHtml.includes(">卸载<"), true);
 
   const presetHtml = renderAdopted({ ...baseProps, selected: copies[2] });
   assert.equal(presetHtml.includes("前往万径通查看"), true);
-  assert.equal(presetHtml.includes(">卸载<"), false);
+  assert.equal(presetHtml.includes(">卸载<"), true);
 
   const secretaryHtml = renderAdopted({ ...baseProps, selected: copies[3] });
   assert.equal(secretaryHtml.includes("前往秘书页查看"), true);
-  assert.equal(secretaryHtml.includes(">卸载<"), false);
+  assert.equal(secretaryHtml.includes(">卸载<"), true);
 
   const mcpHtml = renderAdopted({ ...baseProps, selected: copies[4] });
   assert.equal(mcpHtml.includes("前往 AI之手 查看"), true);
-  assert.equal(mcpHtml.includes(">卸载<"), false);
+  assert.equal(mcpHtml.includes(">卸载<"), true);
 });
 
 test("MarketCatalogList renders a pinned mobile back-to-list bar at 390px and omits it on desktop", () => {
@@ -202,25 +202,25 @@ test("MarketCatalogList renders a pinned mobile back-to-list bar at 390px and om
   assert.equal(desktopHtml.includes("market-mobile-back"), false);
 });
 
-test("MarketInstallPanel passes onUninstallLocal only for identity_template and routes all native handoff CTAs", async () => {
+test("MarketInstallPanel passes onUninstallLocal for all package types, protects hikoo.market, and routes native handoff CTAs without settings/plugins", async () => {
   const captured = [];
   globalThis.__capturedSharedInstallProps = captured;
-  const navigations = [];
+  const calls = [];
   const invokeImpl = async (method, payload) => {
-    navigations.push({ method, payload });
+    calls.push({ method, payload });
     return undefined;
   };
 
   try {
     const cases = [
-      { id: "identity-templates/neko", type: "identity_template", expectUninstall: true },
-      { id: "skills/example", type: "skill", expectUninstall: false },
-      { id: "mcps/audit", type: "mcp", expectUninstall: false },
-      { id: "group-templates/flagship", type: "group_template", expectUninstall: false },
-      { id: "secretary-templates/assistant", type: "secretary_template", expectUninstall: false },
-      { id: "provider-presets/anthropic", type: "provider_preset", expectUninstall: false },
-      { id: "channels/demo", type: "channel", expectUninstall: false },
-      { id: "harness-adapters/demo", type: "harness_adapter", expectUninstall: false },
+      { id: "identity-templates/neko", type: "identity_template" },
+      { id: "skills/example", type: "skill" },
+      { id: "mcps/audit", type: "mcp" },
+      { id: "group-templates/flagship", type: "group_template" },
+      { id: "secretary-templates/assistant", type: "secretary_template" },
+      { id: "provider-presets/anthropic", type: "provider_preset" },
+      { id: "channels/demo", type: "channel" },
+      { id: "harness-adapters/demo", type: "harness_adapter" },
     ];
 
     for (const item of cases) {
@@ -237,8 +237,51 @@ test("MarketInstallPanel passes onUninstallLocal only for identity_template and 
       }, invokeImpl);
       const shared = captured.at(-1);
       assert.ok(shared, `expected SharedMarketInstallPanel props for ${item.type}`);
-      assert.equal(typeof shared.onUninstallLocal === "function", item.expectUninstall, `onUninstallLocal mismatch for ${item.type}`);
+      assert.equal(typeof shared.onUninstallLocal, "function", `onUninstallLocal expected for ${item.type}`);
     }
+
+    // Verify uninstall calls route to market.uninstall / throne.plugins.uninstall + forgetPlugin and protect hikoo.market.
+    const latestShared = captured.at(-1);
+    await latestShared.onUninstallLocal({ kind: "skill", id: "example" });
+    await latestShared.onUninstallLocal({ kind: "identity", id: "neko" }, { removeBrowsers: true });
+    await latestShared.onUninstallLocal({ kind: "plugin", id: "hikoo.channel-telegram" });
+    await assert.rejects(
+      () => latestShared.onUninstallLocal({ kind: "plugin", id: "hikoo.market" }),
+      /插件与市场|Plugins & Market/,
+    );
+    assert.deepEqual(calls, [
+      { method: "market.uninstall", payload: { type: "skill", localId: "example" } },
+      { method: "market.uninstall", payload: { type: "identity_template", localId: "neko", removeBrowsers: true } },
+      { method: "throne.plugins.uninstall", payload: { id: "hikoo.channel-telegram" } },
+      { method: "market.adopted.forgetPlugin", payload: { pluginId: "hikoo.channel-telegram" } },
+    ]);
+    calls.length = 0;
+
+    // Verify typed focus key conversion on onManageInstalled and non-throwing receiptPending uninstall.
+    const managedTargets = [];
+    captured.length = 0;
+    renderInstallPanel({
+      pin: { id: "mcps/audit", version: "1.0.0", commit: "a".repeat(40) },
+      subjectMeta: { id: "mcps/audit", name: "Audit MCP", type: "mcp" },
+      versions: [],
+      active: true,
+      onSelect: () => {},
+      onCancel: () => {},
+      onInstalled: () => {},
+      onBusy: () => {},
+      onManageInstalled: (itemId) => managedTargets.push(itemId),
+    }, async (method, payload) => {
+      calls.push({ method, payload });
+      if (method === "market.uninstall") {
+        return { removed: true, type: "mcp", localId: "audit", dataPreserved: true, receiptPending: true };
+      }
+      return undefined;
+    });
+    const mcpShared = captured.at(-1);
+    mcpShared.onManageInstalled("audit");
+    assert.deepEqual(managedTargets, ["adopted:mcp/audit"]);
+    await mcpShared.onUninstallLocal({ kind: "mcp", id: "audit" });
+    calls.length = 0;
 
     // Verify native page navigation targets and result handoff CTAs on an identity install panel.
     captured.length = 0;
@@ -295,7 +338,7 @@ test("MarketInstallPanel passes onUninstallLocal only for identity_template and 
     }, invokeImpl);
     captured.at(-1).onViewLocal({ kind: "plugin", id: "vortex.adapter.demo" });
 
-    assert.deepEqual(navigations, [
+    assert.deepEqual(calls, [
       { method: "shell.navigate", payload: { pageId: "plugin-hikoo-path-of-ai", tab: "identities", itemId: "neko" } },
       { method: "shell.navigate", payload: { pageId: "written-templates", section: "templates", tab: "mine", itemId: "flagship" } },
       { method: "shell.navigate", payload: { pageId: "written-secretary", section: "secretary", secretaryId: "assistant", tab: "mine" } },
@@ -303,9 +346,9 @@ test("MarketInstallPanel passes onUninstallLocal only for identity_template and 
       { method: "shell.navigate", payload: { pageId: "plugin-hikoo-hand-of-ai", itemId: "example", tab: "skill" } },
       { method: "shell.navigate", payload: { pageId: "plugin-hikoo-hand-of-ai", itemId: "audit", tab: "mcp" } },
       { method: "shell.navigate", payload: { pageId: "written-secretary", section: "secretary", tab: "channels" } },
-      { method: "shell.navigate", payload: { pageId: "settings", tab: "plugins" } },
+      { method: "shell.navigate", payload: { pageId: "plugin-hikoo-path-of-ai", tab: "harness" } },
       { method: "shell.navigate", payload: { pageId: "written-secretary", section: "secretary", tab: "channels" } },
-      { method: "shell.navigate", payload: { pageId: "settings", tab: "plugins" } },
+      { method: "shell.navigate", payload: { pageId: "plugin-hikoo-path-of-ai", tab: "harness" } },
     ]);
 
     const resultSamples = [

@@ -1,14 +1,16 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isEvaluationFeatureEnabled } from "@hikoo-core/ai-law-contracts";
 import {
   Button,
   MarketInstallPanel as SharedMarketInstallPanel,
+  usePaperToast,
   useUiBridge,
   useUiLocale,
   type MarketInstaller,
   type MarketTarget,
 } from "@hikoo-core/ai-weaver-ui/react";
 import type {
+  MarketAdoptedType,
   MarketInstallResult,
   MarketPin,
   MarketPreview,
@@ -17,6 +19,12 @@ import type {
 } from "@hikoo-plugins/system-shared/browser";
 import { assessmentSubjectType, PURPOSE_LABEL } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
+import {
+  installedFocusKeyForTarget,
+  uninstallAdoptedResource,
+  uninstallRuntimePlugin,
+  type PluginInventoryItem,
+} from "../plugin-inventory.js";
 import { MarketSkillLifecycle, type SkillAction } from "./MarketSkillLifecycle.js";
 import { MarketFieldLifecycle, type FieldAction } from "./MarketFieldLifecycle.js";
 import type { MarketPublicationMode } from "./MarketPublicationPanel.js";
@@ -31,9 +39,19 @@ interface SubjectOverviewMeta {
 
 type EvaluationMode = "run" | "import";
 
+const TARGET_KIND_TO_ADOPTED_TYPE: Readonly<Record<string, MarketAdoptedType>> = {
+  identity: "identity_template",
+  skill: "skill",
+  mcp: "mcp",
+  "group-template": "group_template",
+  secretary: "secretary_template",
+  gateway: "provider_preset",
+};
+
 interface Props {
   pin: MarketPin;
   subjectMeta?: SubjectOverviewMeta;
+  bundledPlugin?: PluginInventoryItem;
   versions: MarketRelease[];
   initialLocalId?: string;
   onSelect: (pin: MarketPin) => void;
@@ -46,11 +64,13 @@ interface Props {
   onSkillContribution?: () => void;
   onOpenPublishForCopy?: (mode: MarketPublicationMode, localId: string) => void;
   onViewLocalIdentity?: (localId: string) => void;
+  onManageInstalled?: (itemId?: string) => void;
 }
 
 export function MarketInstallPanel({
   pin,
   subjectMeta,
+  bundledPlugin,
   versions,
   initialLocalId,
   onSelect,
@@ -63,10 +83,40 @@ export function MarketInstallPanel({
   onSkillContribution,
   onOpenPublishForCopy,
   onViewLocalIdentity,
+  onManageInstalled,
 }: Props) {
   const bridge = useUiBridge();
+  const toast = usePaperToast();
   const en = useUiLocale().startsWith("en");
   const [latestPreview, setLatestPreview] = useState<MarketPreview>();
+  const [installingBundled, setInstallingBundled] = useState(false);
+  const [sharedBusy, setSharedBusy] = useState(false);
+  const busySourcesRef = useRef({ bundled: false, shared: false, lifecycle: false });
+  const updateBusy = useCallback(
+    (source: "bundled" | "shared" | "lifecycle", next: boolean) => {
+      busySourcesRef.current[source] = next;
+      if (source === "shared") setSharedBusy(next);
+      onBusy(
+        busySourcesRef.current.bundled ||
+          busySourcesRef.current.shared ||
+          busySourcesRef.current.lifecycle,
+      );
+    },
+    [onBusy],
+  );
+  useEffect(
+    () => () => {
+      const state = busySourcesRef.current;
+      if (state.bundled || state.shared || state.lifecycle) {
+        state.bundled = false;
+        state.shared = false;
+        state.lifecycle = false;
+        onBusy(false);
+      }
+    },
+    [onBusy],
+  );
+  const anyInstallBusy = installingBundled || sharedBusy;
   const installer = useMemo<MarketInstaller<MarketPreviewPackage> | null>(
     () =>
       bridge && {
@@ -174,17 +224,27 @@ export function MarketInstallPanel({
               tab: "channels",
             })
             .catch(() => undefined);
+        } else if (pluginType === "harness_adapter" || pluginPkgId.startsWith("harness-adapters/")) {
+          void bridge
+            .invoke("shell.navigate", {
+              pageId: "plugin-hikoo-path-of-ai",
+              tab: "harness",
+            })
+            .catch(() => undefined);
+        } else if (onManageInstalled) {
+          onManageInstalled(installedFocusKeyForTarget("plugin", target.id));
         } else {
           void bridge
             .invoke("shell.navigate", {
-              pageId: "settings",
-              tab: "plugins",
+              pageId: "market",
+              tab: "installed",
+              itemId: installedFocusKeyForTarget("plugin", target.id),
             })
             .catch(() => undefined);
         }
       }
     },
-    [bridge, currentTarget?.type, onViewLocalIdentity, pin.id, subjectMeta?.type],
+    [bridge, currentTarget?.type, onManageInstalled, onViewLocalIdentity, pin.id, subjectMeta?.type],
   );
 
   const openMarketEvaluation = (targetPin: MarketPin, mode: EvaluationMode) => {
@@ -209,21 +269,112 @@ export function MarketInstallPanel({
       .catch(() => void bridge.invoke("shell.navigate", { pageId: "evaluation" }).catch(() => undefined));
   };
 
+  const handleManageInstalled = useCallback(
+    (rawItemId?: string) => {
+      if (!onManageInstalled) return;
+      const trimmed = rawItemId?.trim();
+      if (!trimmed) {
+        onManageInstalled(undefined);
+        return;
+      }
+      if (trimmed.startsWith("plugin:") || trimmed.startsWith("adopted:")) {
+        onManageInstalled(trimmed);
+        return;
+      }
+      const pkgType = currentTarget?.type ?? subjectMeta?.type;
+      if (pkgType === "channel" || pkgType === "harness_adapter" || pkgType === "system_plugin") {
+        onManageInstalled(`plugin:${trimmed}`);
+        return;
+      }
+      if (
+        pkgType === "skill" ||
+        pkgType === "mcp" ||
+        pkgType === "identity_template" ||
+        pkgType === "group_template" ||
+        pkgType === "secretary_template" ||
+        pkgType === "provider_preset"
+      ) {
+        onManageInstalled(`adopted:${pkgType}/${trimmed}`);
+        return;
+      }
+      onManageInstalled(trimmed);
+    },
+    [currentTarget?.type, onManageInstalled, subjectMeta?.type],
+  );
+
+  const handleInstallBundledQuick = async () => {
+    if (!bridge || !bundledPlugin || anyInstallBusy) return;
+    setInstallingBundled(true);
+    updateBusy("bundled", true);
+    try {
+      await bridge.invoke("throne.plugins.installBundled", { id: bundledPlugin.id });
+      toast.push({
+        tone: "ok",
+        text: en
+          ? `Installed bundled plugin “${bundledPlugin.name}”.`
+          : `已安装随壳内置插件「${bundledPlugin.name}」。`,
+      });
+      setRefreshKey((key) => key + 1);
+      await onInstalled();
+    } catch (failure) {
+      toast.push({ tone: "error", text: errorText(failure) });
+    } finally {
+      setInstallingBundled(false);
+      updateBusy("bundled", false);
+    }
+  };
+
+  const handleUninstallLocal = useCallback(
+    async (target: MarketTarget, uninstallOptions?: { removeBrowsers?: boolean }) => {
+      if (!bridge) return;
+      if (target.kind === "plugin") {
+        await uninstallRuntimePlugin(bridge, target.id, en);
+      } else {
+        const adoptedType = TARGET_KIND_TO_ADOPTED_TYPE[target.kind];
+        if (!adoptedType) {
+          throw new Error(
+            en
+              ? "Unsupported resource type for local uninstall."
+              : "暂不支持在此卸载该资源类型。",
+          );
+        }
+        const result = await uninstallAdoptedResource(
+          bridge,
+          adoptedType,
+          target.id,
+          target.kind === "identity" ? Boolean(uninstallOptions?.removeBrowsers) : undefined,
+        );
+        if (result.receiptPending) {
+          toast.push({
+            id: "market-uninstall-receipt-pending",
+            tone: "warn",
+            text: en
+              ? `Removed “${target.id}”, but the market adoption receipt is still syncing. Refresh Installed later.`
+              : `「${target.id}」本机资源已删除，仅市场回执尚未同步，无需重复卸载。`,
+          });
+        }
+      }
+      try {
+        await onInstalled();
+      } catch {
+        // Deletion succeeded; refresh errors must not turn uninstall into a failure.
+      }
+    },
+    [bridge, en, onInstalled, toast],
+  );
+
   const pinnedRelease =
     versions.find((r) => r.version === pin.version && r.commit_sha === pin.commit) ??
     versions.find((r) => r.commit_sha === pin.commit);
   const topUpstreamAttribution = resolveUpstreamAttribution(currentTarget?.upstream ?? pinnedRelease?.upstream);
   const topReleaseSummary = currentTarget?.summary;
-  const canUninstallIdentity = Boolean(
-    bridge && ((subjectMeta?.type ?? currentTarget?.type) === "identity_template" || pin.id.startsWith("identity-templates/")),
-  );
 
   return (
     <>
       {skillAction && (
         <MarketSkillLifecycle
           action={skillAction}
-          onBusy={onBusy}
+          onBusy={(next) => updateBusy("lifecycle", next)}
           onClose={() => setSkillAction(undefined)}
           onContribution={() => {
             setSkillAction(undefined);
@@ -235,7 +386,7 @@ export function MarketInstallPanel({
       {fieldAction && (
         <MarketFieldLifecycle
           action={fieldAction}
-          onBusy={onBusy}
+          onBusy={(next) => updateBusy("lifecycle", next)}
           onClose={() => setFieldAction(undefined)}
           onAuthorRevision={(resource) => {
             setFieldAction(undefined);
@@ -245,6 +396,30 @@ export function MarketInstallPanel({
         />
       )}
       <div hidden={editing} className="market-preview-container">
+        {bundledPlugin?.source === "available" && bridge && (
+          <div className="market-upstream-banner-wrap">
+            <div className="market-bundled-banner" role="region" aria-label={en ? "Bundled plugin quick install" : "随壳内置一键安装"}>
+              <div className="market-bundled-banner-copy">
+                <strong>{en ? "Bundled with Hikoo" : "随壳内置版本已就绪"}</strong>
+                <span>
+                  {en
+                    ? `Install “${bundledPlugin.name}” immediately offline, or review the online release below.`
+                    : `可直接一键安装随壳内置版「${bundledPlugin.name}」，或在下方预览在线市场发行版。`}
+                </span>
+              </div>
+              <Button
+                size="small"
+                variant="primary"
+                busy={installingBundled}
+                disabled={anyInstallBusy}
+                data-action="market-quick-install-bundled"
+                onClick={() => void handleInstallBundledQuick()}
+              >
+                {en ? "Install bundled" : "一键安装随壳内置"}
+              </Button>
+            </div>
+          </div>
+        )}
         {topUpstreamAttribution && (
           <div className="market-upstream-banner-wrap">
             <UpstreamDetailCard
@@ -257,42 +432,19 @@ export function MarketInstallPanel({
         )}
         <SharedMarketInstallPanel
           pin={pin}
-          active={active && !editing}
+          active={active && !editing && !installingBundled}
           versions={versions}
           installer={installer}
           refreshKey={refreshKey}
           onSelect={onSelect}
           onCancel={onCancel}
           onInstalled={onInstalled}
-          onBusy={onBusy}
+          onBusy={(next) => updateBusy("shared", next)}
           onDirtyChange={onDirtyChange}
           formatError={errorText}
           onViewLocal={bridge || onViewLocalIdentity ? navigateLocalTarget : undefined}
-          onUninstallLocal={
-            canUninstallIdentity && bridge
-              ? async (target, uninstallOptions) => {
-                  if (target.kind !== "identity") {
-                    throw new Error(
-                      en
-                        ? "Uninstall this resource from its local module page or Market."
-                        : "请前往对应模块的本地页面或市场中卸载该资源。",
-                    );
-                  }
-                  await bridge.invoke("core.identities.remove", {
-                    identity: target.id,
-                    removeBrowsers: Boolean(uninstallOptions?.removeBrowsers),
-                  });
-                  await bridge
-                    .invoke("market.adopted.forget", { type: "identity_template", localId: target.id })
-                    .catch(() => undefined);
-                  try {
-                    await onInstalled();
-                  } catch {
-                    // Deletion succeeded; refresh errors must not turn uninstall into a failure.
-                  }
-                }
-              : undefined
-          }
+          onUninstallLocal={bridge ? handleUninstallLocal : undefined}
+          onManageInstalled={onManageInstalled ? handleManageInstalled : undefined}
           renderTargetOverview={(p) => (
             <>
               {!p.secretarySource && !p.groupSource && !p.identitySource && p.publishedPurpose && (
@@ -524,6 +676,22 @@ export function MarketInstallPanel({
                   }}
                 >
                   {en ? "Configure channel" : "前往外部渠道配置"}
+                </Button>
+              )}
+              {p.type === "harness_adapter" && (
+                <Button
+                  size="small"
+                  variant="primary"
+                  onClick={() => {
+                    void bridge
+                      ?.invoke("shell.navigate", {
+                        pageId: "plugin-hikoo-path-of-ai",
+                        tab: "harness",
+                      })
+                      .catch(() => undefined);
+                  }}
+                >
+                  {en ? "Open in Local Engines" : "前往本机引擎查看"}
                 </Button>
               )}
               {p.targets

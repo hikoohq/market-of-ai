@@ -133,7 +133,10 @@ test('cards use their sealed payload and a secretary keeps the identity name at 
   await jsonFile(identityId + '/identity.json', { name: '旧版审校员', harness: 'codex-cli', model: 'sealed-model',
     reasoningEffort: 'high', systemPrompt: 'Review changes' });
   await jsonFile(secretaryId + '/manifest.json', secretary);
-  await jsonFile(secretaryId + '/secretary.json', { name: '事务总管', identity: 'fixture-editor', soul: 'Ask first.', memory: '' });
+  await jsonFile(secretaryId + '/secretary.json', { name: '事务总管', identity: 'fixture-editor',
+    soul: '## **事务总管**\n\n先问清目标，再核对事实。\n\n- 先确认范围',
+    memory: '- 先确认范围\n- 保留复核记录',
+  });
   const first = commit(repo, 'Seal the old identity and its secretary');
   async function seal(item: typeof identity | typeof secretary, entry: string, commit_sha: string, dependency_lock: TestPin[]) {
     const files = await Promise.all(['manifest.json', entry].map(async path => ({
@@ -156,7 +159,8 @@ test('cards use their sealed payload and a secretary keeps the identity name at 
   const index = { schema_version: '1.1', repo: 'hikoohq/market-of-ai', catalog_revision: 2,
     head_sha: head, taxonomy_sha: hash(await readFile(join(repo, 'taxonomy.json'))).slice(0, 16), item_count: 4,
     releases: [base, latest, locked, ...assessments], rollbacks: [],
-    items: [...assessments, { ...latest, ...current }, { ...locked, ...secretary, card_profile: { identity_name: '忽略索引上的派生资料' } }] };
+    items: [...assessments, { ...latest, ...current }, { ...locked, ...secretary,
+      card_profile: { identity_name: '忽略索引上的派生资料', soul_summary: '索引声明的摘要' } }] };
   const home = join(dir, 'home');
   const catalog = new MarketCatalog(home, repo);
   const oldItems = [...assessments, { ...base, ...identity }, { ...locked, ...secretary }];
@@ -179,7 +183,8 @@ test('cards use their sealed payload and a secretary keeps the identity name at 
   assert.deepEqual(resolved.packages.map(pkg => pkg.content_sha256), [base.content_sha256, locked.content_sha256]);
   await assert.rejects(catalog.resolve({ ...pin, commit: head }), /commit/);
   assert.deepEqual(view.items.find(row => row.id === secretaryId)?.card_profile, {
-    kind: 'secretary_template', identity_id: identityId, identity_name: '旧版审校员', has_soul: true, has_memory_template: false,
+    kind: 'secretary_template', identity_id: identityId, identity_name: '旧版审校员', has_soul: true, has_memory_template: true,
+    soul_title: '事务总管', soul_summary: '先问清目标，再核对事实。', guidelines: ['先确认范围', '保留复核记录'],
   });
   const card = view.items.find(row => row.id === identityId)?.card_profile;
   assert.equal(card?.kind, 'identity_template');

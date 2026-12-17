@@ -27,7 +27,8 @@ const publicationMethods = [
 ];
 
 export const MARKET_FEATURE_METHODS = [
-  'market.list', 'market.adopted.list', 'market.adopted.forget', 'market.preview', 'market.install', 'market.community.stage',
+  'market.list', 'market.adopted.list', 'market.adopted.forget', 'market.adopted.forgetPlugin',
+  'market.preview', 'market.install', 'market.uninstall', 'market.community.stage',
   'market.package.resolve', 'market.package.approvedBase',
   'market.skills.instances',
   'market.skills.contributionPreview', 'market.skills.contributionExport',

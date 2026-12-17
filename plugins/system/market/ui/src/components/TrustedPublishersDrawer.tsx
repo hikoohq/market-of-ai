@@ -1,0 +1,344 @@
+import { useEffect, useState } from "react";
+import {
+  Button,
+  Drawer,
+  Field,
+  PaperSegmented,
+  StatusBadge,
+  usePaperToast,
+  useUiBridge,
+  useUiLocale,
+} from "@hikoo-core/ai-weaver-ui/react";
+import { errorText } from "../identity-model.js";
+import type { PluginInventory } from "../plugin-inventory.js";
+
+export interface TrustedPublishersDrawerProps {
+  open: boolean;
+  inventory?: PluginInventory;
+  initialPluginId?: string;
+  returnToImport?: boolean;
+  onClose: () => void;
+  onChanged: () => Promise<void> | void;
+  onTrustedForImport?: (pluginId: string) => void;
+}
+
+type KeyInputMode = "file" | "pem";
+
+export function TrustedPublishersDrawer({
+  open,
+  inventory,
+  initialPluginId,
+  returnToImport = false,
+  onClose,
+  onChanged,
+  onTrustedForImport,
+}: TrustedPublishersDrawerProps) {
+  const bridge = useUiBridge();
+  const toast = usePaperToast();
+  const en = useUiLocale().startsWith("en");
+  const [pluginId, setPluginId] = useState("");
+  const [keyMode, setKeyMode] = useState<KeyInputMode>("file");
+  const [publicKeyPath, setPublicKeyPath] = useState("");
+  const [publicKeyPem, setPublicKeyPem] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [formError, setFormError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setFormError("");
+    setConfirmRemoveId(null);
+    if (initialPluginId) {
+      setPluginId(initialPluginId);
+    }
+  }, [initialPluginId, open]);
+
+  const busy = submitting || removingId !== null;
+  const publishers = inventory?.trustedPublishers ?? [];
+
+  async function handleChoosePemFile() {
+    if (!bridge?.chooseFile || busy) return;
+    try {
+      const picked = await bridge.chooseFile({
+        title: en ? "Choose Ed25519 public key (.pem)" : "选择 Ed25519 公钥文件（.pem）",
+        filters: [{ name: "PEM Public Key", extensions: ["pem", "pub", "key"] }],
+      });
+      if (picked && picked[0]) {
+        setPublicKeyPath(picked[0]);
+        setFormError("");
+      }
+    } catch (failure) {
+      toast.push({ tone: "error", text: errorText(failure) });
+    }
+  }
+
+  async function handleAddTrust() {
+    if (!bridge || busy) return;
+    const cleanId = pluginId.trim();
+    if (!cleanId) {
+      setFormError(en ? "Enter the plugin ID to trust." : "请填写需要信任的插件 ID。");
+      return;
+    }
+    if (cleanId.startsWith("community.")) {
+      setFormError(
+        en
+          ? "Community plugins (community.*) cannot be trusted manually for offline import. Install them from the online Discover market instead."
+          : "社区插件（community.*）不支持手动添加离线信任公钥，请直接前往在线「发现」市场审查发布者并安装。",
+      );
+      return;
+    }
+    if (keyMode === "file" && !publicKeyPath.trim()) {
+      setFormError(en ? "Choose or enter the Ed25519 .pem file path." : "请选择或填写 Ed25519 公钥文件路径。");
+      return;
+    }
+    if (keyMode === "pem" && !publicKeyPem.trim()) {
+      setFormError(en ? "Paste the Ed25519 PEM public key." : "请粘贴 Ed25519 PEM 公钥内容。");
+      return;
+    }
+    setSubmitting(true);
+    setFormError("");
+    try {
+      await bridge.invoke("throne.plugins.trust", {
+        id: cleanId,
+        ...(keyMode === "file" ? { publicKeyPath: publicKeyPath.trim() } : { publicKey: publicKeyPem.trim() }),
+      });
+      await onChanged();
+      toast.push({
+        tone: "ok",
+        text: en ? `Trusted publisher key for “${cleanId}”.` : `已添加「${cleanId}」的发布者公钥信任。`,
+      });
+      setPublicKeyPath("");
+      setPublicKeyPem("");
+      if (returnToImport && onTrustedForImport) {
+        onTrustedForImport(cleanId);
+      } else {
+        setPluginId("");
+      }
+    } catch (failure) {
+      setFormError(errorText(failure));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleRemoveTrust(targetId: string) {
+    if (!bridge || busy) return;
+    setRemovingId(targetId);
+    try {
+      await bridge.invoke("throne.plugins.untrust", { id: targetId });
+      setConfirmRemoveId(null);
+      await onChanged();
+      toast.push({
+        tone: "ok",
+        text: en ? `Removed publisher trust for “${targetId}”.` : `已移除「${targetId}」的发布者信任。`,
+      });
+    } catch (failure) {
+      toast.push({ tone: "error", text: errorText(failure) });
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      busy={busy}
+      size="md"
+      eyebrow={en ? "Plugins & Market · Security" : "插件与市场 · 签名信任"}
+      title={en ? "Trusted Publisher Keys" : "信任公钥管理"}
+      footer={
+        <div className="market-drawer-footer">
+          <Button size="small" variant="quiet" disabled={busy} onClick={onClose}>
+            {returnToImport ? (en ? "Back to offline import" : "返回离线导入") : (en ? "Close" : "关闭")}
+          </Button>
+          <Button
+            size="small"
+            variant="primary"
+            busy={submitting}
+            disabled={busy || !bridge}
+            data-action="trust-submit"
+            onClick={() => void handleAddTrust()}
+          >
+            {returnToImport
+              ? (en ? "Trust & return to verify" : "添加信任并返回复验")
+              : (en ? "Add trusted key" : "添加信任公钥")}
+          </Button>
+        </div>
+      }
+    >
+      <div className="market-drawer-stack">
+        <section className="market-drawer-card" aria-label={en ? "Official signing key" : "官方签名公钥"}>
+          <div className="market-drawer-card-head">
+            <h3>{en ? "Official Hikoo key" : "Hikoo 官方公钥"}</h3>
+            <StatusBadge tone={inventory?.officialKeyConfigured ? "ok" : "waiting"}>
+              {inventory?.officialKeyConfigured
+                ? (en ? "Configured" : "已配置")
+                : (en ? "Not configured" : "未配置")}
+            </StatusBadge>
+          </div>
+          {inventory?.officialKeyFingerprint ? (
+            <p className="market-field-note">
+              {en ? "Fingerprint: " : "公钥指纹："}
+              <code>{inventory.officialKeyFingerprint}</code>
+            </p>
+          ) : (
+            <p className="market-field-note">
+              {en
+                ? "Official releases are verified against the built-in Hikoo release key."
+                : "官方插件发行包由内置 Hikoo 官方公钥自动校验。"}
+            </p>
+          )}
+        </section>
+
+        <section className="market-drawer-card" aria-label={en ? "Third-party trusted keys" : "第三方已信任公钥"}>
+          <div className="market-drawer-card-head">
+            <h3>{en ? "Third-party publishers" : "已信任的第三方发布者"}</h3>
+            <span className="market-num market-field-note">{publishers.length}</span>
+          </div>
+          {publishers.length === 0 ? (
+            <p className="market-field-note">
+              {en
+                ? "No third-party publisher keys added yet."
+                : "暂未添加第三方发布者公钥。导入第三方签名包前需在此登记其 Ed25519 公钥。"}
+            </p>
+          ) : (
+            <ul className="market-trust-list">
+              {publishers.map((entry) => {
+                const confirming = confirmRemoveId === entry.pluginId;
+                const removingHere = removingId === entry.pluginId;
+                return (
+                  <li key={entry.pluginId} className="market-trust-row">
+                    <div className="market-trust-info">
+                      <strong><code>{entry.pluginId}</code></strong>
+                      <small>{en ? "Fingerprint: " : "指纹："}<code>{entry.fingerprint}</code></small>
+                    </div>
+                    {confirming ? (
+                      <div className="market-installed-actions">
+                        <Button
+                          size="small"
+                          variant="danger"
+                          busy={removingHere}
+                          onClick={() => void handleRemoveTrust(entry.pluginId)}
+                        >
+                          {en ? "Confirm remove" : "确认移除"}
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="quiet"
+                          disabled={removingHere}
+                          onClick={() => setConfirmRemoveId(null)}
+                        >
+                          {en ? "Cancel" : "取消"}
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        size="small"
+                        variant="quiet"
+                        disabled={busy}
+                        onClick={() => setConfirmRemoveId(entry.pluginId)}
+                      >
+                        {en ? "Untrust" : "移除信任"}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="market-drawer-card" aria-label={en ? "Add trusted publisher key" : "添加第三方公钥"}>
+          <h3>{en ? "Add third-party publisher key" : "添加第三方发布者公钥"}</h3>
+          <Field
+            label={en ? "Plugin ID" : "插件 ID"}
+            required
+            hint={
+              en
+                ? "For third-party signed packages (e.g. thirdparty.*) matching the signature pluginId. Community plugins use online Discover."
+                : "仅适用于第三方签名包（如 thirdparty.*），需与签名声明中的 pluginId 一致；社区插件请从在线「发现」市场安装。"
+            }
+          >
+            <input
+              type="text"
+              className="sp-input"
+              value={pluginId}
+              disabled={busy}
+              data-drawer-autofocus=""
+              placeholder={en ? "e.g. thirdparty.acme.connector" : "例如 thirdparty.acme.connector"}
+              onChange={(e) => {
+                setPluginId(e.target.value);
+                setFormError("");
+              }}
+            />
+          </Field>
+
+          <Field label={en ? "Public key source" : "公钥来源"}>
+            <PaperSegmented
+              size="small"
+              overflow="wrap"
+              disabled={busy}
+              className="market-drawer-segmented"
+              ariaLabel={en ? "Public key source" : "公钥来源"}
+              value={keyMode}
+              options={[
+                { value: "file", label: en ? "PEM file" : "本地 .pem 文件" },
+                { value: "pem", label: en ? "Paste PEM" : "粘贴 PEM 内容" },
+              ]}
+              onChange={(next) => {
+                if (busy) return;
+                setKeyMode(next as KeyInputMode);
+                setFormError("");
+              }}
+            />
+          </Field>
+
+          {keyMode === "file" ? (
+            <Field label={en ? "Public key file path" : "公钥文件路径"} required>
+              <div className="path-inline-row">
+                <input
+                  type="text"
+                  className="sp-input"
+                  value={publicKeyPath}
+                  disabled={busy}
+                  placeholder={en ? "/path/to/publisher.pem" : "选择或输入 .pem 公钥文件路径"}
+                  onChange={(e) => {
+                    setPublicKeyPath(e.target.value);
+                    setFormError("");
+                  }}
+                />
+                {bridge?.chooseFile && (
+                  <Button size="small" variant="quiet" disabled={busy} onClick={() => void handleChoosePemFile()}>
+                    {en ? "Browse…" : "选择文件…"}
+                  </Button>
+                )}
+              </div>
+            </Field>
+          ) : (
+            <Field label={en ? "Ed25519 Public Key (PEM)" : "Ed25519 公钥（PEM）"} required>
+              <textarea
+                className="sp-input market-pem-textarea"
+                rows={5}
+                value={publicKeyPem}
+                disabled={busy}
+                placeholder={"-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"}
+                onChange={(e) => {
+                  setPublicKeyPem(e.target.value);
+                  setFormError("");
+                }}
+              />
+            </Field>
+          )}
+
+          {formError && (
+            <p className="market-issue" role="alert">
+              {formError}
+            </p>
+          )}
+        </section>
+      </div>
+    </Drawer>
+  );
+}

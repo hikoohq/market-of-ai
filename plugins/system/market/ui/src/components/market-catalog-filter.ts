@@ -1,4 +1,15 @@
-import { marketTypeName, type FilterField, type FilterState, type MarketCatalogRow, type MarketRows } from "@hikoo-core/ai-weaver-ui/react";
+import { type FilterField, type FilterState, type MarketCatalogRow, type MarketRows } from "@hikoo-core/ai-weaver-ui/react";
+import type { MarketCardProfile } from "@hikoo-plugins/system-shared/browser";
+import {
+  GROUP_FINE_TYPES,
+  MARKET_FINE_TYPE_ORDER,
+  MARKET_MAJOR_GROUP_ORDER,
+  fineTypeLabel,
+  fineTypeToGroup,
+  majorGroupLabel,
+  type MarketMajorGroupId,
+  type PluginInventoryItem,
+} from "../plugin-inventory.js";
 import { resolveUpstreamAttribution, upstreamSearchTokens } from "../upstream-attribution.js";
 
 const BOOKMARKS_STORAGE_KEY = "hikoo.market.bookmarks.v1";
@@ -6,43 +17,18 @@ export const MARKET_BOOKMARKS_EVENT = "hikoo:market-bookmarks-changed";
 
 export type MarketBookmarkMap = Record<string, string[]>;
 
-export type CatalogItemWithUpstream = MarketCatalogRow & {
+export type CatalogItemWithUpstream = Omit<MarketCatalogRow, "card_profile"> & {
   upstream?: unknown;
+  unified_group?: MarketMajorGroupId;
+  originKind?: "online" | "runtime";
+  isShippedBundled?: boolean;
+  nativePluginId?: string;
+  runtimePlugin?: PluginInventoryItem;
+  card_profile?: MarketCardProfile;
 };
 
-const MARKET_TYPE_ORDER = [
-  "identity_template",
-  "secretary_template",
-  "group_template",
-  "skill",
-  "mcp",
-  "provider_preset",
-  "channel",
-  "harness_adapter",
-] as const;
-const MARKET_INSTALL_ORDER = ["updatable", "installed", "not_installed"] as const;
-const MARKET_FILTER_FIELD_ORDER = ["type", "install", "category", "tag", "source"] as const;
-
-const MARKET_TYPE_ZH: Record<string, string> = {
-  skill: "Skill",
-  mcp: "MCP",
-  identity_template: "身份模板",
-  group_template: "项目组模板",
-  secretary_template: "秘书模板",
-  provider_preset: "供应商预设",
-  harness_adapter: "Harness 适配器",
-  channel: "渠道",
-};
-const MARKET_TYPE_EN: Record<string, string> = {
-  skill: "Skill",
-  mcp: "MCP",
-  identity_template: "Identity template",
-  group_template: "Group template",
-  secretary_template: "Secretary template",
-  provider_preset: "Provider preset",
-  harness_adapter: "Harness adapter",
-  channel: "Channel",
-};
+const MARKET_INSTALL_ORDER = ["updatable", "installed", "available", "not_installed"] as const;
+const MARKET_FILTER_FIELD_ORDER = ["group", "type", "install", "category", "tag", "source"] as const;
 
 function normalizeTokens(input: readonly string[], limit: number): string[] {
   const seen = new Set<string>();
@@ -129,34 +115,53 @@ export function filterMarketItemsByBookmarks<T extends { id: string }>(
   });
 }
 
+function resolveItemGroup(item: CatalogItemWithUpstream): MarketMajorGroupId {
+  return item.unified_group ?? fineTypeToGroup(item.type);
+}
+
 function facetValues(item: CatalogItemWithUpstream): Record<string, readonly string[]> {
+  const group = resolveItemGroup(item);
   const install =
     item.local_status === "updatable"
       ? ["installed", "updatable"]
       : item.local_status === "installed"
         ? ["installed"]
-        : ["not_installed"];
+        : item.runtimePlugin?.source === "available"
+          ? ["available", "not_installed"]
+          : ["not_installed"];
+  const sourceValues = item.isShippedBundled
+    ? [...new Set([item.source, "bundled"])]
+    : [item.source];
   return {
-    group: item.market_group ? [item.market_group] : [],
+    group: [group],
     type: [item.type],
     install,
     category: item.categories ?? [],
     tag: item.tags ?? [],
-    source: [item.source],
+    source: sourceValues,
   };
 }
 
 function matchesQuery(item: CatalogItemWithUpstream, options: Record<string, readonly string[]>, query: string): boolean {
   if (!query) return true;
   const attribution = resolveUpstreamAttribution(item.upstream);
+  const profile = item.card_profile;
+  const soulTokens =
+    profile?.kind === "secretary_template"
+      ? [profile.soul_title, profile.soul_summary, ...(profile.guidelines ?? [])]
+      : [];
   const tokens = [
     item.name,
     item.id,
+    item.nativePluginId,
     item.summary,
     attribution ? undefined : item.owner_github,
     item.type,
-    marketTypeName(item.type),
-    marketTypeName(item.type, true),
+    fineTypeLabel(item.type, false),
+    fineTypeLabel(item.type, true),
+    majorGroupLabel(resolveItemGroup(item), false),
+    majorGroupLabel(resolveItemGroup(item), true),
+    ...soulTokens,
     ...options.category,
     ...options.tag,
     ...upstreamSearchTokens(item.upstream),
@@ -167,13 +172,14 @@ function matchesQuery(item: CatalogItemWithUpstream, options: Record<string, rea
 function filterExcluding<T extends CatalogItemWithUpstream>(
   items: readonly T[],
   filter: FilterState | undefined,
-  excludeField?: string,
+  excludeFields?: readonly string[],
   includeQuery = true,
 ): T[] {
   if (!filter) return [...items];
+  const excluded = new Set(excludeFields ?? []);
   const query = includeQuery ? filter.query.trim().toLocaleLowerCase() : "";
   const activeEntries = Object.entries(filter.values).filter(
-    ([field, selected]) => field !== excludeField && selected.length > 0,
+    ([field, selected]) => !excluded.has(field) && selected.length > 0,
   );
   if (!query && activeEntries.length === 0) return [...items];
   return items.filter((item) => {
@@ -204,36 +210,121 @@ export function filterCatalogItems<T extends CatalogItemWithUpstream>(items: rea
   return filterExcluding(items, filter, undefined, true);
 }
 
+export interface GroupFacetOption {
+  value: MarketMajorGroupId;
+  label: string;
+  count: number;
+}
+
+export interface FineTypeFacetOption {
+  value: string;
+  label: string;
+  group: MarketMajorGroupId;
+  count: number;
+}
+
+export function buildMajorGroupOptions<T extends CatalogItemWithUpstream>(
+  items: readonly T[],
+  filter: FilterState | undefined,
+  english = false,
+): GroupFacetOption[] {
+  const scoped = filterExcluding(items, filter, ["group", "type"], true);
+  const counts = new Map<MarketMajorGroupId, number>();
+  for (const item of scoped) {
+    const g = resolveItemGroup(item);
+    counts.set(g, (counts.get(g) ?? 0) + 1);
+  }
+  return MARKET_MAJOR_GROUP_ORDER.map((group) => ({
+    value: group,
+    label: majorGroupLabel(group, english),
+    count: counts.get(group) ?? 0,
+  })).filter((opt) => opt.count > 0 || (filter?.values.group ?? []).includes(opt.value));
+}
+
+export function buildFineTypeOptions<T extends CatalogItemWithUpstream>(
+  items: readonly T[],
+  filter: FilterState | undefined,
+  english = false,
+): FineTypeFacetOption[] {
+  const activeGroups = (filter?.values.group ?? []).filter((g): g is MarketMajorGroupId =>
+    (MARKET_MAJOR_GROUP_ORDER as readonly string[]).includes(g),
+  );
+  const scoped = filterExcluding(items, filter, ["type"], true);
+  const counts = new Map<string, number>();
+  for (const item of scoped) {
+    counts.set(item.type, (counts.get(item.type) ?? 0) + 1);
+  }
+  const allowedByGroup =
+    activeGroups.length > 0
+      ? new Set<string>(activeGroups.flatMap((g) => GROUP_FINE_TYPES[g]))
+      : null;
+
+  const selectedTypes = filter?.values.type ?? [];
+  for (const selected of selectedTypes) {
+    if (!counts.has(selected) && (!allowedByGroup || allowedByGroup.has(selected))) {
+      counts.set(selected, 0);
+    }
+  }
+
+  const ordered = [
+    ...MARKET_FINE_TYPE_ORDER.filter((type) => counts.has(type) && (!allowedByGroup || allowedByGroup.has(type))),
+    ...[...counts.keys()].filter(
+      (type) => !(MARKET_FINE_TYPE_ORDER as readonly string[]).includes(type as (typeof MARKET_FINE_TYPE_ORDER)[number]) && (!allowedByGroup || allowedByGroup.has(type)),
+    ),
+  ];
+
+  return ordered.map((type) => ({
+    value: type,
+    label: fineTypeLabel(type, english),
+    group: fineTypeToGroup(type),
+    count: counts.get(type) ?? 0,
+  }));
+}
+
 export function buildCatalogFilters<T extends CatalogItemWithUpstream>(
   catalog: MarketRows<T>,
   quickField = "type",
   english = false,
   filter?: FilterState,
 ): FilterField[] {
+  const typeTitles = Object.fromEntries(MARKET_FINE_TYPE_ORDER.map((type) => [type, fineTypeLabel(type, english)]));
   const fields: { id: string; label: string; titles?: Record<string, string> }[] = [
-    { id: "type", label: english ? "Type" : "资源类型", titles: english ? MARKET_TYPE_EN : MARKET_TYPE_ZH },
+    { id: "type", label: english ? "Type" : "资源类型", titles: typeTitles },
     {
       id: "install",
       label: english ? "Status" : "安装状态",
       titles: english
-        ? { updatable: "Update available", installed: "Installed", not_installed: "Not installed" }
-        : { updatable: "可更新", installed: "已安装", not_installed: "未安装" },
+        ? {
+            updatable: "Update available",
+            installed: "Installed",
+            available: "Bundled · Ready",
+            not_installed: "Not installed",
+          }
+        : {
+            updatable: "可更新",
+            installed: "已安装",
+            available: "随壳内置 · 待安装",
+            not_installed: "未安装",
+          },
     },
     { id: "category", label: english ? "Category" : "分类" },
     { id: "tag", label: english ? "Tag" : "标签" },
     {
       id: "source",
       label: english ? "Source" : "来源",
-      titles: english ? { official: "Official", community: "Community" } : { official: "官方", community: "社区" },
+      titles: english
+        ? { official: "Official", community: "Community", bundled: "Bundled with App" }
+        : { official: "官方", community: "社区", bundled: "随壳内置" },
     },
   ];
-  const hasAnyInstalled =
-    catalog.items.some((item) => Boolean(item.local_status)) || Boolean(filter?.values.install?.length);
+  const hasAnyStatusVariant =
+    catalog.items.some((item) => Boolean(item.local_status) || item.runtimePlugin?.source === "available") ||
+    Boolean(filter?.values.install?.length);
   const taxonomy = catalog.taxonomy?.officialCategories;
 
   return fields
     .map(({ id, label, titles }) => {
-      const scopedItems = filterExcluding(catalog.items, filter, id, true);
+      const scopedItems = filterExcluding(catalog.items, filter, [id], true);
       const counts = new Map<string, number>();
       for (const item of scopedItems) {
         for (const value of new Set(facetValues(item)[id])) {
@@ -246,7 +337,7 @@ export function buildCatalogFilters<T extends CatalogItemWithUpstream>(
       const keys = [...counts.keys()];
       const ordered =
         id === "type"
-          ? [...new Set([...MARKET_TYPE_ORDER.filter((v) => counts.has(v)), ...keys])]
+          ? [...new Set([...MARKET_FINE_TYPE_ORDER.filter((v) => counts.has(v)), ...keys])]
           : id === "install"
             ? [...new Set([...MARKET_INSTALL_ORDER.filter((v) => counts.has(v)), ...keys])]
             : id === "category" && Array.isArray(taxonomy)
@@ -260,7 +351,7 @@ export function buildCatalogFilters<T extends CatalogItemWithUpstream>(
         options: ordered.map((value) => ({ value, label: titles?.[value] ?? value, count: counts.get(value) })),
       };
     })
-    .filter((field) => field.options.length > 0 && (field.id !== "install" || hasAnyInstalled));
+    .filter((field) => field.options.length > 0 && (field.id !== "install" || hasAnyStatusVariant));
 }
 
 export function reconcileCatalogFilter<T extends CatalogItemWithUpstream>(

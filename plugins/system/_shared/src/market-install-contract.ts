@@ -53,6 +53,30 @@ export interface MarketCatalogItem extends Omit<MarketRelease, 'upstream'> {
 
 export type MarketAdoptedType = Exclude<MarketPackageType, 'channel' | 'harness_adapter'>;
 
+export interface MarketUninstallRequest {
+  type: MarketAdoptedType;
+  localId: string;
+  removeBrowsers?: boolean;
+}
+
+export interface MarketUnboundChannelAccount {
+  pluginId: string;
+  accountId: string;
+  label?: string;
+  reassignedToSecretaryId: string | null;
+}
+
+export interface MarketUninstallResult {
+  removed: true;
+  type: MarketAdoptedType;
+  localId: string;
+  /** Whether user data outside the removed copy was preserved, including the identity's browser profiles. */
+  dataPreserved: boolean;
+  alreadyMissing?: true;
+  receiptPending?: true;
+  unboundChannels?: MarketUnboundChannelAccount[];
+}
+
 export interface MarketAdoptedCopy {
   type: MarketAdoptedType;
   localId: string;

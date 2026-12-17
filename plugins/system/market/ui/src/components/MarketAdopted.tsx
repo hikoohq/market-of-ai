@@ -1,32 +1,78 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isEvaluationFeatureEnabled } from "@hikoo-core/ai-law-contracts";
 import {
   Button,
   EmptyState,
   ListDetailLayout,
+  SearchInput,
   StatusBadge,
-  marketTypeName,
   usePaperToast,
   useUiBridge,
   useUiLocale,
   useViewportTier,
   type ListDetailMode,
 } from "@hikoo-core/ai-weaver-ui/react";
-import { assessmentSubjectType, type MarketAdoptedCopy, type MarketPin } from "@hikoo-plugins/system-shared/browser";
+import {
+  assessmentSubjectType,
+  type MarketAdoptedCopy,
+  type MarketCatalogItem,
+  type MarketPin,
+} from "@hikoo-plugins/system-shared/browser";
 import type { useMarketAdopted } from "../useMarketAdopted.js";
 import { errorText } from "../identity-model.js";
 import { pt } from "../i18n.js";
+import {
+  GROUP_FINE_TYPES,
+  MARKET_FINE_TYPE_ORDER,
+  MARKET_MAJOR_GROUP_ORDER,
+  buildInstalledEntries,
+  fineTypeLabel,
+  majorGroupLabel,
+  matchesInstalledStatusFilter,
+  pluginStatusBadge,
+  resolveInstalledFocusMatch,
+  uninstallAdoptedResource,
+  type InstalledEntry,
+  type InstalledStatusFilter,
+  type MarketMajorGroupId,
+  type MarketUnifiedType,
+  type PluginInventory,
+  type ShellToolEntry,
+} from "../plugin-inventory.js";
+import { PluginDetailPanel } from "./BundledPluginDetail.js";
 import { MarketInstallPanel } from "./MarketInstallPanel.js";
+import { OfflinePluginInstallDrawer } from "./OfflinePluginInstallDrawer.js";
+import { TrustedPublishersDrawer } from "./TrustedPublishersDrawer.js";
+
+export interface InstalledFocusRequest {
+  itemId?: string;
+  seq: number;
+}
+
+interface TrustDrawerState {
+  initialPluginId?: string;
+  returnToImport: boolean;
+}
 
 interface Props {
   adopted: ReturnType<typeof useMarketAdopted>;
+  inventory?: PluginInventory;
+  inventoryLoading?: boolean;
+  inventoryLoaded?: boolean;
+  inventoryError?: string;
+  managementAvailable?: boolean;
+  tools?: readonly ShellToolEntry[];
+  catalogItems?: readonly MarketCatalogItem[];
+  focusRequest?: InstalledFocusRequest | null;
   selected?: MarketAdoptedCopy;
   busy: boolean;
-  onPreview: (copy: MarketAdoptedCopy) => void;
-  onClose: () => void;
+  onPreview?: (copy: MarketAdoptedCopy) => void;
+  onClose?: () => void;
   onApplied: () => void;
   onBusy: (busy: boolean) => void;
   onMarket: (pin?: MarketPin) => void;
+  reloadInventory?: () => Promise<void>;
+  refreshCatalog?: (refresh: boolean) => Promise<void>;
   onViewLocalIdentity?: (localId: string) => void;
 }
 
@@ -34,16 +80,71 @@ function isProviderPresetType(type: string | undefined): boolean {
   return type === "provider_preset";
 }
 
-function copyKey(copy: MarketAdoptedCopy): string {
-  return `${copy.type}/${copy.localId}`;
+function entryStatusBadge(
+  entry: InstalledEntry,
+  en: boolean,
+): { tone: "ok" | "waiting" | "error" | "info" | "idle"; label: string } {
+  if (entry.entryKind === "plugin" && entry.plugin) {
+    return pluginStatusBadge(entry.plugin, en, entry.hasUpdate);
+  }
+  if (entry.copy && isProviderPresetType(entry.copy.type)) {
+    return { tone: "idle", label: en ? "Managed locally" : "本机自管" };
+  }
+  if (entry.hasUpdate) {
+    return { tone: "waiting", label: pt("path.card.hasUpdate") };
+  }
+  return { tone: "ok", label: en ? "Up to date" : "已是最新" };
 }
 
-function hasUpgradeAvailable(copy: MarketAdoptedCopy | undefined): boolean {
-  return Boolean(copy && !isProviderPresetType(copy.type) && copy.update);
+function matchesSearch(entry: InstalledEntry, query: string): boolean {
+  if (!query) return true;
+  const tokens = [
+    entry.name,
+    entry.id,
+    entry.type,
+    fineTypeLabel(entry.type, false),
+    fineTypeLabel(entry.type, true),
+    majorGroupLabel(entry.group, false),
+    majorGroupLabel(entry.group, true),
+    entry.copy?.base.id,
+    entry.plugin?.description,
+    ...(entry.plugin?.capabilities ?? []),
+  ];
+  return tokens.filter(Boolean).join(" ").toLocaleLowerCase().includes(query);
+}
+
+function adoptedUninstallConfirmText(copy: MarketAdoptedCopy, en: boolean): string {
+  const display = copy.name ?? copy.localId;
+  if (copy.type === "secretary_template") {
+    return en
+      ? `Uninstall secretary “${display}”? It will be archived and removed from active secretaries; your other data in ~/.hikoo stays untouched.`
+      : `确定卸载秘书「${display}」？该秘书将被归档并移出活跃列表，你在 ~/.hikoo 中的历史资料与其他用户数据不受影响。`;
+  }
+  if (copy.type === "provider_preset") {
+    return en
+      ? `Uninstall provider “${display}”? This removes this local gateway config and revokes its stored credentials; other data in ~/.hikoo stays untouched.`
+      : `确定卸载供应商「${display}」？将移除该网关的本机配置并撤销其关联凭据，你在 ~/.hikoo 中的其他用户数据不受影响。`;
+  }
+  if (copy.type === "mcp") {
+    return en
+      ? `Uninstall MCP “${display}”? This removes this MCP entry and its stored credentials; other data in ~/.hikoo stays untouched.`
+      : `确定卸载 MCP「${display}」？将移除该 MCP 条目配置及其关联凭据，你在 ~/.hikoo 中的其他用户数据不受影响。`;
+  }
+  return en
+    ? `Uninstall “${display}”? This removes this item's local definition/config; your other user data in ~/.hikoo stays untouched.`
+    : `确定卸载「${display}」？将移除该条目在本地的配置文件，你在 ~/.hikoo 中的其他用户数据不受影响。`;
 }
 
 export function MarketAdopted({
   adopted,
+  inventory,
+  inventoryLoading = false,
+  inventoryLoaded = true,
+  inventoryError = "",
+  managementAvailable = true,
+  tools,
+  catalogItems,
+  focusRequest,
   selected,
   busy,
   onPreview,
@@ -51,6 +152,8 @@ export function MarketAdopted({
   onApplied,
   onBusy,
   onMarket,
+  reloadInventory,
+  refreshCatalog,
   onViewLocalIdentity,
 }: Props) {
   const bridge = useUiBridge();
@@ -58,37 +161,204 @@ export function MarketAdopted({
   const en = useUiLocale().startsWith("en");
   const tier = useViewportTier();
   const { copies, loading, error, catalogUnavailable, reload } = adopted;
+
   const [viewMode, setViewMode] = useState<ListDetailMode>("split");
   const [mobileView, setMobileView] = useState<"list" | "detail">("list");
+  const [selectedKey, setSelectedKey] = useState<string | undefined>(() => {
+    if (selected) return `adopted:${selected.type}/${selected.localId}`;
+    const initialItem = focusRequest?.itemId?.trim();
+    if (initialItem && (initialItem.startsWith("plugin:") || initialItem.startsWith("adopted:"))) {
+      return initialItem;
+    }
+    return undefined;
+  });
+  const [groupFilter, setGroupFilter] = useState<"all" | MarketMajorGroupId>("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | MarketUnifiedType>("all");
+  const [statusFilter, setStatusFilter] = useState<InstalledStatusFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [ambiguousNotice, setAmbiguousNotice] = useState<string | null>(null);
   const [showUpgradePreview, setShowUpgradePreview] = useState(false);
-  const [confirmKey, setConfirmKey] = useState<string | null>(null);
+  const [confirmUninstallKey, setConfirmUninstallKey] = useState<string | null>(null);
   const [removeBrowsers, setRemoveBrowsers] = useState(false);
-  const [uninstallingKey, setUninstallingKey] = useState<string | null>(null);
+  const [workingKey, setWorkingKey] = useState<string | null>(null);
+  const [refreshingManual, setRefreshingManual] = useState(false);
 
-  const activeCopy = useMemo(() => {
+  const [importDrawerOpen, setImportDrawerOpen] = useState(false);
+  const [trustDrawer, setTrustDrawer] = useState<TrustDrawerState | null>(null);
+  const [reverifyToken, setReverifyToken] = useState(0);
+  const consumedFocusSeq = useRef<number | null>(null);
+
+  const allEntries = useMemo(
+    () => buildInstalledEntries(inventory, copies, catalogItems, tools),
+    [catalogItems, copies, inventory, tools],
+  );
+
+  // Honor external `selected` prop when passed (compatibility with direct callers/tests).
+  useEffect(() => {
     if (selected) {
-      const matched = copies.find((c) => c.type === selected.type && c.localId === selected.localId);
+      setSelectedKey(`adopted:${selected.type}/${selected.localId}`);
+    }
+  }, [selected]);
+
+  // Honor deep-link / focus itemId selection, waiting for initial data load if needed.
+  useEffect(() => {
+    if (!focusRequest?.itemId) return;
+    if (consumedFocusSeq.current === focusRequest.seq) return;
+    const match = resolveInstalledFocusMatch(allEntries, focusRequest.itemId);
+    if (match.kind === "exact") {
+      consumedFocusSeq.current = focusRequest.seq;
+      setAmbiguousNotice(null);
+      setGroupFilter("all");
+      setTypeFilter("all");
+      setStatusFilter("all");
+      setSearchQuery("");
+      setSelectedKey(match.entry.key);
+      setShowUpgradePreview(false);
+      setViewMode("split");
+      setMobileView("detail");
+      if (match.entry.copy) onPreview?.(match.entry.copy);
+      return;
+    }
+    if (match.kind === "ambiguous") {
+      consumedFocusSeq.current = focusRequest.seq;
+      setGroupFilter("all");
+      setTypeFilter("all");
+      setStatusFilter("all");
+      setSearchQuery(focusRequest.itemId);
+      setSelectedKey(undefined);
+      setShowUpgradePreview(false);
+      setMobileView("list");
+      setAmbiguousNotice(
+        en
+          ? `Multiple installed items match “${focusRequest.itemId}”. Pick the exact item from the list.`
+          : `发现多个名为「${focusRequest.itemId}」的跨类型条目，请从左侧列表中明确选择目标。`,
+      );
+      return;
+    }
+    if (!loading && !inventoryLoading && inventoryLoaded) {
+      consumedFocusSeq.current = focusRequest.seq;
+    }
+  }, [allEntries, en, focusRequest, inventoryLoaded, inventoryLoading, loading, onPreview]);
+
+  const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+
+  const searchAndStatusScoped = useMemo(
+    () =>
+      allEntries.filter((entry) => {
+        if (!matchesInstalledStatusFilter(entry, statusFilter)) return false;
+        return matchesSearch(entry, normalizedQuery);
+      }),
+    [allEntries, normalizedQuery, statusFilter],
+  );
+
+  const groupCounts = useMemo(() => {
+    const map = new Map<MarketMajorGroupId, number>();
+    for (const entry of searchAndStatusScoped) {
+      map.set(entry.group, (map.get(entry.group) ?? 0) + 1);
+    }
+    return map;
+  }, [searchAndStatusScoped]);
+
+  const groupScoped = useMemo(
+    () =>
+      groupFilter === "all"
+        ? searchAndStatusScoped
+        : searchAndStatusScoped.filter((entry) => entry.group === groupFilter),
+    [groupFilter, searchAndStatusScoped],
+  );
+
+  const fineTypeOptions = useMemo(() => {
+    const allowed =
+      groupFilter === "all" ? MARKET_FINE_TYPE_ORDER : GROUP_FINE_TYPES[groupFilter];
+    const counts = new Map<MarketUnifiedType, number>();
+    for (const entry of groupScoped) {
+      counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
+    }
+    return allowed
+      .map((type) => ({
+        value: type,
+        label: fineTypeLabel(type, en),
+        count: counts.get(type) ?? 0,
+      }))
+      .filter((opt) => opt.count > 0 || typeFilter === opt.value);
+  }, [en, groupFilter, groupScoped, typeFilter]);
+
+  const filteredEntries = useMemo(
+    () =>
+      typeFilter === "all"
+        ? groupScoped
+        : groupScoped.filter((entry) => entry.type === typeFilter),
+    [groupScoped, typeFilter],
+  );
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<Exclude<InstalledStatusFilter, "all">, number> = {
+      running: 0,
+      disabled: 0,
+      updatable: 0,
+      error: 0,
+    };
+    for (const entry of allEntries) {
+      if (matchesInstalledStatusFilter(entry, "running")) counts.running += 1;
+      if (matchesInstalledStatusFilter(entry, "disabled")) counts.disabled += 1;
+      if (matchesInstalledStatusFilter(entry, "updatable")) counts.updatable += 1;
+      if (matchesInstalledStatusFilter(entry, "error")) counts.error += 1;
+    }
+    return counts;
+  }, [allEntries]);
+
+  // M5 / UX #1: activeEntry MUST come strictly from filteredEntries so hidden/filtered-out items can never be acted on.
+  const activeEntry = useMemo(() => {
+    if (filteredEntries.length === 0) return undefined;
+    if (selectedKey) {
+      const matched = filteredEntries.find((e) => e.key === selectedKey);
       if (matched) return matched;
     }
-    return copies[0];
-  }, [copies, selected]);
+    if (selected) {
+      const matched = filteredEntries.find((e) => e.key === `adopted:${selected.type}/${selected.localId}`);
+      if (matched) return matched;
+    }
+    if (ambiguousNotice) return undefined;
+    return filteredEntries[0];
+  }, [ambiguousNotice, filteredEntries, selected, selectedKey]);
 
   useEffect(() => {
     setShowUpgradePreview(false);
-    setConfirmKey(null);
+    setConfirmUninstallKey(null);
     setRemoveBrowsers(false);
-  }, [activeCopy?.type, activeCopy?.localId]);
+  }, [activeEntry?.key]);
 
-  const activeIsPreset = isProviderPresetType(activeCopy?.type);
-  const activeCanUpgrade = hasUpgradeAvailable(activeCopy);
-  const previewKey =
-    activeCopy && activeCopy.update && showUpgradePreview && !activeIsPreset
-      ? [activeCopy.type, activeCopy.localId, activeCopy.update.commit, activeCopy.base.commit].join("/")
-      : undefined;
+  const hasFilters =
+    groupFilter !== "all" || typeFilter !== "all" || statusFilter !== "all" || normalizedQuery.length > 0;
+  const clearAllFilters = () => {
+    setGroupFilter("all");
+    setTypeFilter("all");
+    setStatusFilter("all");
+    setSearchQuery("");
+    setAmbiguousNotice(null);
+  };
 
-  const count = error ? 0 : copies.filter((copy) => hasUpgradeAvailable(copy)).length;
-
+  const totalUpdatable = error ? 0 : statusCounts.updatable;
+  const totalErrors = statusCounts.error;
+  const trustedCount = inventory?.trustedPublishers.length ?? 0;
   const evaluationEnabled = isEvaluationFeatureEnabled();
+  const isBusyHere = workingKey !== null;
+  const disabledAll = busy || isBusyHere;
+
+  const handleManualRefresh = async () => {
+    if (refreshingManual || disabledAll) return;
+    setRefreshingManual(true);
+    try {
+      await Promise.all([
+        reload(true),
+        reloadInventory ? reloadInventory() : Promise.resolve(),
+        refreshCatalog ? refreshCatalog(true) : Promise.resolve(),
+      ]);
+    } finally {
+      setRefreshingManual(false);
+    }
+  };
+
   const openCopyEvaluation = (copy: MarketAdoptedCopy) => {
     if (!evaluationEnabled || !bridge) return;
     void bridge
@@ -163,202 +433,341 @@ export function MarketAdopted({
     }
   };
 
-  async function handleUninstall(copy: MarketAdoptedCopy) {
-    if (!bridge || copy.type !== "identity_template" || uninstallingKey) return;
-    const key = copyKey(copy);
-    setUninstallingKey(key);
+  const openPluginModule = (entry: InstalledEntry) => {
+    if (!bridge) return;
+    if (entry.type === "channel") {
+      void bridge
+        .invoke("shell.navigate", {
+          pageId: "written-secretary",
+          section: "secretary",
+          tab: "channels",
+        })
+        .catch(() => undefined);
+    } else if (entry.type === "harness_adapter") {
+      void bridge
+        .invoke("shell.navigate", {
+          pageId: "plugin-hikoo-path-of-ai",
+          tab: "harness",
+        })
+        .catch(() => undefined);
+    }
+  };
+
+  async function handleUninstallAdopted(copy: MarketAdoptedCopy) {
+    if (!bridge || disabledAll) return;
+    const actionKey = `uninstall:adopted:${copy.type}/${copy.localId}`;
+    setWorkingKey(actionKey);
     onBusy(true);
     try {
-      await bridge.invoke("core.identities.remove", { identity: copy.localId, removeBrowsers });
-      await bridge.invoke("market.adopted.forget", { type: copy.type, localId: copy.localId }).catch(() => undefined);
-      setConfirmKey(null);
+      const result = await uninstallAdoptedResource(bridge, copy.type, copy.localId, removeBrowsers);
+      setConfirmUninstallKey(null);
       setRemoveBrowsers(false);
-      if (selected?.localId === copy.localId && selected.type === copy.type) onClose();
-      toast.push({ tone: "ok", text: en ? `Removed local identity “${copy.localId}”.` : `已卸载本机身份「${copy.localId}」。` });
+      if (selected?.localId === copy.localId && selected.type === copy.type) onClose?.();
+      setSelectedKey(undefined);
+      const display = copy.name ?? copy.localId;
+      if (result.receiptPending) {
+        toast.push({
+          tone: "warn",
+          text: en
+            ? `Removed “${display}”, but the local market receipt is still syncing. The list has been refreshed.`
+            : `已卸载「${display}」，本地市场安装记录暂未写回，已刷新列表并将自动收敛。`,
+        });
+      } else if (result.alreadyMissing) {
+        toast.push({
+          tone: "info",
+          text: en
+            ? `“${display}” was already absent locally; cleaned up its market record.`
+            : `「${display}」在本机已不存在，已清理市场安装记录。`,
+        });
+      } else if (copy.type === "identity_template" && (removeBrowsers || result.dataPreserved === false)) {
+        toast.push({
+          tone: "ok",
+          text: en
+            ? `Uninstalled “${display}” and deleted its isolated browser profile. Other data in ~/.hikoo was untouched.`
+            : `已卸载「${display}」并同步删除独立浏览器资料；其余 ~/.hikoo 用户数据不受影响。`,
+        });
+      } else if (copy.type === "secretary_template") {
+        const channelCount = result.unboundChannels?.length ?? 0;
+        toast.push({
+          tone: "ok",
+          text: channelCount > 0
+            ? (en
+                ? `Archived and removed secretary “${display}” (${channelCount} channel binding(s) updated). Other data in ~/.hikoo was untouched.`
+                : `已将秘书「${display}」归档并移出活跃列表（同步处理 ${channelCount} 个关联渠道绑定），其余 ~/.hikoo 用户数据不受影响。`)
+            : (en
+                ? `Archived and removed secretary “${display}” from active list. Other data in ~/.hikoo was untouched.`
+                : `已将秘书「${display}」归档并移出活跃列表，其余 ~/.hikoo 用户数据不受影响。`),
+        });
+      } else {
+        toast.push({
+          tone: "ok",
+          text: en
+            ? `Uninstalled “${display}”. Other user data in ~/.hikoo remains untouched.`
+            : `已卸载「${display}」，~/.hikoo 中的其他用户数据不受影响。`,
+        });
+      }
       onApplied();
     } catch (failure) {
       toast.push({ tone: "error", text: errorText(failure) });
     } finally {
-      setUninstallingKey(null);
+      setWorkingKey(null);
       onBusy(false);
     }
   }
 
-  const activeKey = activeCopy ? copyKey(activeCopy) : null;
-  const confirming = Boolean(activeKey && confirmKey === activeKey);
-  const busyHere = Boolean(activeKey && uninstallingKey === activeKey);
+  const upgradePin =
+    activeEntry?.entryKind === "adopted" && activeEntry.copy && !isProviderPresetType(activeEntry.copy.type)
+      ? activeEntry.copy.update
+      : activeEntry?.entryKind === "plugin" && activeEntry.hasUpdate
+        ? activeEntry.marketPin
+        : undefined;
 
-  const detail = !activeCopy ? (
-    <EmptyState
-      center
-      title={en ? "Select an installed resource" : "选择左侧已安装条目查看详情"}
-      text={
-        evaluationEnabled
-          ? (en ? "Review version status, upgrades, evaluations, and local actions." : "可在此查看版本状态、升级差异、发起评测或管理本机副本。")
-          : (en ? "Review version status, upgrades, and local actions." : "可在此查看版本状态、升级差异或管理本机副本。")
+  const previewKey =
+    activeEntry && upgradePin && showUpgradePreview
+      ? [activeEntry.key, upgradePin.commit, activeEntry.version].join("/")
+      : undefined;
+
+  const renderDetail = () => {
+    if (!activeEntry) {
+      if (allEntries.length > 0 && filteredEntries.length === 0) {
+        return (
+          <EmptyState
+            center
+            title={en ? "No matching installed items" : "当前筛选下无匹配条目"}
+            text={en ? "Adjust or clear filters on the left to inspect and manage installed items." : "请调整或清除左侧筛选条件后再查看或操作已安装条目。"}
+            actions={
+              hasFilters ? (
+                <Button size="small" onClick={clearAllFilters}>
+                  {en ? "Clear filters" : "清除筛选"}
+                </Button>
+              ) : undefined
+            }
+          />
+        );
       }
-    />
-  ) : showUpgradePreview && activeCanUpgrade && activeCopy.update ? (
-    <MarketInstallPanel
-      key={previewKey}
-      pin={activeCopy.update}
-      subjectMeta={{ id: activeCopy.update.id, name: activeCopy.name, type: activeCopy.type }}
-      initialLocalId={activeCopy.localId}
-      versions={[]}
-      active
-      onSelect={() => undefined}
-      onCancel={() => setShowUpgradePreview(false)}
-      onInstalled={() => {
-        setShowUpgradePreview(false);
-        onApplied();
-      }}
-      onBusy={onBusy}
-      onViewLocalIdentity={onViewLocalIdentity}
-    />
-  ) : (
-    <section className="market-inspector" aria-label={activeCopy.name ?? activeCopy.base.id}>
-      {tier === "mobile" && (
-        <div className="market-mobile-back">
-          <Button size="small" variant="quiet" onClick={() => setMobileView("list")}>
-            ← {en ? "List" : "返回列表"}
-          </Button>
-        </div>
-      )}
-      <div className="market-adopted-detail-head">
-        <h2>{activeCopy.name ?? activeCopy.base.id}</h2>
-        <div className="market-adopted-detail-badges">
-          <StatusBadge tone="idle">{marketTypeName(activeCopy.type, en)}</StatusBadge>
-          {activeIsPreset ? (
-            <StatusBadge tone="idle">{en ? "Managed locally" : "本机自管"}</StatusBadge>
-          ) : activeCanUpgrade ? (
-            <StatusBadge tone="waiting">{pt("path.card.hasUpdate")}</StatusBadge>
-          ) : (
-            <StatusBadge tone="ok">{en ? "Up to date" : "已是最新"}</StatusBadge>
-          )}
-        </div>
-      </div>
+      return (
+        <EmptyState
+          center
+          title={en ? "Select an installed item" : "选择左侧已安装条目查看详情"}
+          text={
+            en
+              ? "Manage runtime plugins (enable, disable, update, roll back, uninstall) and all adopted templates, skills, MCP tools, and presets."
+              : "统一管理 9 类已安装组件：启停、更新、回滚或卸载运行时插件，以及升级、查看与卸载模板和工具副本。"
+          }
+        />
+      );
+    }
 
-      <dl className="market-adopted-detail-meta">
-        <dt>{en ? "Local copy" : "本机副本"}</dt>
-        <dd><code>{activeCopy.localId}</code></dd>
-        <dt>{en ? "Installed version" : "当前版本"}</dt>
-        <dd className="market-num">
-          v{activeCopy.base.version}
-          {activeCanUpgrade && activeCopy.update && <> → v{activeCopy.update.version}</>}
-        </dd>
-        <dt>{en ? "Market source" : "市场来源"}</dt>
-        <dd><code>{activeCopy.base.id}</code></dd>
-      </dl>
+    if (showUpgradePreview && upgradePin) {
+      return (
+        <MarketInstallPanel
+          key={previewKey}
+          pin={upgradePin}
+          subjectMeta={{
+            id: upgradePin.id,
+            name: activeEntry.name,
+            type: activeEntry.type === "system_plugin" ? undefined : activeEntry.type,
+          }}
+          initialLocalId={activeEntry.copy?.localId}
+          versions={[]}
+          active
+          onSelect={() => undefined}
+          onCancel={() => setShowUpgradePreview(false)}
+          onInstalled={() => {
+            setShowUpgradePreview(false);
+            onApplied();
+          }}
+          onBusy={onBusy}
+          onViewLocalIdentity={onViewLocalIdentity}
+        />
+      );
+    }
 
-      {activeIsPreset && (
-        <p className="market-field-note">
-          {en
-            ? "Provider presets are installed once and maintained locally in Gate of AI without upstream upgrades."
-            : "供应商预设仅装一次，安装后即作为你在万径通中自行维护的网关，不随上游升级。"}
-        </p>
-      )}
+    if (activeEntry.entryKind === "plugin" && activeEntry.plugin) {
+      return (
+        <PluginDetailPanel
+          key={activeEntry.key}
+          plugin={activeEntry.plugin}
+          tool={activeEntry.tool}
+          managementAvailable={managementAvailable}
+          busy={disabledAll}
+          hasUpdate={activeEntry.hasUpdate}
+          updateVersion={activeEntry.updateVersion}
+          onBusy={onBusy}
+          onChanged={onApplied}
+          onClose={() => setSelectedKey(undefined)}
+          onMobileBack={tier === "mobile" ? () => setMobileView("list") : undefined}
+          onUpgrade={activeEntry.hasUpdate && activeEntry.marketPin ? () => setShowUpgradePreview(true) : undefined}
+          onOpenModule={
+            activeEntry.type === "channel" || activeEntry.type === "harness_adapter"
+              ? () => openPluginModule(activeEntry)
+              : undefined
+          }
+          onOpenDiscover={activeEntry.marketPin ? () => onMarket(activeEntry.marketPin) : undefined}
+        />
+      );
+    }
 
-      <div className="market-actions">
-        {activeCanUpgrade && (
-          <Button
-            size="small"
-            variant="primary"
-            disabled={busy || !!error}
-            onClick={() => setShowUpgradePreview(true)}
-          >
-            {pt("path.adopted.preview")}
-          </Button>
-        )}
-        {activeIsPreset && (
-          <Button
-            size="small"
-            variant="primary"
-            disabled={busy}
-            onClick={() => openLocalResource(activeCopy)}
-          >
-            {en ? "Manage in Gate of AI ↗" : "前往万径通查看 ↗"}
-          </Button>
-        )}
-        {!activeIsPreset && (bridge || (activeCopy.type === "identity_template" && onViewLocalIdentity)) && (
-          <Button
-            size="small"
-            variant={activeCanUpgrade ? "quiet" : "primary"}
-            disabled={busy}
-            onClick={() => openLocalResource(activeCopy)}
-          >
-            {activeCopy.type === "identity_template"
-              ? (en ? "Configure in Path of AI" : "前往命途查看")
-              : activeCopy.type === "group_template"
-                ? (en ? "View in Templates" : "前往模板页查看")
-                : activeCopy.type === "secretary_template"
-                  ? (en ? "View in Secretary" : "前往秘书页查看")
-                  : (en ? "Open in Hand of AI" : "前往 AI之手 查看")}
-          </Button>
-        )}
-        {evaluationEnabled && assessmentSubjectType(activeCopy.base.id) && (
-          <Button
-            size="small"
-            variant="quiet"
-            disabled={busy}
-            onClick={() => openCopyEvaluation(activeCopy)}
-          >
-            {en ? "Evaluate" : "评测"}
-          </Button>
-        )}
-        <Button
-          size="small"
-          variant="quiet"
-          disabled={busy}
-          onClick={() => onMarket((!activeIsPreset && activeCopy.update) || activeCopy.base)}
-        >
-          {en ? "Open in Market" : "在市场查看"}
-        </Button>
-        {activeCopy.type === "identity_template" && bridge && !confirming && (
-          <Button
-            size="small"
-            variant="quiet"
-            disabled={busy}
-            onClick={() => {
-              setRemoveBrowsers(false);
-              setConfirmKey(activeKey);
-            }}
-          >
-            {en ? "Uninstall" : "卸载"}
-          </Button>
-        )}
-      </div>
+    const activeCopy = activeEntry.copy!;
+    const activeIsPreset = isProviderPresetType(activeCopy.type);
+    const activeCanUpgrade = Boolean(!activeIsPreset && activeCopy.update);
+    const badge = entryStatusBadge(activeEntry, en);
+    const confirmingHere = confirmUninstallKey === activeEntry.key;
+    const uninstallActionKey = `uninstall:adopted:${activeCopy.type}/${activeCopy.localId}`;
 
-      {confirming && (
-        <div className="market-uninstall-confirm market-adopted-confirm">
-          <label className="market-check">
-            <input
-              type="checkbox"
-              checked={removeBrowsers}
-              disabled={busyHere}
-              onChange={(e) => setRemoveBrowsers(e.target.checked)}
-            />
-            <span>{en ? "Also delete browser profile (kept locally by default)" : "同时删除浏览器资料（默认保留本机资料目录）"}</span>
-          </label>
-          <div className="market-installed-actions">
-            <Button size="small" variant="danger" busy={busyHere} onClick={() => void handleUninstall(activeCopy)}>
-              {en ? "Confirm" : "确认卸载"}
+    return (
+      <section className="market-inspector" aria-label={activeCopy.name ?? activeCopy.base.id}>
+        {tier === "mobile" && (
+          <div className="market-mobile-back">
+            <Button size="small" variant="quiet" onClick={() => setMobileView("list")}>
+              ← {en ? "List" : "返回列表"}
             </Button>
+          </div>
+        )}
+        <div className="market-adopted-detail-head">
+          <h2>{activeCopy.name ?? activeCopy.base.id}</h2>
+          <div className="market-adopted-detail-badges">
+            <StatusBadge tone="idle">{fineTypeLabel(activeCopy.type, en)}</StatusBadge>
+            <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+          </div>
+        </div>
+
+        <dl className="market-adopted-detail-meta">
+          <dt>{en ? "Local copy" : "本机副本"}</dt>
+          <dd><code>{activeCopy.localId}</code></dd>
+          <dt>{en ? "Installed version" : "当前版本"}</dt>
+          <dd className="market-num">
+            v{activeCopy.base.version}
+            {activeCanUpgrade && activeCopy.update && <> → v{activeCopy.update.version}</>}
+          </dd>
+          <dt>{en ? "Market source" : "市场来源"}</dt>
+          <dd><code>{activeCopy.base.id}</code></dd>
+        </dl>
+
+        {activeIsPreset && (
+          <p className="market-field-note">
+            {en
+              ? "Provider presets are installed once and maintained locally in Gate of AI without upstream upgrades."
+              : "供应商预设仅装一次，安装后即作为你在万径通中自行维护的网关，不随上游升级。"}
+          </p>
+        )}
+
+        <div className="market-actions">
+          {activeCanUpgrade && (
+            <Button
+              size="small"
+              variant="primary"
+              disabled={disabledAll || !!error}
+              onClick={() => setShowUpgradePreview(true)}
+            >
+              {pt("path.adopted.preview")}
+            </Button>
+          )}
+          {activeIsPreset && (
+            <Button
+              size="small"
+              variant="primary"
+              disabled={disabledAll}
+              onClick={() => openLocalResource(activeCopy)}
+            >
+              {en ? "Manage in Gate of AI ↗" : "前往万径通查看 ↗"}
+            </Button>
+          )}
+          {!activeIsPreset && (bridge || (activeCopy.type === "identity_template" && onViewLocalIdentity)) && (
+            <Button
+              size="small"
+              variant={activeCanUpgrade ? "quiet" : "primary"}
+              disabled={disabledAll}
+              onClick={() => openLocalResource(activeCopy)}
+            >
+              {activeCopy.type === "identity_template"
+                ? (en ? "Configure in Path of AI" : "前往命途查看")
+                : activeCopy.type === "group_template"
+                  ? (en ? "View in Templates" : "前往模板页查看")
+                  : activeCopy.type === "secretary_template"
+                    ? (en ? "View in Secretary" : "前往秘书页查看")
+                    : (en ? "Open in Hand of AI" : "前往 AI之手 查看")}
+            </Button>
+          )}
+          {evaluationEnabled && assessmentSubjectType(activeCopy.base.id) && (
             <Button
               size="small"
               variant="quiet"
-              disabled={busyHere}
+              disabled={disabledAll}
+              onClick={() => openCopyEvaluation(activeCopy)}
+            >
+              {en ? "Evaluate" : "评测"}
+            </Button>
+          )}
+          <Button
+            size="small"
+            variant="quiet"
+            disabled={disabledAll}
+            onClick={() => onMarket((!activeIsPreset && activeCopy.update) || activeCopy.base)}
+          >
+            {en ? "Open in Discover" : "在发现页查看"}
+          </Button>
+          {bridge && !confirmingHere && (
+            <Button
+              size="small"
+              variant="quiet"
+              disabled={disabledAll}
+              data-action="installed-adopted-uninstall"
               onClick={() => {
                 setRemoveBrowsers(false);
-                setConfirmKey(null);
+                setConfirmUninstallKey(activeEntry.key);
               }}
             >
-              {en ? "Cancel" : "取消"}
+              {en ? "Uninstall" : "卸载"}
             </Button>
-          </div>
+          )}
         </div>
-      )}
-    </section>
-  );
+
+        {confirmingHere && (
+          <div className="market-uninstall-confirm market-adopted-confirm" role="alert">
+            <span>{adoptedUninstallConfirmText(activeCopy, en)}</span>
+            {activeCopy.type === "identity_template" && (
+              <label className="market-check">
+                <input
+                  type="checkbox"
+                  checked={removeBrowsers}
+                  disabled={workingKey === uninstallActionKey}
+                  onChange={(e) => setRemoveBrowsers(e.target.checked)}
+                />
+                <span>
+                  {en
+                    ? "Also delete isolated browser profile (kept locally by default)"
+                    : "同时删除独立浏览器资料（默认保留本机资料目录）"}
+                </span>
+              </label>
+            )}
+            <div className="market-installed-actions">
+              <Button
+                size="small"
+                variant="danger"
+                busy={workingKey === uninstallActionKey}
+                data-action="installed-confirm-uninstall"
+                onClick={() => void handleUninstallAdopted(activeCopy)}
+              >
+                {en ? "Confirm uninstall" : "确认卸载"}
+              </Button>
+              <Button
+                size="small"
+                variant="quiet"
+                disabled={workingKey === uninstallActionKey}
+                onClick={() => {
+                  setRemoveBrowsers(false);
+                  setConfirmUninstallKey(null);
+                }}
+              >
+                {en ? "Cancel" : "取消"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  };
 
   return (
     <div className="paper-scroll-body sp-market-market">
@@ -366,69 +775,260 @@ export function MarketAdopted({
         <ListDetailLayout
           workbench
           splitShare={tier === "tablet" ? 40 : 34}
-          mode={copies.length > 0 ? viewMode : "list"}
+          mode={allEntries.length > 0 ? viewMode : "list"}
           onModeChange={setViewMode}
           mobileView={mobileView}
-          listTitle={pt("path.tab.adopted")}
-          listCount={copies.length}
+          listTitle={en ? "Installed Plugins & Resources" : "已安装插件与资源"}
+          listCount={
+            allEntries.length === filteredEntries.length
+              ? allEntries.length
+              : `${filteredEntries.length}/${allEntries.length}`
+          }
+          listHeadingContent={
+            allEntries.length > 0 ? (
+              <div className="market-taxonomy-bars">
+                <div className="sp-market-type-bar market-major-group-bar" role="group" aria-label={en ? "Major groups" : "大类分组"}>
+                  <button
+                    type="button"
+                    className="sp-market-type-pill market-major-pill"
+                    aria-pressed={groupFilter === "all"}
+                    onClick={() => {
+                      setGroupFilter("all");
+                      setTypeFilter("all");
+                    }}
+                  >
+                    <span>{en ? "All" : "全部"}</span>
+                    <span className="sp-market-type-count market-num">{searchAndStatusScoped.length}</span>
+                  </button>
+                  {MARKET_MAJOR_GROUP_ORDER.map((group) => {
+                    const count = groupCounts.get(group) ?? 0;
+                    if (count === 0 && groupFilter !== group) return null;
+                    return (
+                      <button
+                        key={group}
+                        type="button"
+                        className="sp-market-type-pill market-major-pill"
+                        aria-pressed={groupFilter === group}
+                        onClick={() => {
+                          if (groupFilter === group) {
+                            setGroupFilter("all");
+                            setTypeFilter("all");
+                          } else {
+                            setGroupFilter(group);
+                            setTypeFilter("all");
+                          }
+                        }}
+                      >
+                        <span>{majorGroupLabel(group, en)}</span>
+                        <span className="sp-market-type-count market-num">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {fineTypeOptions.length > 1 && (
+                  <div className="sp-market-type-bar market-fine-type-bar" role="group" aria-label={en ? "Fine categories" : "细分品类"}>
+                    <button
+                      type="button"
+                      className="sp-market-type-pill"
+                      aria-pressed={typeFilter === "all"}
+                      onClick={() => setTypeFilter("all")}
+                    >
+                      <span>{groupFilter === "all" ? (en ? "All types" : "全部品类") : (en ? "All in group" : "本组全部")}</span>
+                      <span className="sp-market-type-count market-num">{groupScoped.length}</span>
+                    </button>
+                    {fineTypeOptions.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className="sp-market-type-pill"
+                        aria-pressed={typeFilter === opt.value}
+                        onClick={() => setTypeFilter(typeFilter === opt.value ? "all" : opt.value)}
+                      >
+                        <span>{opt.label}</span>
+                        <span className="sp-market-type-count market-num">{opt.count}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : undefined
+          }
+          listToolbar={
+            allEntries.length > 0 ? (
+              <div className="market-installed-toolbar">
+                <SearchInput
+                  className="market-installed-search"
+                  value={searchQuery}
+                  onChange={(next) => {
+                    setSearchQuery(next);
+                    if (ambiguousNotice) setAmbiguousNotice(null);
+                  }}
+                  placeholder={en ? "Search installed plugins, local IDs, capabilities…" : "搜索已安装插件、本地 ID 或能力…"}
+                />
+                <div className="market-status-pills" role="group" aria-label={en ? "Status filter" : "状态筛选"}>
+                  <button
+                    type="button"
+                    className="sp-market-type-pill"
+                    aria-pressed={statusFilter === "all"}
+                    onClick={() => setStatusFilter("all")}
+                  >
+                    <span>{en ? "All status" : "全部状态"}</span>
+                  </button>
+                  {(
+                    [
+                      ["running", en ? "Active" : "运行中"],
+                      ["updatable", en ? "Updatable" : "可更新"],
+                      ["disabled", en ? "Disabled" : "已停用"],
+                      ["error", en ? "Errors" : "异常"],
+                    ] as const
+                  ).map(([code, label]) => {
+                    const count = statusCounts[code];
+                    if (count === 0 && statusFilter !== code) return null;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        className="sp-market-type-pill"
+                        aria-pressed={statusFilter === code}
+                        onClick={() => setStatusFilter(statusFilter === code ? "all" : code)}
+                      >
+                        <span>{label}</span>
+                        <span className="sp-market-type-count market-num">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : undefined
+          }
           listActions={
             <>
-              {count > 0 && <StatusBadge tone="waiting">{pt("path.adopted.count", { count })}</StatusBadge>}
-              <Button size="small" busy={loading} disabled={busy} onClick={() => void reload(true)}>
+              {totalErrors > 0 && (
+                <StatusBadge tone="error">
+                  {en ? `${totalErrors} error(s)` : `${totalErrors} 项异常`}
+                </StatusBadge>
+              )}
+              {totalUpdatable > 0 && (
+                <StatusBadge tone="waiting">{pt("path.adopted.count", { count: totalUpdatable })}</StatusBadge>
+              )}
+              {managementAvailable && bridge && (
+                <>
+                  <Button
+                    size="small"
+                    variant="quiet"
+                    disabled={disabledAll}
+                    data-action="open-offline-import"
+                    onClick={() => setImportDrawerOpen(true)}
+                  >
+                    {en ? "Import package" : "离线签名包导入"}
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="quiet"
+                    disabled={disabledAll}
+                    data-action="open-trusted-keys"
+                    onClick={() => setTrustDrawer({ returnToImport: false })}
+                  >
+                    {trustedCount > 0
+                      ? (en ? `Trusted keys (${trustedCount})` : `信任公钥 (${trustedCount})`)
+                      : (en ? "Trusted keys" : "信任公钥")}
+                  </Button>
+                </>
+              )}
+              <Button
+                size="small"
+                busy={loading || inventoryLoading || refreshingManual}
+                disabled={disabledAll}
+                onClick={() => void handleManualRefresh()}
+              >
                 {pt("path.adopted.refresh")}
               </Button>
             </>
           }
           list={
             <>
-              {(error || catalogUnavailable) && (
-                <p className="market-issue" role="alert">
-                  {error || pt("path.adopted.unavailable")}
+              {!managementAvailable && (
+                <p className="market-field-note market-standalone-note" role="status">
+                  {en
+                    ? "Runtime plugin management is only available in the main Hikoo window's Plugins & Market center."
+                    : "运行时插件管理（启停/回滚/离线导入/公钥）仅在 Hikoo 主窗口的「插件与市场」中心可用。"}
                 </p>
               )}
-              {!copies.length && !loading && (
+              {ambiguousNotice && (
+                <p className="market-protected-note market-standalone-note" role="status">
+                  {ambiguousNotice}
+                </p>
+              )}
+              {(error || inventoryError || catalogUnavailable) && (
+                <p className="market-issue" role="alert">
+                  {error || inventoryError || pt("path.adopted.unavailable")}
+                </p>
+              )}
+              {!allEntries.length && !loading && !inventoryLoading && (
                 <EmptyState
                   center
                   title={pt("path.adopted.empty")}
-                  actions={<Button onClick={() => onMarket()}>{pt("path.tab.market")}</Button>}
+                  actions={<Button onClick={() => onMarket()}>{en ? "Discover Plugins & Market" : "前往发现页"}</Button>}
                 />
               )}
-              {copies.length > 0 && (
-                <ul className="market-adopted-copies" aria-label={pt("path.tab.adopted")}>
-                  {copies.map((copy) => {
-                    const key = copyKey(copy);
-                    const isSelected = activeKey === key;
-                    const upgradable = hasUpgradeAvailable(copy);
+              {allEntries.length > 0 && filteredEntries.length === 0 && (
+                <EmptyState
+                  center
+                  title={en ? "No matching installed items" : "没有匹配的已安装条目"}
+                  actions={
+                    hasFilters ? (
+                      <Button size="small" onClick={clearAllFilters}>
+                        {en ? "Clear filters" : "清除筛选"}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              )}
+              {filteredEntries.length > 0 && (
+                <ul className="market-adopted-copies" aria-label={en ? "Installed plugins and resources" : "已安装插件与资源"}>
+                  {filteredEntries.map((entry) => {
+                    const isSelected = activeEntry?.key === entry.key;
+                    const badge = entryStatusBadge(entry, en);
+                    const selectRow = () => {
+                      if (disabledAll) return;
+                      setAmbiguousNotice(null);
+                      setSelectedKey(entry.key);
+                      if (entry.copy) onPreview?.(entry.copy);
+                      setMobileView("detail");
+                      if (viewMode === "list") setViewMode("split");
+                    };
                     return (
                       <li
-                        key={key}
-                        tabIndex={busy ? -1 : 0}
+                        key={entry.key}
+                        tabIndex={disabledAll ? -1 : 0}
                         className={isSelected ? "is-selected" : undefined}
                         aria-current={isSelected ? "true" : undefined}
-                        onClick={() => {
-                          if (busy) return;
-                          onPreview(copy);
-                          setMobileView("detail");
-                          if (viewMode === "list") setViewMode("split");
-                        }}
+                        data-installed-key={entry.key}
+                        onClick={selectRow}
                         onKeyDown={(event) => {
-                          if (busy || (event.key !== "Enter" && event.key !== " ")) return;
+                          if (disabledAll || (event.key !== "Enter" && event.key !== " ")) return;
                           event.preventDefault();
-                          onPreview(copy);
-                          setMobileView("detail");
-                          if (viewMode === "list") setViewMode("split");
+                          selectRow();
                         }}
                       >
                         <div>
-                          <strong>{copy.name ?? copy.base.id}</strong>
+                          <strong>
+                            {entry.name}
+                            {entry.protectedCore && (
+                              <span className="market-core-pill">{en ? "Core" : "核心"}</span>
+                            )}
+                          </strong>
                           <p className="market-num">
-                            {marketTypeName(copy.type, en)} · <code>{copy.localId}</code> · v{copy.base.version}
-                            {upgradable && copy.update && <> → v{copy.update.version}</>}
+                            {fineTypeLabel(entry.type, en)} · <code>{entry.id}</code> · v{entry.version}
+                            {entry.hasUpdate && entry.updateVersion && <> → v{entry.updateVersion}</>}
                           </p>
                         </div>
-                        {upgradable && (
-                          <StatusBadge tone="waiting">{pt("path.card.hasUpdate")}</StatusBadge>
-                        )}
+                        <div className="market-adopted-detail-badges">
+                          <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+                          {entry.hasUpdate && badge.tone !== "waiting" && (
+                            <StatusBadge tone="waiting">{pt("path.card.hasUpdate")}</StatusBadge>
+                          )}
+                        </div>
                       </li>
                     );
                   })}
@@ -436,9 +1036,48 @@ export function MarketAdopted({
               )}
             </>
           }
-          detail={detail}
+          detail={renderDetail()}
         />
       </div>
+
+      <OfflinePluginInstallDrawer
+        open={importDrawerOpen}
+        reverifyToken={reverifyToken}
+        onClose={() => setImportDrawerOpen(false)}
+        onInstalled={(installedPluginId) => {
+          onApplied();
+          if (installedPluginId) {
+            clearAllFilters();
+            setSelectedKey(`plugin:${installedPluginId}`);
+            setViewMode("split");
+            setMobileView("detail");
+          }
+        }}
+        onRequestTrustPublisher={(pluginId) => {
+          setImportDrawerOpen(false);
+          setTrustDrawer({ initialPluginId: pluginId, returnToImport: true });
+        }}
+      />
+
+      <TrustedPublishersDrawer
+        open={trustDrawer !== null}
+        inventory={inventory}
+        initialPluginId={trustDrawer?.initialPluginId}
+        returnToImport={trustDrawer?.returnToImport ?? false}
+        onClose={() => {
+          const shouldReturn = trustDrawer?.returnToImport ?? false;
+          setTrustDrawer(null);
+          if (shouldReturn) setImportDrawerOpen(true);
+        }}
+        onChanged={async () => {
+          if (reloadInventory) await reloadInventory();
+        }}
+        onTrustedForImport={() => {
+          setTrustDrawer(null);
+          setImportDrawerOpen(true);
+          setReverifyToken((n) => n + 1);
+        }}
+      />
     </div>
   );
 }

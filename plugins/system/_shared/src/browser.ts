@@ -3,6 +3,7 @@ export * from './market-contribution.js';
 export * from './market-identity-types.js';
 export * from './market-install-contract.js';
 export * from './market-mcp-types.js';
+export { compareVersion } from './market-semver.js';
 export * from './market-skill-types.js';
 export * from './market-template-purpose.js';
 export * from './market-template-types.js';

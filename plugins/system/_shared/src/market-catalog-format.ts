@@ -3,7 +3,10 @@ import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { failedPrecondition } from '@hikoo-core/ai-law-contracts';
 import { communityReleaseSchema, communityRevocationsSchema, z, type CommunityMaterial } from '@hikoo-core/ai-tide-core';
+import { compareText, compareVersion, isMarketReleaseVersion } from './market-semver.js';
 import { sealedSkillEntry } from './market-skill-types.js';
+
+export { compareText, compareVersion } from './market-semver.js';
 
 const DEFAULT_MARKET_REPO = 'hikoohq/market-of-ai';
 const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -33,11 +36,7 @@ function resourceId(categories: Readonly<Record<string, string>>) {
 export const packageId = resourceId(categoryType);
 export const judgeId = resourceId({ judges: 'judge' });
 const catalogId = resourceId(catalogTypes);
-const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*))?$/;
-export const version = z.string().refine(value => {
-  const parts = semver.exec(value);
-  return !!parts && !parts[4]?.split('.').some(p => /^0\d+$/.test(p));
-}, 'version 必须是 Market 发行版本');
+export const version = z.string().refine(isMarketReleaseVersion, 'version 必须是 Market 发行版本');
 export const pinSchema = z.object({ id: packageId, version, commit: fullCommit });
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const skillUpstreamSchema = z.looseObject({ repository: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i),
@@ -121,7 +120,6 @@ export function requireCatalog(ok: unknown, message: string): asserts ok {
   }
 }
 export function hash(value: string | Buffer) { return createHash('sha256').update(value).digest('hex'); }
-export function compareText(a: string, b: string) { return a < b ? -1 : a === b ? 0 : 1; }
 export function lockedPin({ id, version, commit_sha, content_sha256 }: Dependency): Dependency {
   // The publisher hashes these four keys in precisely this order.
   return { id, version, commit_sha, content_sha256 };
@@ -130,20 +128,6 @@ export function releaseKey(row: { id: string; version: string }) { return row.id
 export function packageDigest(files: MarketPackageFile[], lock: Dependency[]) {
   const entries = [...files].sort((a, b) => compareText(a.path, b.path)).map(f => [f.path, f.mode, hash(f.bytes)]);
   return hash(JSON.stringify(['agora-package-v1', hash(JSON.stringify(entries)), lock.map(lockedPin)]));
-}
-export function compareVersion(a: string, b: string): number {
-  const ap = semver.exec(a)!, bp = semver.exec(b)!;
-  const numeric = (x: string, y: string) => x.length - y.length || compareText(x, y);
-  for (let i = 1; i <= 3; i++) { const delta = numeric(ap[i], bp[i]); if (delta) return delta; }
-  if (!ap[4] || !bp[4]) return Number(!ap[4]) - Number(!bp[4]);
-  const x = ap[4].split('.'), y = bp[4].split('.');
-  for (let i = 0; i < Math.min(x.length, y.length); i++) {
-    if (x[i] === y[i]) continue;
-    const xn = /^\d+$/.test(x[i]), yn = /^\d+$/.test(y[i]);
-    if (xn && yn) return numeric(x[i], y[i]);
-    return xn === yn ? compareText(x[i], y[i]) : xn ? -1 : 1;
-  }
-  return x.length - y.length;
 }
 export function withdrawn(row: { id: string; version: string }, events: Rollback[]) {
   return events.some(e => e.id === row.id && compareVersion(row.version, e.to_version) > 0 && compareVersion(row.version, e.from_version) <= 0);
