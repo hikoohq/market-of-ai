@@ -208,7 +208,7 @@ export class LarkService {
       const { auth, skip } = await prepare();
       if (skip) return { delivered: true as const, externalMessageIds: [] };
       return this.api.sendDelivery({ ...auth, signal }, { ...input, replyToExternalId: matchedReply }, async () => {
-        if ((await prepare()).skip) throw failedPrecondition("该 Lark 群聊仅允许回复已有消息。");
+        await prepare();
       });
     });
   }
@@ -351,15 +351,20 @@ export class LarkService {
     await this.saveConfig({ allowedSenders, bindings });
   }
 
-  private checkPairingCode(message: LarkInboundMessage, code: string) {
+  private checkPairingCode(message: LarkInboundMessage, code: string): boolean {
     const pairing = this.activePairing();
-    if (!pairing) return;
+    if (!pairing) return false;
     this.remember(message);
-    if (pairing.session.code === code) return pairing;
+    if (pairing.session.code === code) {
+      this.pairing = undefined;
+      this.changed();
+      return true;
+    }
     if (++pairing.failures === 3) {
       this.pairing = undefined;
       this.changed();
     }
+    return false;
   }
 
   private async pairPrivate(message: LarkInboundMessage, code: string, signal: AbortSignal): Promise<void> {
@@ -368,7 +373,6 @@ export class LarkService {
       if (signal.aborted || (this.findSender(senderOpenId)?.privateChatId === chatId && this.bindings.find(chatId))
         || !this.checkPairingCode(message, code)) return false;
       await this.saveSender(senderOpenId, chatId);
-      this.pairing = undefined;
       this.changed(true);
       return true;
     });
@@ -377,26 +381,44 @@ export class LarkService {
 
   private async pairGroup(message: LarkInboundMessage, code: string, signal: AbortSignal): Promise<void> {
     const { chatId, senderOpenId } = message;
-    const request = await this.withConfig(() => {
-      if (signal.aborted || (this.bindings.find(chatId) && this.findSender(senderOpenId))) return;
-      const pairing = this.checkPairingCode(message, code);
-      if (pairing) return { pairing, auth: this.requireCredentials(signal) };
-    });
-    if (!request) return;
-    const label = (await this.outbound.run(() => this.api.getChatName({ ...request.auth, signal }, chatId)))
-      ?? "飞书群 " + chatId.slice(-6);
-    const paired = await this.withConfig(async () => {
-      if (signal.aborted || this.activePairing() !== request.pairing) return false;
-      const { bindings, allowedSenders } = this.config;
+    const step = await this.withConfig(async () => {
+      if (signal.aborted) return;
+      const hasBinding = Boolean(this.bindings.find(chatId));
+      const hadSender = Boolean(this.findSender(senderOpenId));
+      if (hasBinding && hadSender) {
+        if (this.activePairing()?.session.code === code) {
+          this.remember(message);
+          this.pairing = undefined;
+          this.changed();
+        }
+        return;
+      }
+      const auth = hasBinding ? undefined : this.requireCredentials(signal);
+      if (!this.checkPairingCode(message, code)) return;
+      if (auth) return { hadSender, auth };
       await this.saveConfig({
-        bindings: this.bindings.find(chatId) ? bindings : [...bindings, { externalChatId: chatId, label, target: { kind: "secretary" } }],
-        allowedSenders: this.findSender(senderOpenId) ? allowedSenders : [...allowedSenders, { openId: senderOpenId, pairedAt: new Date().toISOString() }],
+        allowedSenders: [...this.config.allowedSenders, { openId: senderOpenId, pairedAt: new Date().toISOString() }],
       });
-      this.pairing = undefined;
       this.changed(true);
-      return true;
+      return true as const;
     });
-    if (paired) this.notify(message, "群聊配对成功，可以 @我 发送消息了。", signal);
+    if (!step) return;
+    if (step !== true) {
+      const label = (await this.api.getChatName({ ...step.auth, signal }, chatId)) ?? "飞书群 " + chatId.slice(-6);
+      const paired = await this.withConfig(async () => {
+        const sender = this.findSender(senderOpenId);
+        if (signal.aborted || (step.hadSender && !sender)) return false;
+        const { bindings, allowedSenders } = this.config;
+        await this.saveConfig({
+          bindings: this.bindings.find(chatId) ? bindings : [...bindings, { externalChatId: chatId, label, target: { kind: "secretary" } }],
+          allowedSenders: sender ? allowedSenders : [...allowedSenders, { openId: senderOpenId, pairedAt: new Date().toISOString() }],
+        });
+        this.changed(true);
+        return true;
+      });
+      if (!paired) return;
+    }
+    this.notify(message, "群聊配对成功，可以 @我 发送消息了。", signal);
   }
 
   private remember({ messageId, eventId, chatId }: LarkInboundMessage): void {
@@ -414,9 +436,9 @@ export class LarkService {
     if (group && !this.bot?.botOpenId) await this.ensureBotInfo(signal);
     const botOpenId = this.bot?.botOpenId;
     if (signal.aborted || senderOpenId === botOpenId || (group && !botOpenId)) return;
-    const { text, media, mentionsBot } = parseInboundContent(message, group ? botOpenId : undefined);
+    const { text, media, mentionsBot, plainPost } = parseInboundContent(message, group ? botOpenId : undefined);
     if (group && (!mentionsBot || (!text && !media.length))) return;
-    const canPair = message.messageType === "text" || (group && message.messageType === "post" && !media.length);
+    const canPair = message.messageType === "text" || (group && plainPost);
     const command = canPair ? text.match(PAIR_COMMAND) : null;
     if (command) {
       const code = command[1];

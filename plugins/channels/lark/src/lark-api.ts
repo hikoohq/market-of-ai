@@ -9,7 +9,7 @@ import { failedPrecondition, invalidArgument, isVortexError, unavailable, Vortex
 import { z, type ZodType } from "@hikoo-core/ai-tide-core";
 import type { ChannelDeliverInput, LarkTestResponse } from "./types.js";
 import { LARK_MEDIA_HOSTS } from "./contract.js";
-import type { LarkInboundMessage } from "./transport.js";
+import type { LarkInboundMessage, LarkMention } from "./transport.js";
 
 const TOKEN_RENEWAL_MS = 300_000;
 const MAX_TEXT_UNITS = 4000;
@@ -70,7 +70,6 @@ const postSchema = z.object({
     tag: z.string(), text: z.string().optional(), href: z.string().optional(),
     user_id: z.string().optional(), user_name: z.string().optional(),
     image_key: z.string().optional(), file_key: z.string().optional(), file_name: z.string().optional(),
-    language: z.string().optional(),
   }))),
 });
 const contentRecord = z.record(z.string(), z.unknown());
@@ -82,21 +81,24 @@ function parseContent(content?: string): unknown {
 
 export function parseInboundContent(message: LarkInboundMessage, botOpenId?: string) {
   const { messageType, mentions = [] } = message;
-  const content = contentRecord.safeParse(parseContent(message.content)).data ?? {};
+  const content = messageType === "text" && message.text !== undefined
+    ? {} : contentRecord.safeParse(parseContent(message.content)).data ?? {};
   const byKey = new Map(mentions.filter(mention => mention.key).map(mention => [mention.key, mention]));
-  const botMentionKeys = new Set(mentions.filter(({ key, openId }) =>
-    botOpenId && key && key !== "@_all" && openId === botOpenId).map(({ key }) => key));
-  let mentionsBot = botMentionKeys.size > 0;
+  const isBot = (mention?: LarkMention) => Boolean(botOpenId && mention && mention.key !== "@_all" && mention.openId === botOpenId);
+  let mentionsBot = mentions.some(isBot);
   const keys = botOpenId ? [...byKey.keys()].sort((a, b) => b.length - a.length) : [];
-  const placeholders = keys.length ? new RegExp(keys.map(key => key.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&")).join("|"), "g") : undefined;
+  const placeholders = keys.length ? new RegExp(keys.map(key =>
+    key.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&") + (/^@_user_\d+$/.test(key) ? "(?!\\d)" : "")).join("|"), "g") : undefined;
   const cleanText = (text: string) => placeholders ? text.replace(placeholders, key => {
-    if (botMentionKeys.has(key)) return "";
-    const name = byKey.get(key)?.name?.trim();
+    const mention = byKey.get(key);
+    if (isBot(mention)) return "";
+    const name = mention?.name?.trim();
     return name ? "@" + name : key;
   }) : text;
 
   let text = message.text ?? (messageType === "text" && typeof content.text === "string" ? content.text : "");
   text = cleanText(text);
+  let plainPost = false;
   const media: InboundMedia[] = [];
   if (messageType === "image" || messageType === "audio" || messageType === "file" || messageType === "media") {
     const key = messageType === "image" ? content.image_key : content.file_key;
@@ -113,18 +115,19 @@ export function parseInboundContent(message: LarkInboundMessage, botOpenId?: str
       post = postSchema.safeParse(value).data;
     }
     if (post) {
+      plainPost = !post.title?.trim() && post.content.every(paragraph => paragraph.every(element => element.tag === "text" || element.tag === "at"));
       const paragraphs = post.content.map(paragraph => paragraph.map(element => {
         switch (element.tag) {
           case "at": {
             const userId = element.user_id;
-            if (userId && (userId === botOpenId || botMentionKeys.has(userId))) {
+            const mention = userId ? byKey.get(userId) ?? mentions.find(({ openId, userId: id, unionId }) =>
+              userId === openId || userId === id || userId === unionId) : undefined;
+            if ((userId && userId === botOpenId) || isBot(mention)) {
               mentionsBot = true;
               return "";
             }
-            const mention = userId && (byKey.get(userId) ?? mentions.find(({ openId, userId: id, unionId }) =>
-              userId === openId || userId === id || userId === unionId));
-            const name = (mention && mention.name?.trim()) || element.user_name?.trim();
-            return name ? "@" + name : (mention && mention.key) || element.text || "";
+            const name = mention?.name?.trim() || element.user_name?.trim();
+            return name ? "@" + name : mention?.key || element.text || "";
           }
           case "a": {
             const { text, href } = element;
@@ -147,7 +150,7 @@ export function parseInboundContent(message: LarkInboundMessage, botOpenId?: str
       text = [post.title && cleanText(post.title), ...paragraphs].filter(line => line?.trim()).join("\n");
     }
   }
-  return { text: text.trim(), mentionsBot, media };
+  return { text: text.trim(), mentionsBot, media, plainPost };
 }
 
 export class LarkApi {
