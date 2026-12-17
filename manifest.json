@@ -3354,7 +3354,7 @@
       "type": "secretary_template",
       "market_group": "people",
       "name": "秘书（猫猫 · 大圣女 · 大肥鱼）",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "owner_github": "official",
       "summary": "旗舰研发组配套秘书：主用猫猫，跨厂商候补大圣女 → 大肥鱼，负责与用户对齐需求、编排项目组、巡检与独立验真。",
       "categories": [
@@ -3373,7 +3373,9 @@
       },
       "dependencies": {
         "identity_templates": [
-          "identity-templates/neko"
+          "identity-templates/neko",
+          "identity-templates/saintess",
+          "identity-templates/whale-max"
         ]
       },
       "entrypoints": {
@@ -3381,16 +3383,28 @@
         "readme": "readme.md"
       },
       "path": "secretary-templates/neko-secretary",
-      "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
-      "updated_at": "2026-12-16T16:36:25+08:00",
+      "commit_sha": "1733a1e721b662c5e1ea8690e927ec86d24ce470",
+      "updated_at": "2026-12-17T11:35:45-05:00",
       "source": "official",
-      "content_sha256": "a5827aaa2acd6e362d907402ecfd51f660871d7783ba9eb3dd637757c4431900",
+      "content_sha256": "85b47d1d9128e2d953a33ec01e397ae6526eed0c4f7796b6676694f5dc9c1711",
       "dependency_lock": [
         {
           "id": "identity-templates/neko",
           "version": "1.0.1",
           "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
           "content_sha256": "9cd98cc08d88bbaeb10a5323716bed7080f17121174206f9007eeaa8573d5b13"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "fb8d9e1b218456aa47f78d8eac56ce37e7fe7d93b24cdf8872f0a065c927a241"
+        },
+        {
+          "id": "identity-templates/whale-max",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
         }
       ]
     },
@@ -6541,6 +6555,37 @@
       "source": "official"
     },
     {
+      "id": "secretary-templates/neko-secretary",
+      "version": "1.0.2",
+      "path": "secretary-templates/neko-secretary",
+      "commit_sha": "1733a1e721b662c5e1ea8690e927ec86d24ce470",
+      "content_sha256": "85b47d1d9128e2d953a33ec01e397ae6526eed0c4f7796b6676694f5dc9c1711",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "9cd98cc08d88bbaeb10a5323716bed7080f17121174206f9007eeaa8573d5b13"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "fb8d9e1b218456aa47f78d8eac56ce37e7fe7d93b24cdf8872f0a065c927a241"
+        },
+        {
+          "id": "identity-templates/whale-max",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.3.17"
+      },
+      "source": "official"
+    },
+    {
       "id": "skills/agent-browser",
       "version": "1.0.0",
       "path": "skills/agent-browser",
@@ -6676,7 +6721,7 @@
     }
   ],
   "rollbacks": [],
-  "catalog_revision": 7,
-  "head_sha": "57a620074940f9b21bce73612569ad4aee4de069",
-  "generated_at": "2026-12-17T01:33:52-05:00"
+  "catalog_revision": 8,
+  "head_sha": "1733a1e721b662c5e1ea8690e927ec86d24ce470",
+  "generated_at": "2026-12-17T11:35:45-05:00"
 }
