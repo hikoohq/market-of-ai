@@ -34,6 +34,7 @@ function groupForm(fields: Partial<GroupForm['fields']> = {}): GroupForm {
 
 async function fixture(t: TestContext, type: TemplateType = 'group_template', base?: VerifiedMarketPackage) {
   const home = await temporaryHome(t);
+  const publishedIdentities = base?.manifest.dependencies.identity_templates ?? dependencies;
   const state: { native?: Document; exportError?: Error; uploadUrl: string; origin: string } = { uploadUrl: hosted('a'), origin };
   const exports: string[] = [];
   const uploads: unknown[] = [];
@@ -49,7 +50,7 @@ async function fixture(t: TestContext, type: TemplateType = 'group_template', ba
     const { endpoint, body, bodyFile, responseFile } = params as {
       endpoint: string; body?: { data_uri: string }; bodyFile?: string; responseFile?: string;
     };
-    if (endpoint === 'market.submissions.templateIdentities') return { status: 200, body: { identity_templates: dependencies } };
+    if (endpoint === 'market.submissions.templateIdentities') return { status: 200, body: { identity_templates: publishedIdentities } };
     if (endpoint === 'market.avatars.upload') {
       uploads.push(body?.data_uri);
       return { status: 200, body: { url: state.uploadUrl } };
@@ -69,7 +70,8 @@ async function fixture(t: TestContext, type: TemplateType = 'group_template', ba
   const templates = new MarketTemplates(home, { templateBase: async () => { assert.ok(base); return base; } }, host);
   if (base) {
     await writeJsonAtomic(receiptPath(home), { schemaVersion: 2, packages: {}, templateInstances: {
-      [templateReceiptKey(type, localId)]: templateReceipt(base, type, localId, { [dependencies[0]]: 'reviewer-local' }),
+      [templateReceiptKey(type, localId)]: templateReceipt(base, type, localId,
+        Object.fromEntries(publishedIdentities.map(id => [id, id.split('/').at(-1) + '-local']))),
     } });
   }
   await mkdir(join(home, 'avatars'));
@@ -77,9 +79,9 @@ async function fixture(t: TestContext, type: TemplateType = 'group_template', ba
   return { home, host, templates, publication: new MarketTemplatePublication(home, host, type, templates), state, exports, uploads, previews };
 }
 
-function groupRelease(fields: Document) {
+function groupRelease(fields: Document, identities = dependencies) {
   return fixtureRelease('c'.repeat(40), { id: 'group-templates/team', type: 'group_template', name: group.name,
-    market_group: 'people', dependencies: { identity_templates: dependencies }, entrypoints: { group: 'group.json' },
+    market_group: 'people', dependencies: { identity_templates: identities }, entrypoints: { group: 'group.json' },
   }, { 'group.json': JSON.stringify({ ...group, ...fields }) });
 }
 
@@ -112,6 +114,46 @@ test('select reads a local group once and keeps publishable draft avatars as ref
   ]);
   assert.deepEqual(f.exports, ['market.templates.export']);
   assert.deepEqual(f.uploads, []);
+});
+
+test('publishing and revising an adopted group keep fallback policy, chain and portable hints', async t => {
+  const fallback = { mode: 'auto', maxWaitHours: 2 };
+  const lead = { ...seat('lead'), identityHint: { name: 'Reviewer' }, fallbackIdentities: ['backup'],
+    fallbackIdentityHints: { backup: { model: 'opus', reasoningEffort: 'max' } } };
+  const base = groupRelease({ fallback: { mode: 'prompt', maxWaitHours: 3 }, members: [lead] }, [...dependencies, 'identity-templates/backup']);
+  const f = await fixture(t, 'group_template', base);
+  const hint = { model: 'opus', reasoningEffort: 'high' };
+  f.state.native = { ...group, fallback, members: [{ ...lead, identity: 'reviewer-local', fallbackIdentities: ['backup-local'],
+    fallbackIdentityHints: { 'backup-local': hint } }] };
+  const { form } = await f.publication.select(localId);
+  await f.publication.preview({ ...form, license: 'MIT' });
+  const published = f.previews[0].template;
+  const updated = { ...lead, fallbackIdentityHints: { backup: hint } };
+  assert.deepEqual([published.fallback, published.members], [fallback, [updated]]);
+
+  const copy = { resourceType: 'group_template' as const, localId };
+  const preview = await f.templates.contributionPreview(copy);
+  const changes = preview.changes.filter(change => change.selectable && ['fallback', 'members'].includes(change.path[0]));
+  const exported = await f.templates.contributionExport(copy, preview.previewId, changes.map(change => change.id));
+  assert.deepEqual(Object.fromEntries(exported.changes.map(({ path, after }) => [path[0], after])), { fallback, members: [updated] });
+});
+
+test('secretary contributions validate the chain after applying the selected subset to the approved template', async t => {
+  const base = fixtureRelease('c'.repeat(40), { id: 'secretary-templates/review', type: 'secretary_template', name: 'Secretary',
+    market_group: 'people', dependencies: { identity_templates: [...dependencies, 'identity-templates/backup'] },
+    entrypoints: { secretary: 'secretary.json' } }, { 'secretary.json': JSON.stringify({ name: 'Secretary', identity: 'reviewer',
+    fallbackIdentities: ['identity-templates/backup'] }) });
+  const f = await fixture(t, 'secretary_template', base);
+  f.state.native = { name: 'Secretary', identity: 'backup-local', fallbackIdentities: ['reviewer-local'] };
+  const copy = { resourceType: 'secretary_template' as const, localId };
+  const preview = await f.templates.contributionPreview(copy);
+  const primary = preview.changes.find(change => change.path[0] === 'identity')!;
+  const fallback = preview.changes.find(change => change.path[0] === 'fallbackIdentities')!;
+  assert.ok(primary.selectable && fallback.selectable);
+  await assert.rejects(f.templates.contributionExport(copy, preview.previewId, [primary.id]), { code: 'TEMPLATE_EXPORT_UNSAFE' });
+  const exported = await f.templates.contributionExport(copy, preview.previewId, [primary.id, fallback.id]);
+  assert.deepEqual(Object.fromEntries(exported.changes.map(({ path, after }) => [path[0], after])),
+    { identity: 'backup', fallbackIdentities: ['reviewer'] });
 });
 
 test('secretary selection retains legacy inline avatars until preview uploads them', async t => {

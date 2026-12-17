@@ -53,6 +53,10 @@ const modelChoice = z.discriminatedUnion('mode', [
 const identityBinding = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('install-new') }),
   z.strictObject({ mode: z.literal('use-existing'), localId: hikooIdSchema }),
+  z.strictObject({ mode: z.literal('new-bind'), harnessId: hikooIdSchema, supply: supply.optional(),
+    modelChoice: modelChoice.optional(), reasoningEffortChoice: nonEmptyStringSchema.nullable().optional() }),
+  z.strictObject({ mode: z.literal('pending') }),
+  z.strictObject({ mode: z.literal('omit') }),
 ]);
 const previewSchema = pinSchema.extend({
   options: z.strictObject({

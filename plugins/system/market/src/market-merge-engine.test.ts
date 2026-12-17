@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { PluginHostBridge } from '@hikoo-core/ai-law-contracts';
-import { lockedPin, type MarketInstallOptions, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
+import { lockedPin, templateReceiptKey, type MarketInstallOptions, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 import { MarketInstaller } from './market-install.js';
 import { threeWayMerge } from './market-merge-engine.js';
 import { fixtureCatalog, fixtureRelease, pin } from './testing/catalog.js';
@@ -123,7 +123,8 @@ test('shared tool copies require an explicit operation target and keep each pare
   }
   const v1 = identity('1.0.0'), v2 = identity('2.0.0'), group1 = group(v1), group2 = group(v2);
   const host = { async callCapability(_: string, method: string, params: unknown) {
-    if (method === 'harnesses.list') return { harnesses: [{ id: 'codex-cli', targetId: 'codex-cli', name: 'Codex', available: true }] };
+    if (method === 'harnesses.list') return { harnesses: [{ id: 'codex-cli', targetId: 'codex-cli', name: 'Codex', available: true,
+      defaultModel: 'codex-default' }] };
     if (method === 'gateways.list') return { gateways: [] };
     return ownerRpc(home, method, params);
   } } as PluginHostBridge;
@@ -138,9 +139,16 @@ test('shared tool copies require an explicit operation target and keep each pare
   await mkdir(localNotes, { recursive: true });
   await writeFile(join(localNotes, 'SKILL.md'), 'Local notes');
   await apply(tool, { localIds: { [tool.id]: 'notes-2' } });
-  await apply(v1, identityOptions(v1.id));
-  await apply(group1, { identityBindings: { [v1.id]: { mode: 'use-existing', localId: 'lead' } },
-    keepExisting: [tool.id], localIds: { [tool.id]: 'notes' } });
+  await apply(group1, { identityBindings: { [v1.id]: { mode: 'new-bind', harnessId: 'codex-cli', modelChoice: { mode: 'engine-default' } } },
+    localIds: { [tool.id]: 'notes-2' } });
+  // The two owners enter the upgrade with different established bindings for the same Skill.
+  const parentPath = join(home, 'templates/groups/team.json');
+  const receiptPath = join(home, 'market', 'installations.json');
+  const receipts = JSON.parse(await readFile(receiptPath, 'utf8'));
+  const parentV1 = JSON.parse(await readFile(parentPath, 'utf8'));
+  receipts.templateInstances[templateReceiptKey('group_template', 'team')].bindings[tool.id] = 'notes';
+  await writeFile(receiptPath, JSON.stringify(receipts));
+  await writeFile(parentPath, JSON.stringify({ ...parentV1, sharedTools: notes }));
   const conflict = await installer.preview(pin(group2));
   const issue = conflict.issues.find(issue => issue.code === 'MARKET_COPY_REQUIRED');
   assert.deepEqual([conflict.ready, issue?.packageId, issue?.field, issue?.localIdOptions], [false, tool.id, 'localId', ['notes', 'notes-2']]);

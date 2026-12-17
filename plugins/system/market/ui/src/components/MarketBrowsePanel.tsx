@@ -59,11 +59,19 @@ export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: bool
     : item.type === "identity_template" && typeof item.compat?.target_id === "string" ? item.compat.target_id : undefined;
   let facts: Array<string | undefined> = [];
   if (profile?.kind === "identity_template") {
-    facts = [harnessLabels[profile.harness] ?? profile.harness, profile.model, profile.reasoning_effort,
-      en ? profile.tool_count + " tools" : profile.tool_count + " 个工具"];
+    facts = [
+      harnessLabels[profile.harness] ?? profile.harness,
+      profile.model,
+      profile.reasoning_effort,
+      profile.tool_count > 0 ? (en ? `${profile.tool_count} tools` : `${profile.tool_count} 个工具`) : undefined,
+    ];
   } else if (profile?.kind === "group_template") {
-    facts = [en ? profile.member_count + " members" : profile.member_count + " 人编制",
-      profile.lead_name && (en ? "Lead " : "负责人 ") + profile.lead_name];
+    const cleanLead = profile.lead_name?.replace(/\{identity\}/g, "").trim();
+    facts = [
+      en ? `${profile.member_count} roles` : `${profile.member_count} 个岗位`,
+      cleanLead && `${en ? "Lead " : "负责人 "}${cleanLead}`,
+      profile.patrol_enabled ? (en ? "Scheduled patrol" : "定时巡检") : undefined,
+    ];
   } else if (harness) {
     facts = [harnessLabels[harness] ?? harness];
   } else if (item.originKind === "runtime" && item.runtimePlugin?.capabilities?.length) {

@@ -1,12 +1,41 @@
 import { resolveIdentityNameTemplate } from '@hikoo-core/ai-law-contracts';
 import type { Document } from '@hikoo-core/ai-scroll-spec';
-import { fields, text, type MarketInstallOptions, type MarketPreviewPackage, type MarketSecretaryGovernance,
+import { fields, text, type MarketFallbackPolicy, type MarketIdentityHintView, type MarketInstallOptions, type MarketPreviewPackage, type MarketSecretaryGovernance,
   type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 
 const list = (value: unknown) => Array.isArray(value) ? value : [];
 const strings = (value: unknown) => list(value).filter((value): value is string => typeof value === 'string');
 const references = (value: unknown) => list(value).map(fields).flatMap(row =>
   typeof row.kind === 'string' && typeof row.id === 'string' ? [{ kind: row.kind, id: row.id }] : []);
+
+export function describeFallback(value: unknown): MarketFallbackPolicy | undefined {
+  const { mode, maxWaitHours } = fields(value);
+  const policy: MarketFallbackPolicy = {};
+  if (mode === 'prompt' || mode === 'auto') policy.mode = mode;
+  if (typeof maxWaitHours === 'number' && Number.isFinite(maxWaitHours) && maxWaitHours >= 0) policy.maxWaitHours = maxWaitHours;
+  return Object.keys(policy).length ? policy : undefined;
+}
+
+export function describeIdentityHint(value: unknown): MarketIdentityHintView | undefined {
+  const hint = fields(value);
+  const view: MarketIdentityHintView = {};
+  for (const key of ['name', 'harness', 'model', 'reasoningEffort'] as const) {
+    const value = text(hint[key]);
+    if (value) view[key] = value;
+  }
+  return Object.keys(view).length ? view : undefined;
+}
+
+export function describeIdentityChain(source: Document) {
+  const identityHint = describeIdentityHint(source.identityHint);
+  const fallbackIdentities = strings(source.fallbackIdentities);
+  const fallbackIdentityHints = Object.fromEntries(Object.entries(fields(source.fallbackIdentityHints)).flatMap(([id, value]) => {
+    const hint = describeIdentityHint(value);
+    return hint ? [[id, hint]] : [];
+  }));
+  return { ...(identityHint && { identityHint }), ...(fallbackIdentities.length && { fallbackIdentities }),
+    ...(Object.keys(fallbackIdentityHints).length && { fallbackIdentityHints }) };
+}
 
 export function instanceView<T extends { baseDocument?: Document; bindings?: Document; dependencyLock?: unknown; installedFor?: string }>(
   { baseDocument: _base, bindings: _bindings, dependencyLock: _lock, installedFor: _install, ...view }: T,
@@ -48,6 +77,7 @@ export function describePackage(pkg: MarketPreviewPackage, source: Document, pac
       const lanes = list(idle.lanes).map(fields).flatMap(lane => typeof lane.id === 'string'
         ? [{ id: lane.id, name: text(lane.name), memberIds: strings(lane.memberIds) }] : []);
       pkg.groupSource = { description, leadMemberId: text(source.leadMemberId), rules: text(source.rules), sharedTools: references(source.sharedTools),
+        fallback: describeFallback(source.fallback),
         members: list(source.members).map(fields).flatMap(member => {
           if (typeof member.id !== 'string' || typeof member.name !== 'string') return [];
           const overrideName = text(member.overrideName);
@@ -67,6 +97,7 @@ export function describePackage(pkg: MarketPreviewPackage, source: Document, pac
             resolvedName,
             role: text(member.role),
             identity,
+            ...describeIdentityChain(member),
             harness,
             instructions: text(member.instructions),
             tools: references(member.tools),
@@ -82,9 +113,10 @@ export function describePackage(pkg: MarketPreviewPackage, source: Document, pac
       const identity = findIdentityPackage(id);
       const name = text(source.name);
       const resolvedName = name
-        ? resolveIdentityNameTemplate(name, identity?.name, [id, text(source.harness)])
+        ? resolveIdentityNameTemplate(name, identity?.name ?? describeIdentityHint(source.identityHint)?.name, [id, text(source.harness)])
         : undefined;
       pkg.secretarySource = { name, resolvedName, description: description ?? text(source.bio),
+        identity: id, ...describeIdentityChain(source), fallback: describeFallback(source.fallback),
         avatar: text(source.avatar) ?? identity?.identitySource?.avatar, soul: text(source.soul), memory: text(source.memory),
         dispatchOnly: typeof source.dispatchOnly === 'boolean' ? source.dispatchOnly : undefined,
         patrolIntervalMinutes: typeof source.patrolIntervalMinutes === 'number' ? source.patrolIntervalMinutes : undefined,

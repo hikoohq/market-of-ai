@@ -18,9 +18,12 @@ export async function checkModel(host: PluginHostBridge, currentValue: string | 
     if (!protocols) result = unavailable;
     else if (!protocols.length) result = { status: 'unsupported', reasonCode: 'GATEWAY_PROTOCOL_MISMATCH' };
     else {
-      const response = await host.callCapability<CanRunModelResult>('gateway', 'gateways.canRunModel',
-        { gatewayId, modelId: targetValue, protocol: protocols[0] }).catch(() => undefined);
-      result = response && ['supported', 'unsupported', 'unknown'].includes(response.status) ? response : unavailable;
+      const responses = await Promise.all(protocols.map(async protocol => {
+        const response = await host.callCapability<CanRunModelResult>('gateway', 'gateways.canRunModel',
+          { gatewayId, modelId: targetValue, protocol }).catch(() => undefined);
+        return response && ['supported', 'unsupported', 'unknown'].includes(response.status) ? response : unavailable;
+      }));
+      result = responses.find(row => row.status === 'supported') ?? responses.find(row => row.status === 'unknown') ?? responses[0];
     }
   } else if (caps?.modelOverride === false) {
     result = { status: 'unsupported', reasonCode: 'HARNESS_MODEL_OVERRIDE_UNSUPPORTED' };
@@ -37,14 +40,46 @@ export async function checkModel(host: PluginHostBridge, currentValue: string | 
       : result.status === 'unknown' ? `无法确认当前绑定是否支持模型「${targetValue}」。` : undefined };
 }
 
+export function supportedReasoningEfforts(modelEfforts?: readonly string[], engineEfforts?: readonly string[]) {
+  if (!modelEfforts) return engineEfforts && [...engineEfforts];
+  return engineEfforts ? modelEfforts.filter(effort => engineEfforts.some(engine => engine.toLowerCase() === effort.toLowerCase())) : [...modelEfforts];
+}
+
+const effortRanks: Readonly<Record<string, number>> = { off: 0, none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 };
+const effortRank = (effort: string) => Object.hasOwn(effortRanks, effort.toLowerCase()) ? effortRanks[effort.toLowerCase()] : undefined;
+
+export function clampReasoningEffort(requested: string | undefined, supported: readonly string[] | undefined) {
+  if (!requested || !supported) return { value: requested, clamped: false };
+  const exact = supported.find(value => value.toLowerCase() === requested.toLowerCase());
+  if (exact) return { value: exact, clamped: false };
+  const rank = effortRank(requested);
+  if (rank === undefined) return { clamped: false };
+  const levels = supported.flatMap(value => {
+    const rank = effortRank(value);
+    return rank === undefined ? [] : [{ value, rank }];
+  }).sort((a, b) => b.rank - a.rank);
+  const nearest = levels.find(level => level.rank <= rank) ?? levels.at(-1);
+  return { value: nearest?.value, clamped: nearest !== undefined };
+}
+
+export function modelMatchScore(actual?: string, expected?: string) {
+  const a = actual?.trim().toLowerCase(), b = expected?.trim().toLowerCase();
+  if (!a || !b) return 0;
+  if (a === b) return 2;
+  const bare = a.split('/').at(-1);
+  return bare && bare === b.split('/').at(-1) ? 1 : 0;
+}
+
 export function checkReasoningEffort(currentValue: string | undefined, targetValue: string | undefined,
-  caps?: AdapterCapabilities): MarketCompatFieldCheck & { supportedValues?: string[] } {
+  caps?: AdapterCapabilities, modelEfforts?: readonly string[]): MarketCompatFieldCheck & { supportedValues?: string[] } {
   if (!targetValue) return { status: 'supported', reasonCode: 'REASONING_EFFORT_CLEARED', currentValue, targetValue };
-  const supportedValues = caps?.reasoningEfforts;
-  if (!supportedValues?.length) return { status: 'unknown', reasonCode: 'HARNESS_REASONING_EFFORTS_UNDECLARED', currentValue, targetValue,
+  const supportedValues = supportedReasoningEfforts(modelEfforts, caps?.reasoningEfforts);
+  if (!supportedValues) return { status: 'unknown', reasonCode: 'HARNESS_REASONING_EFFORTS_UNDECLARED', currentValue, targetValue,
     message: '当前引擎未声明可选推理强度。' };
-  const supported = supportedValues.includes(targetValue);
+  const supported = supportedValues.some(effort => effort.toLowerCase() === targetValue.toLowerCase());
   return { status: supported ? 'supported' : 'unsupported', reasonCode: supported ? 'HARNESS_REASONING_EFFORT_MATCH' : 'HARNESS_REASONING_EFFORT_MISS',
-    currentValue, targetValue, supportedValues: [...supportedValues],
-    message: supported ? undefined : `当前引擎不支持推理强度「${targetValue}」。` };
+    currentValue, targetValue, supportedValues,
+    message: supported ? undefined : supportedValues.length
+      ? `所选模型不支持思考档位「${targetValue}」，可用档位为 ${supportedValues.join('、')}。`
+      : '所选模型不支持设置思考档位。' };
 }

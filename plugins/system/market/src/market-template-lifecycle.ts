@@ -8,7 +8,7 @@ import {
   type GatewayChoiceSource, type Installations, type McpValue, type TemplateContribution, type TemplateContributionPreview,
   type TemplateCopy, type TemplateFieldChange, type TemplateInstanceReceipt, type TemplateType,
 } from '@hikoo-plugins/system-shared';
-import { exportMarketTemplate } from './market-resource-adapters.js';
+import { exportMarketTemplate, hasSelfFallback, templateSeats } from './market-resource-adapters.js';
 import { instanceView } from './market-package-view.js';
 
 const stale = () => error('LOCAL_RESOURCE_CHANGED', '本机副本或安装记录在预览后发生变化，请重新预览。');
@@ -35,6 +35,7 @@ function bindingsFor(state: Installations, row: TemplateInstanceReceipt, base: V
 function localTemplate(type: TemplateType, native: Document, approved: Document, bindings: Record<string, string>) {
   const document = publicTemplate(type, native), hidden = new Set<string>();
   function portableIdentity(value: unknown, before: unknown, field: string) {
+    if (typeof value === 'string' && typeof before === 'string' && bindings[identityMarketId(before)] === value) return before;
     const matches = Object.entries(bindings).filter(([, localId]) => localId === value);
     if (matches.length === 1) {
       const reference = matches[0][0];
@@ -43,14 +44,27 @@ function localTemplate(type: TemplateType, native: Document, approved: Document,
     hidden.add(field);
     return hiddenText;
   }
-  if (type === 'secretary_template') document.identity = portableIdentity(native.identity, approved.identity, 'identity');
+  function portableChain(member: Document, before: Document, group: boolean) {
+    if (member.identity !== undefined || before.identity !== undefined) {
+      member.identity = portableIdentity(member.identity, before.identity, group ? 'members' : 'identity');
+    }
+    if (!Array.isArray(member.fallbackIdentities)) return member;
+    const prior = Array.isArray(before.fallbackIdentities) ? before.fallbackIdentities : [];
+    const hints = member.fallbackIdentityHints as Record<string, unknown> | undefined;
+    const fallbacks = member.fallbackIdentities.map((id: string, index: number) => [id,
+      portableIdentity(id, prior[index], group ? 'members' : 'fallbackIdentities')] as const);
+    member.fallbackIdentities = fallbacks.map(([, id]) => id);
+    if (hints) {
+      member.fallbackIdentityHints = Object.fromEntries(fallbacks.flatMap(([localId, upstreamId]) =>
+        Object.hasOwn(hints, localId) ? [[upstreamId, hints[localId]]] : []));
+      if (!group && hidden.has('fallbackIdentities')) hidden.add('fallbackIdentityHints');
+    }
+    return member;
+  }
+  if (type === 'secretary_template') portableChain(document, approved, false);
   if (type === 'group_template' && Array.isArray(document.members)) {
-    const prior = new Map((Array.isArray(approved.members) ? approved.members : []).map((row: Document) => [row.id, row.identity]));
-    document.members = document.members.map((member: Document) => {
-      const before = prior.get(member.id);
-      if (before === undefined && member.identity === undefined) return member;
-      return { ...member, identity: portableIdentity(member.identity, before, 'members') };
-    });
+    const prior = new Map((Array.isArray(approved.members) ? approved.members : []).map((row: Document) => [row.id, row]));
+    document.members = document.members.map((member: Document) => portableChain(member, prior.get(member.id) ?? {}, true));
   }
   return { document, hidden };
 }
@@ -167,11 +181,12 @@ export class MarketTemplates {
     const allowed = new Set(preview.changes.filter(change => change.selectable).map(change => change.id)), chosen = new Set(selected);
     if (!chosen.size || selected.some(id => !allowed.has(id))) throw error('TEMPLATE_EXPORT_UNSAFE', '请选择可公开的改动。');
     const exported = changes.filter(change => chosen.has(fingerprint(change.path)));
-    if (local.type === 'group_template' && exported.some(change => change.path[0] === 'members' || change.path[0] === 'leadMemberId')) {
-      const proposed = { ...local.approved };
-      for (const change of exported) assignTemplateValue(proposed, change.path[0], change.after);
+    const proposed = { ...local.approved };
+    for (const change of exported) assignTemplateValue(proposed, change.path[0], change.after);
+    if (local.type === 'group_template' && exported.some(change => change.path[0] === 'members' || change.path[0] === 'leadMemberId'))
       checkLead(proposed);
-    }
+    if (templateSeats(local.type, proposed).some(hasSelfFallback))
+      throw error('TEMPLATE_EXPORT_UNSAFE', '所选改动会使替补身份与主身份重复，请一并选择对应的主备变更。');
     return { schema: 'hikoo-template-contribution-v1', resource_type: local.type, market_id: local.instance.marketId,
       local_id: local.copy.localId, base: local.instance.base, changes: exported };
   }

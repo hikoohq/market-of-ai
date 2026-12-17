@@ -12,8 +12,8 @@ export const identityMarketId = (value: string) => value.startsWith('identity-te
 export const templateSource = (pkg: VerifiedMarketPackage, type: TemplateType) => packageDocument(pkg, pkg.manifest, templateEntries[type]);
 const pick = (doc: Document, keys: readonly string[]) => Object.fromEntries(keys.flatMap(key =>
   Object.hasOwn(doc, key) && doc[key] !== undefined ? [[key, doc[key]]] : []));
-export const roleFields = ['id', 'name', 'role', 'identity', 'instructions', 'tools', 'overrideAvatar'] as const;
-const revisionRoleFields = ['id', 'name', 'role', 'identity', 'instructions'] as const;
+const revisionRoleFields = ['id', 'name', 'role', 'identity', 'identityHint', 'fallbackIdentities', 'fallbackIdentityHints', 'instructions'] as const;
+export const roleFields = [...revisionRoleFields, 'tools', 'overrideAvatar'] as const;
 
 export function publicTemplate(type: TemplateType, source: Document) {
   const result = pick(source, templateFields[type]);
@@ -128,12 +128,33 @@ export function checkTemplateContributionAvatars(selection: TemplateContribution
   }
 }
 
+function validIdentityHint(value: unknown): boolean {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value)
+    && Object.entries(value).every(([key, child]) => ['name', 'harness', 'model', 'reasoningEffort'].includes(key)
+      && typeof child === 'string' && child.trim()));
+}
+
+function validIdentityList(value: unknown, knownIdentity: (value: unknown) => boolean): value is string[] {
+  return Array.isArray(value) && value.every(knownIdentity) && new Set(value.map(identityMarketId)).size === value.length;
+}
+
+function validFallbackHints(value: unknown, knownIdentity: (value: unknown) => boolean): boolean {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value)
+    && Object.entries(value).every(([id, hint]) => knownIdentity(id) && validIdentityHint(hint)));
+}
+
 export function validTemplateField(type: TemplateType, field: string, value: McpValue, dependencies: Set<string>, trustedOrigin?: string) {
   if (!templateFields[type].includes(field) || !publicTemplateField(field, value, trustedOrigin)) return false;
   if (value === null) return !required[type].includes(field);
   if (field === 'categories' || field === 'tags') return Array.isArray(value) && value.every(label => typeof label === 'string' && label.trim());
   const knownIdentity = (candidate: unknown) => typeof candidate === 'string' && dependencies.has(identityMarketId(candidate));
   if (field === 'identity') return knownIdentity(value);
+  if (field === 'identityHint') return validIdentityHint(value);
+  if (field === 'fallbackIdentities') return validIdentityList(value, knownIdentity);
+  if (field === 'fallbackIdentityHints') return validFallbackHints(value, knownIdentity);
+  if (field === 'fallback') return Boolean(value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.entries(value).every(([key, child]) => key === 'mode' ? child === 'prompt' || child === 'auto'
+      : key === 'maxWaitHours' && typeof child === 'number' && Number.isFinite(child) && child >= 0));
   if (field === 'leadMemberId') return isValidHikooId(value);
   if (field === 'members') {
     if (!Array.isArray(value) || !value.length) return false;
@@ -143,6 +164,9 @@ export function validTemplateField(type: TemplateType, field: string, value: Mcp
       if (!Object.keys(row).every(key => roleFields.some(field => key === field)) || !isValidHikooId(row.id) ||
         ['user', 'system', 'secretary'].includes(row.id) || ids.has(row.id) || typeof row.name !== 'string' || !row.name.trim() ||
         typeof row.role !== 'string' || !knownIdentity(row.identity) ||
+        (row.identityHint !== undefined && !validIdentityHint(row.identityHint)) ||
+        (row.fallbackIdentities !== undefined && !validIdentityList(row.fallbackIdentities, knownIdentity)) ||
+        (row.fallbackIdentityHints !== undefined && !validFallbackHints(row.fallbackIdentityHints, knownIdentity)) ||
         (row.instructions !== undefined && typeof row.instructions !== 'string') ||
         (row.tools !== undefined && !validToolRefList(row.tools))) return false;
       ids.add(row.id);

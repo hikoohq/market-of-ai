@@ -367,7 +367,15 @@ export function MarketInstallPanel({
     versions.find((r) => r.version === pin.version && r.commit_sha === pin.commit) ??
     versions.find((r) => r.commit_sha === pin.commit);
   const topUpstreamAttribution = resolveUpstreamAttribution(currentTarget?.upstream ?? pinnedRelease?.upstream);
-  const topReleaseSummary = currentTarget?.summary;
+  const heroDescForDedup = (
+    currentTarget?.skillSource?.description ??
+    currentTarget?.mcpSource?.description ??
+    currentTarget?.providerSource?.description ??
+    currentTarget?.summary
+  )?.trim();
+  const rawReleaseSummary = currentTarget?.summary?.trim();
+  const topReleaseSummary =
+    rawReleaseSummary && rawReleaseSummary !== heroDescForDedup ? rawReleaseSummary : undefined;
 
   return (
     <>
@@ -445,34 +453,38 @@ export function MarketInstallPanel({
           onViewLocal={bridge || onViewLocalIdentity ? navigateLocalTarget : undefined}
           onUninstallLocal={bridge ? handleUninstallLocal : undefined}
           onManageInstalled={onManageInstalled ? handleManageInstalled : undefined}
-          renderTargetOverview={(p) => (
-            <>
-              {!p.secretarySource && !p.groupSource && !p.identitySource && p.publishedPurpose && (
-                <section className="market-purpose-preview" aria-label={en ? "Template purpose" : "模板用途说明"}>
-                  <h3>{PURPOSE_LABEL}</h3>
-                  <p className="market-purpose-text">{p.publishedPurpose}</p>
-                </section>
-              )}
-              {evaluationEnabled && p.id === pin.id && assessmentType && (
-                <div className="market-evaluation">
-                  <h4>{en ? "Scenario evaluation" : "情景评测"}</h4>
-                  <p className="market-field-note">
-                    {en
-                      ? "Evaluation responses and reports are saved locally first; you decide whether to keep them local or share them."
-                      : "情景评测作答与报告先保存在本机，完成后可由你自行决定保留本机，或提交为网页私有 / 公开报告。"}
-                  </p>
-                  <div className="market-actions">
-                    <Button size="small" variant="primary" onClick={() => openMarketEvaluation(pin, "run")}>
-                      {en ? "Start evaluation" : "开始评测"}
-                    </Button>
-                    <Button size="small" variant="quiet" onClick={() => openMarketEvaluation(pin, "import")}>
-                      {en ? "Submit existing eval" : "提交已有评测"}
-                    </Button>
+          renderTargetOverview={(p) => {
+            const shownSummary = (p.skillSource?.description ?? p.mcpSource?.description ?? p.providerSource?.description ?? p.summary)?.trim();
+            const showExtraPurpose = Boolean(!p.secretarySource && !p.groupSource && !p.identitySource && p.publishedPurpose && p.publishedPurpose.trim() !== shownSummary);
+            return (
+              <>
+                {showExtraPurpose && (
+                  <section className="market-purpose-preview" aria-label={en ? "Template purpose" : "模板用途说明"}>
+                    <h3>{PURPOSE_LABEL}</h3>
+                    <p className="market-purpose-text">{p.publishedPurpose}</p>
+                  </section>
+                )}
+                {evaluationEnabled && p.id === pin.id && assessmentType && (
+                  <div className="market-evaluation">
+                    <h4>{en ? "Scenario evaluation" : "情景评测"}</h4>
+                    <p className="market-field-note">
+                      {en
+                        ? "Evaluation responses and reports are saved locally first; you decide whether to keep them local or share them."
+                        : "情景评测作答与报告先保存在本机，完成后可由你自行决定保留本机，或提交为网页私有 / 公开报告。"}
+                    </p>
+                    <div className="market-actions">
+                      <Button size="small" variant="primary" onClick={() => openMarketEvaluation(pin, "run")}>
+                        {en ? "Start evaluation" : "开始评测"}
+                      </Button>
+                      <Button size="small" variant="quiet" onClick={() => openMarketEvaluation(pin, "import")}>
+                        {en ? "Submit existing eval" : "提交已有评测"}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              )}
-            </>
-          )}
+                )}
+              </>
+            );
+          }}
           renderInstalledActions={({ target }, { pkg: p, options, edit, totalCopies }) => {
             const selectButton =
               totalCopies > 1 ? (

@@ -144,14 +144,15 @@
 }
 .market-upstream-banner-wrap {
   flex-shrink: 0;
-  padding: 14px clamp(14px, 2vw, 28px) 0;
+  padding: 14px clamp(14px, 2vw, 26px) 0;
   min-width: 0;
 }
 .market-upstream-banner-wrap + .market-inspector {
-  padding-top: 12px;
+  padding-top: 10px;
 }
 .market-upstream-banner-wrap .market-upstream-card {
   margin: 0;
+  border-radius: var(--sp-radius-l, 10px);
 }
 
 .market-card-composition {
@@ -628,6 +629,25 @@
   color: var(--sp-ink-2);
   flex: 1 1 260px;
   line-height: 1.5;
+}
+.market-pub-fallback-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.market-pub-fallback-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.market-pub-fallback-chip > button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
 }
 .market-intent-cards {
   display: grid;

@@ -244,7 +244,7 @@ export class MarketInstaller {
     const preview: MarketPreview = {
       pin, catalog_revision, target, packages: plan.packages, harnesses: [], reviews: plan.reviews, changes: plan.changes,
       issues, ready, previewId: '', effectiveOptions: plan.displayOptions(), gateways: plan.gateways(), upgrades: plan.upgrades,
-      dependencies: plan.dependencyChanges,
+      dependencies: plan.dependencyChanges, seatIdentityPlan: plan.seatIdentityPlan,
     };
     const { catalog_revision: _revision, ...review } = preview;
     const choices = Object.fromEntries(Object.entries(request.options?.choices ?? {}).filter(([, fields]) => Object.keys(fields).length));

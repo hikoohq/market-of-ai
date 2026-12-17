@@ -8,8 +8,8 @@ export const templatePaths = { group_template: 'group-templates', secretary_temp
 
 const common = ['name', 'description', 'categories', 'tags'];
 export const templateFields = {
-  group_template: [...common, 'avatar', 'leadMemberId', 'rules', 'members', 'sharedTools', 'leadDispatchOnly', 'allowNonLeadSecretaryContact', 'patrol', 'idleWatch', 'orgChart'],
-  secretary_template: [...common, 'identity', 'bio', 'soul', 'memory', 'avatar', 'dispatchOnly', 'patrolIntervalMinutes', 'recommendedGovernance'],
+  group_template: [...common, 'avatar', 'leadMemberId', 'rules', 'members', 'sharedTools', 'leadDispatchOnly', 'allowNonLeadSecretaryContact', 'patrol', 'idleWatch', 'orgChart', 'fallback'],
+  secretary_template: [...common, 'identity', 'identityHint', 'fallback', 'fallbackIdentities', 'fallbackIdentityHints', 'bio', 'soul', 'memory', 'avatar', 'dispatchOnly', 'patrolIntervalMinutes', 'recommendedGovernance'],
   provider_preset: [...common, 'supportedProtocols', 'defaultUpstreamUrl', 'protocolUpstreamUrls', 'defaultAuthMode', 'defaultModel', 'models', 'capabilities'],
 };
 export const templateEntries = { group_template: 'group', secretary_template: 'secretary', provider_preset: 'preset' } as const;

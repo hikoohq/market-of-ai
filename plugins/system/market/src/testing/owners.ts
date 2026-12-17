@@ -2,7 +2,7 @@ import * as assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fingerprint, jsonFile, readSnapshot, type MarketInstallOptions } from '@hikoo-plugins/system-shared';
-import { assertIdentityIdAvailable, type Document } from '@hikoo-core/ai-scroll-spec';
+import { assertIdentityIdAvailable, readCatalog, type Document } from '@hikoo-core/ai-scroll-spec';
 
 const owners: Record<string, [string, string[]]> = {
   identities: ['identities', ['harness', 'gateway', 'accountId', 'accountPool', 'permissionMode', 'login', 'marketRecommendations']],
@@ -13,6 +13,12 @@ const owners: Record<string, [string, string[]]> = {
 };
 
 export async function ownerRpc(home: string, method: string, params: unknown) {
+  if (method === 'identities.catalog') {
+    const { resources } = await readCatalog(home, ['identity']);
+    return { identities: resources.flatMap(resource => resource.kind === 'identity' ? [{ id: resource.id, name: resource.name,
+      harnessId: resource.harness, pendingSetup: !resource.harness, model: resource.model, reasoningEffort: resource.reasoningEffort,
+      gateway: resource.gateway }] : []) };
+  }
   const [, noun, verb] = method.split('.');
   if (!owners[noun] || (verb !== 'export' && verb !== 'apply')) return {};
   const input = params as { id: string; document: Document; expectedRevision: string | null; initialBindings?: Document;

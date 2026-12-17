@@ -61,6 +61,48 @@ test('identity upgrade write details omit incompatible model changes and keep th
   assert.deepEqual([saved.model, saved.reasoningEffort, saved.description], ['old-model', 'low', 'Updated prompt guidance']);
 });
 
+test('identity upgrades keep a compatible pair when a model change invalidates the retained effort', async t => {
+  for (const [label, newEfforts, newEffort] of [
+    ['model change only', ['high'], 'max'],
+    ['explicitly keep the old effort', ['high'], 'high'],
+    ['model without effort support', [], 'max'],
+  ] as const) {
+    await t.test(label, async t => {
+      const home = await temporaryHome(t);
+      const old = release(0, { ...first, model: 'expensive', reasoningEffort: 'max' });
+      const next = release(1, { ...first, model: 'cheap', reasoningEffort: newEffort, description: 'New guidance' });
+      const host = { async callCapability(_: string, method: string, params: unknown) {
+        if (method === 'harnesses.list') return { harnesses: [{ id: 'codex-cli', targetId: 'codex-cli', available: true,
+          capabilities: { reasoningEfforts: ['low', 'high', 'max'], modelOverride: true } }] };
+        if (method === 'harnesses.listModels') return { models: [{ id: 'expensive', reasoningEfforts: ['max'] },
+          { id: 'cheap', reasoningEfforts: newEfforts }] };
+        return ownerRpc(home, method, params);
+      } } as PluginHostBridge;
+      const installer = new MarketInstaller(home, fixtureCatalog(1, [old], [next]), host);
+      const seed = { ...pin(old), options: { harnesses: identityOptions(id).harnesses } };
+      const fresh = await installer.preview(seed);
+      assert.equal((await installer.install({ ...seed, previewId: fresh.previewId })).ok, true);
+
+      const request = { ...pin(next), options: { choices: { [id]: { reasoningEffort: 'keep-local' as const } } } };
+      const preview = await installer.preview(request);
+      assert.equal(preview.ready, true, JSON.stringify(preview.issues));
+      assert.deepEqual(preview.changes[0].fields.map(field => field.path), ['description']);
+      const compatibility = preview.upgrades?.[0]?.compatibility;
+      assert.equal(compatibility?.model?.retainedOldValue, true);
+      assert.deepEqual(compatibility?.reasoningEffort?.supportedValues, newEfforts);
+      if (newEffort === 'high') {
+        const compatible = await installer.preview({ ...request, options: { choices: { [id]: { reasoningEffort: 'use-upstream' } } } });
+        assert.equal(compatible.ready, true, JSON.stringify(compatible.issues));
+        assert.deepEqual(Object.fromEntries(compatible.changes[0].fields.map(field => [field.path, field.after])),
+          { description: 'New guidance', model: 'cheap', reasoningEffort: 'high' });
+      }
+      assert.equal((await installer.install({ ...request, previewId: preview.previewId })).ok, true);
+      const saved = JSON.parse(await readFile(join(home, 'identities', 'architect-lead.json'), 'utf8'));
+      assert.deepEqual([saved.model, saved.reasoningEffort, saved.description], ['expensive', 'max', 'New guidance']);
+    });
+  }
+});
+
 test('identity upgrades check the precise copy and current receipt, and export only selected public fields', async t => {
   const home = await temporaryHome(t);
   const firstRelease = release(0, { ...first, accountId: 'source-account', login: 'identity', permissionMode: 'full-access' });

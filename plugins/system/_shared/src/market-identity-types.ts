@@ -14,6 +14,7 @@ export interface MarketResourceBaseline {
   baseDocument?: Record<string, unknown>;
   bindings?: Record<string, string>;
   dependencyLock?: MarketRelease['dependency_lock'];
+  omittedDependencies?: string[];
 }
 
 export interface IdentityInstanceReceipt extends MarketResourceBaseline {

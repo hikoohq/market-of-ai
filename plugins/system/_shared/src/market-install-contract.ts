@@ -112,7 +112,111 @@ export interface MarketIdentityOptions {
 
 export type MarketIdentitySupplyChoice = { mode: 'gateway'; gatewayId: string } | { mode: 'native' } | { mode: 'account'; accountId: string };
 export type MarketIdentityModelChoice = { mode: 'explicit'; model: string } | { mode: 'engine-default' };
-export type MarketTemplateIdentityBindingChoice = { mode: 'install-new' } | { mode: 'use-existing'; localId: string };
+export type MarketTemplateIdentityBindingChoice =
+  | { mode: 'use-existing'; localId: string }
+  | { mode: 'new-bind'; harnessId: string; supply?: MarketIdentitySupplyChoice;
+      modelChoice?: MarketIdentityModelChoice; reasoningEffortChoice?: string | null }
+  | { mode: 'pending' }
+  | { mode: 'omit' }
+  | { mode: 'install-new' };
+
+export interface MarketFallbackPolicy { mode?: 'prompt' | 'auto'; maxWaitHours?: number }
+export interface MarketIdentityHintView { name?: string; harness?: string; model?: string; reasoningEffort?: string }
+
+export interface MarketLocalReadyIdentityOption {
+  localId: string;
+  name: string;
+  harnessId: string;
+  targetId?: string;
+  gatewayId?: string;
+  gatewayName?: string;
+  model?: string;
+  reasoningEffort?: string;
+  marketId?: string;
+}
+
+export interface MarketLocalRouteModelOption {
+  id: string;
+  label?: string;
+  /** Undefined means unconstrained. An empty array means reasoning effort is unsupported. */
+  supportedEfforts?: string[];
+}
+
+export interface MarketLocalReadyRouteOption {
+  routeKey: string;
+  harnessId: string;
+  harnessName: string;
+  targetId?: string;
+  supply: MarketIdentitySupplyChoice;
+  gatewayName?: string;
+  canOverrideModel: boolean;
+  engineEfforts?: string[];
+  models: MarketLocalRouteModelOption[];
+}
+
+export type MarketIdentityMatchTier = 'same-origin' | 'same-model-exact' | 'same-model-diff' | 'other-ready';
+export type MarketSeatUpgradeDiff = 'new' | 'updated' | 'unchanged' | 'previously-omitted';
+
+export interface MarketIdentityCandidateRank {
+  localId: string;
+  tier: MarketIdentityMatchTier;
+  sameEngine: boolean;
+  exactEffortMatch: boolean;
+  recommendedEffort?: string;
+}
+
+export interface MarketRouteDefaultSuggestion {
+  routeKey: string;
+  model?: string;
+  reasoningEffort?: string;
+  effortClamped?: boolean;
+  recommendedEffort?: string;
+  sameModel: boolean;
+}
+
+export interface MarketSeatIdentityEntry {
+  depMarketId: string;
+  templateIdentityId: string;
+  name: string;
+  role: 'primary' | 'fallback';
+  position: number;
+  hint?: MarketIdentityHintView;
+  upgradeDiff?: MarketSeatUpgradeDiff;
+  effectiveChoice: MarketTemplateIdentityBindingChoice;
+  boundLocalId?: string;
+}
+
+export interface MarketSeatIdentityChain {
+  seatKey: string;
+  seatName: string;
+  seatRole?: string;
+  fallbackPolicy?: MarketFallbackPolicy;
+  entries: MarketSeatIdentityEntry[];
+  effectivePrimary?: string;
+  effectiveFallbacks: string[];
+  allOmitted: boolean;
+  promotedFromFallback?: string;
+}
+
+export interface MarketIdentitySelectionPlan {
+  isUpgrade: boolean;
+  localReadyIdentities: MarketLocalReadyIdentityOption[];
+  localReadyRoutes: MarketLocalReadyRouteOption[];
+  identities: Array<{
+    depMarketId: string;
+    templateIdentityId: string;
+    name: string;
+    usedBySeats: string[];
+    hint?: MarketIdentityHintView;
+    upgradeDiff?: MarketSeatUpgradeDiff;
+    rankedLocalIdentities: MarketIdentityCandidateRank[];
+    defaultNewBind?: MarketRouteDefaultSuggestion;
+    effectiveChoice: MarketTemplateIdentityBindingChoice;
+    userSelected: boolean;
+    lockedHistorical?: { localId: string; kind: 'reused-existing' | 'adopted-copy' };
+  }>;
+  seats: MarketSeatIdentityChain[];
+}
 
 export interface MarketSecretaryGovernance {
   approvalMode?: 'manual' | 'auto-routine' | 'auto-all';
@@ -219,6 +323,7 @@ export interface MarketGroupTemplateSource {
   sharedTools?: Array<{ kind: string; id: string }>;
   patrol?: { enabled?: boolean; memberId?: string; intervalMinutes?: number };
   idleWatch?: { mode?: string; lanes?: Array<{ id: string; name?: string; memberIds: string[] }> };
+  fallback?: MarketFallbackPolicy;
   orgChart?: unknown;
   members: Array<{
     id: string;
@@ -227,6 +332,9 @@ export interface MarketGroupTemplateSource {
     resolvedName?: string;
     role?: string;
     identity?: string;
+    identityHint?: MarketIdentityHintView;
+    fallbackIdentities?: string[];
+    fallbackIdentityHints?: Record<string, MarketIdentityHintView>;
     harness?: string;
     instructions?: string;
     tools?: Array<{ kind: string; id: string }>;
@@ -273,6 +381,8 @@ export interface MarketPreviewPackage extends MarketPin {
   publishedPurpose?: string;
   secretarySource?: {
     name?: string; resolvedName?: string; description?: string; avatar?: string; soul?: string; memory?: string;
+    identity?: string; identityHint?: MarketIdentityHintView; fallback?: MarketFallbackPolicy;
+    fallbackIdentities?: string[]; fallbackIdentityHints?: Record<string, MarketIdentityHintView>;
     dispatchOnly?: boolean; patrolIntervalMinutes?: number;
     recommendedGovernance?: MarketSecretaryGovernance;
     applyRecommendedGovernance?: boolean;
@@ -531,6 +641,7 @@ export interface MarketPreview {
   upgrades?: MarketUpgradeItem[];
   dependencies?: MarketDependencyChange[];
   initialSelections?: MarketInitialSelections;
+  seatIdentityPlan?: MarketIdentitySelectionPlan;
 }
 
 export type MarketInstallResult = {

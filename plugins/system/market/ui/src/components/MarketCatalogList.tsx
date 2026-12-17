@@ -473,21 +473,8 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
                         onOpen(item);
                       }
                     };
-                    const pluginIdText = item.nativePluginId || item.id;
                     const metrics = isRuntimeOnly
                       ? [
-                          {
-                            label: en ? "Plugin ID" : "插件 ID",
-                            value: (
-                              <span
-                                className="market-card-metric-val"
-                                title={pluginIdText}
-                                onClick={openCard}
-                              >
-                                {pluginIdText}
-                              </span>
-                            ),
-                          },
                           {
                             label: en ? "Source" : "来源",
                             value: item.runtimePlugin
@@ -496,15 +483,10 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
                           },
                         ]
                       : attribution
-                        ? item.dependency_lock && item.dependency_lock.length > 0
-                          ? [{ label: en ? "Pinned dependencies" : "锁定依赖", value: item.dependency_lock.length }]
-                          : undefined
-                        : [
-                            { label: en ? "Maintainer" : "维护者", value: item.owner_github || item.source },
-                            ...(item.dependency_lock && item.dependency_lock.length > 0
-                              ? [{ label: en ? "Pinned dependencies" : "锁定依赖", value: item.dependency_lock.length }]
-                              : []),
-                          ];
+                        ? undefined
+                        : item.owner_github && item.owner_github !== "official"
+                          ? [{ label: en ? "Publisher" : "发布者", value: `@${item.owner_github}` }]
+                          : undefined;
 
                     const badge = attribution
                       ? undefined

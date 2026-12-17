@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { isVortexError, toJsonRpcError, type PluginHostBridge, type RpcCallContext } from '@hikoo-core/ai-law-contracts';
 import { writeResource, type Document } from '@hikoo-core/ai-scroll-spec';
 import { hash, lockedPin, mcpDocument, templateReceiptKey, workspaceMarker, type MarketInstallOptions, type MarketInstallResult, type MarketPreview,
-  type MarketProtocol, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
+  type MarketPreviewRequest, type MarketProtocol, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 import { MarketCatalog } from './market-catalog.js';
 import { MarketInstaller } from './market-install.js';
 import { marketCallerAccess, marketReadAccess } from './market-scope.js';
@@ -394,6 +394,275 @@ test('model compatibility accepts bridged groups and distinguishes empty and unk
   assert.deepEqual(calls, []);
 });
 
+async function seatFixture(t: TestContext, type: 'group' | 'secretary') {
+  const home = await temporaryHome(t);
+  const skill = fixtureRelease(commit, { id: 'skills/dispatch-notes', type: 'skill', name: 'Notes', market_group: 'tooling',
+    entrypoints: { skill: 'SKILL.md' } }, { 'SKILL.md': '---\nname: dispatch-notes\ndescription: Notes.\n---\n' });
+  function identity(id: string, version: string, model?: string, tools = false) {
+    const row = fixtureRelease(commit, { id: 'identity-templates/' + id, type: 'identity_template', name: id, version,
+      market_group: 'people', compat: { target_id: 'author-cli' }, entrypoints: { identity: 'identity.json' },
+      dependencies: tools ? { skills: [skill.id] } : {} }, { 'identity.json': JSON.stringify({ name: id, model,
+      reasoningEffort: model ? 'max' : undefined, gatewayProtocol: 'openai-chat', description: version,
+      ...(tools && { tools: [{ kind: 'skill', id: 'dispatch-notes' }] }) }) });
+    if (tools) row.dependency_lock = [lockedPin(skill)];
+    return row;
+  }
+  const lead = identity('review-lead', '1.0.0', 'author/opus');
+  const nextLead = identity('review-lead', '2.0.0', 'author/new-model');
+  const deputy = identity('review-deputy', '1.0.0', 'premium', true);
+  const observer = identity('review-observer', '1.0.0', 'reserve');
+  const spare = identity('review-spare', '1.0.0', undefined, true);
+  const added = identity('review-added', '1.0.0');
+  function template(version: string, deps: VerifiedMarketPackage[], maxWaitHours = 2, locked = deps) {
+    const ids = deps.map(dep => dep.id.split('/')[1]);
+    const chain = { id: 'lead', name: 'Reviewer {identity}', role: 'lead', identity: ids[0], identityHint: { name: 'Original' },
+      fallbackIdentities: ids.slice(1), fallbackIdentityHints: { 'review-deputy': { name: 'Deputy' }, 'review-observer': { name: 'Observer' } } };
+    const config = { name: 'Review team', description: version, fallback: { mode: 'auto', maxWaitHours } };
+    const row = fixtureRelease(commit, { id: `${type}-templates/review-team`, type: `${type}_template`, name: 'Review team', version,
+      market_group: 'people', dependencies: { identity_templates: locked.map(dep => dep.id) }, entrypoints: { [type]: `${type}.json` } },
+    { [`${type}.json`]: JSON.stringify(type === 'group' ? { ...config, leadMemberId: 'lead', members: [chain] } : { ...chain, ...config }) });
+    row.dependency_lock = locked.some(dep => dep.dependency_lock.length) ? [lockedPin(skill), ...locked.map(lockedPin)] : locked.map(lockedPin);
+    return row;
+  }
+  const first = template('1.0.0', [lead, deputy, observer, spare]);
+  const next = template('2.0.0', [nextLead, deputy, observer, added, spare], 3);
+  const legacy = template('0.9.0', [lead, deputy, observer, spare], 2, [lead]);
+  const mixed = { id: 'mixed', name: 'Different engine', harness: 'claude-local', model: 'other/opus', reasoningEffort: 'high' };
+  const frugal = { id: 'frugal', name: 'Budget identity', harness: 'claude-local', model: 'replacement' };
+  await writeResource(home, 'identity', mixed.id, mixed);
+  await writeResource(home, 'identity', frugal.id, frugal);
+  const gate = { id: 'local-gateway', name: 'Local gateway', entryKind: 'external', protocol: 'anthropic-messages',
+    authMode: 'none', configConfirmed: true, models: [{ id: 'author/opus' }, { id: 'replacement' }, { id: 'no-reasoning' }] };
+  const modelChecks: Array<{ modelId: string; protocol: string }> = [];
+  const state = { catalogUnavailable: false, dispatchOnly: false };
+  const host = { async callCapability(_: string, method: string, params: unknown) {
+    if (method === 'identities.catalog' && state.catalogUnavailable) throw new Error('Identity catalog unavailable');
+    if (method === 'harnesses.list') return { harnesses: [{ id: 'claude-local', name: 'Claude', targetId: 'claude-code-cli', available: true,
+      capabilities: { reasoningEfforts: ['max', 'HIGH'], modelOverride: true, supportedModelProtocols: ['anthropic-messages'],
+        dispatchOnly: state.dispatchOnly } }] };
+    if (method === 'harnesses.listModels') return { models: [{ id: 'runtime/opus', reasoningEfforts: ['high'] },
+      { id: 'replacement', reasoningEfforts: ['low', 'high'] }, { id: 'no-reasoning', reasoningEfforts: [] }] };
+    if (method === 'gateways.list') return { gateways: [gate, { ...gate, id: 'unauthorized', authMode: 'api-key' },
+      { ...gate, id: 'wrong-protocol', protocol: 'openai-chat' }] };
+    if (method === 'gateways.canRunModel') {
+      const call = params as { modelId: string; protocol: string };
+      modelChecks.push(call);
+      return { status: gate.models.some(model => model.id === call.modelId) ? 'supported' : 'unsupported', reasonCode: 'DECLARED' };
+    }
+    return ownerRpc(home, method, params);
+  } } as PluginHostBridge;
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [lead, legacy], [skill, deputy, observer, spare, lead, first],
+    [skill, deputy, observer, spare, added, nextLead, next]), host);
+  const read = async (path: string) => JSON.parse(await readFile(join(home, path), 'utf8'));
+  return { home, installer, legacy, first, next, lead, deputy, observer, spare, added, modelChecks, read, skill, state };
+}
+
+test('a group offers every ready identity and route, validates per-model effort and keeps the selected copy through upgrades', async t => {
+  const { installer, first, next, lead, deputy, observer, spare, added, modelChecks, read, skill } = await seatFixture(t, 'group');
+  const originalLocal = await read('identities/frugal.json');
+  const initial = await installer.preview(pin(first));
+  const plan = initial.seatIdentityPlan!;
+  const selection = plan.identities.find(row => row.depMarketId === lead.id)!;
+  assert.deepEqual(selection.rankedLocalIdentities.map(({ localId, tier, recommendedEffort }) => [localId, tier, recommendedEffort]),
+    [['mixed', 'same-model-diff', 'max'], ['frugal', 'other-ready', 'max']]);
+  assert.deepEqual(selection.effectiveChoice, { mode: 'pending' });
+  assert.deepEqual(selection.defaultNewBind, { routeKey: 'gateway:claude-local:local-gateway', model: 'author/opus',
+    reasoningEffort: 'high', effortClamped: true, recommendedEffort: 'max', sameModel: true });
+  const gateway = plan.localReadyRoutes.find(route => route.supply.mode === 'gateway')!;
+  assert.deepEqual(gateway.models.map(({ id, supportedEfforts }) => [id, supportedEfforts]),
+    [['author/opus', ['high']], ['replacement', ['high']], ['no-reasoning', []]]);
+  assert.deepEqual(plan.localReadyRoutes.filter(row => row.supply.mode === 'gateway').map(row => row.supply), [{ mode: 'gateway', gatewayId: 'local-gateway' }]);
+  const binding = { mode: 'new-bind', harnessId: 'claude-local', supply: { mode: 'gateway', gatewayId: 'local-gateway' },
+    modelChoice: { mode: 'explicit', model: 'replacement' } } as const;
+  const request = { ...pin(first), options: { identityBindings: { [lead.id]: binding, [deputy.id]: { mode: 'use-existing', localId: 'frugal' },
+    [observer.id]: { mode: 'pending' }, [spare.id]: { mode: 'omit' } } } } satisfies MarketPreviewRequest;
+  for (const [model, expected] of [['replacement', ['high']], ['no-reasoning', []]] as const) {
+    const preview = await installer.preview({ ...request, options: { identityBindings: { ...request.options.identityBindings,
+      [lead.id]: { ...binding, modelChoice: { mode: 'explicit', model }, reasoningEffortChoice: 'max' } } } });
+    assert.equal(preview.ready, false);
+    assert.equal(preview.issues[0]?.code, 'REASONING_EFFORT_UNSUPPORTED');
+    assert.deepEqual(preview.upgrades?.find(row => row.packageId === lead.id)?.compatibility?.reasoningEffort?.supportedValues, expected);
+  }
+  const preview = await installer.preview(request);
+  assert.equal(preview.ready, true, JSON.stringify(preview.issues));
+  assert.ok(!preview.packages.some(pkg => pkg.id === spare.id || pkg.id === skill.id));
+  assert.ok(modelChecks.some(call => call.modelId === 'replacement' && call.protocol === 'anthropic-messages'));
+  assert.equal((await installer.install({ ...request, previewId: preview.previewId })).ok, true);
+  const installed = await read('identities/review-lead.json');
+  assert.deepEqual([installed.harness, installed.gateway, installed.model, installed.reasoningEffort],
+    ['claude-local', 'local-gateway', 'replacement', 'high']);
+  const pending = await read('identities/review-observer.json');
+  assert.equal(pending.harness, undefined);
+  assert.equal(pending.marketRecommendations.model, 'reserve');
+  assert.deepEqual((await read('templates/groups/review-team.json')).members[0].fallbackIdentities, ['frugal', 'review-observer']);
+
+  const upstream = await installer.preview(pin(next));
+  const upgrade = upstream.seatIdentityPlan!;
+  assert.deepEqual(upgrade.identities.find(row => row.depMarketId === lead.id)?.lockedHistorical,
+    { localId: 'review-lead', kind: 'adopted-copy' });
+  assert.deepEqual(upgrade.identities.find(row => row.depMarketId === deputy.id)?.lockedHistorical,
+    { localId: 'frugal', kind: 'reused-existing' });
+  assert.equal(upgrade.identities.find(row => row.depMarketId === spare.id)?.upgradeDiff, 'previously-omitted');
+  assert.equal(upgrade.identities.find(row => row.depMarketId === added.id)?.upgradeDiff, 'new');
+  assert.equal(upstream.upgrades?.find(row => row.packageId === lead.id)?.fields.find(row => row.path === 'model')?.kind, 'conflict');
+  const upgradeRequest = { ...pin(next), options: { choices: { [lead.id]: { model: 'keep-local' } }, identityBindings: {
+    [lead.id]: upgrade.identities.find(row => row.depMarketId === lead.id)!.effectiveChoice,
+    [observer.id]: { mode: 'pending' },
+  } } } satisfies MarketPreviewRequest;
+  const reviewed = await installer.preview(upgradeRequest);
+  assert.equal(reviewed.ready, true, JSON.stringify(reviewed.issues));
+  assert.equal((await installer.install({ ...upgradeRequest, previewId: reviewed.previewId })).ok, true);
+  const current = await read('identities/review-lead.json');
+  assert.deepEqual([current.harness, current.gateway, current.model, current.reasoningEffort, current.description],
+    ['claude-local', 'local-gateway', 'replacement', 'high', '2.0.0']);
+  assert.deepEqual(await read('identities/frugal.json'), originalLocal);
+});
+
+test('seat blockers use the expanded identity name for empty and self fallback chains', async t => {
+  const { installer, first, lead, deputy, observer, spare } = await seatFixture(t, 'group');
+  const omit = { mode: 'omit' } as const;
+  const reuse = { mode: 'use-existing', localId: 'frugal' } as const;
+  for (const [choice, code] of [[omit, 'SEAT_IDENTITY_REQUIRED'], [reuse, 'FALLBACK_SELF_IDENTITY']] as const) {
+    const preview = await installer.preview({ ...pin(first), options: { identityBindings: {
+      [lead.id]: choice, [deputy.id]: choice, [observer.id]: omit, [spare.id]: omit,
+    } } });
+    assert.equal(preview.ready, false);
+    const issue = preview.issues.find(issue => issue.code === code);
+    assert.ok(issue);
+    assert.match(issue.message, /「Reviewer Original」/);
+    assert.doesNotMatch(issue.message, /\{identity\}/);
+  }
+});
+
+test('upgrade and same-pin previews show the fallback policy chosen by the template merge', async t => {
+  for (const type of ['group', 'secretary'] as const) {
+    const { home, installer, first, next, read } = await seatFixture(t, type);
+    const initial = await installer.preview(pin(first));
+    assert.equal((await installer.install({ ...pin(first), previewId: initial.previewId })).ok, true);
+    const path = type === 'group' ? 'templates/groups/review-team.json' : 'secretaries/review-team.json';
+    const local = { ...await read(path), fallback: { mode: 'auto', maxWaitHours: 4 } };
+    await writeFile(join(home, path), JSON.stringify(local));
+
+    const upgradePin = pin(next);
+    const request = { ...upgradePin, options: { choices: { [next.id]: { 'fallback.maxWaitHours': 'keep-local' } } } } satisfies MarketPreviewRequest;
+    const keep = await installer.preview(request);
+    assert.equal(keep.ready, true, JSON.stringify(keep.issues));
+    assert.equal((await installer.install({ ...request, previewId: keep.previewId })).ok, true);
+    assert.deepEqual((await read(path)).fallback, local.fallback);
+
+    const reopened = await installer.preview(upgradePin);
+    for (const preview of [keep, reopened]) {
+      assert.deepEqual((preview.target.groupSource ?? preview.target.secretarySource)?.fallback, local.fallback);
+      assert.deepEqual(preview.seatIdentityPlan?.seats.map(seat => seat.fallbackPolicy), [local.fallback]);
+    }
+  }
+});
+
+test('a secretary promotes the first retained identity, rewrites hints and can restore a previously omitted identity', async t => {
+  const { installer, first, next, lead, deputy, observer, spare, added, read } = await seatFixture(t, 'secretary');
+  const request = { ...pin(first), options: { identityBindings: { [lead.id]: { mode: 'omit' },
+    [deputy.id]: { mode: 'use-existing', localId: 'frugal' }, [spare.id]: { mode: 'omit' } } } } satisfies MarketPreviewRequest;
+  const preview = await installer.preview(request);
+  assert.equal(preview.ready, true, JSON.stringify(preview.issues));
+  const chain = preview.seatIdentityPlan!.seats[0];
+  assert.deepEqual([chain.effectivePrimary, chain.promotedFromFallback, chain.effectiveFallbacks], [deputy.id, deputy.id, [observer.id]]);
+  const sameLocal = await installer.preview({ ...request, options: { identityBindings: { ...request.options.identityBindings,
+    [observer.id]: { mode: 'use-existing', localId: 'frugal' } } } });
+  assert.equal(sameLocal.ready, false);
+  assert.ok(sameLocal.issues.some(issue => issue.code === 'FALLBACK_SELF_IDENTITY'));
+  const empty = await installer.preview({ ...request, options: { identityBindings: { ...request.options.identityBindings,
+    [deputy.id]: { mode: 'omit' }, [observer.id]: { mode: 'omit' } } } });
+  assert.deepEqual(empty.issues.map(issue => issue.code), ['SEAT_IDENTITY_REQUIRED']);
+  assert.equal((await installer.install({ ...request, previewId: preview.previewId })).ok, true);
+  const saved = await read('secretaries/review-team.json');
+  assert.deepEqual([saved.identity, saved.identityHint, saved.fallbackIdentities, saved.fallbackIdentityHints, saved.fallback],
+    ['frugal', { name: 'Deputy' }, ['review-observer'], { 'review-observer': { name: 'Observer' } }, { mode: 'auto', maxWaitHours: 2 }]);
+  const receipts = await read('market/installations.json');
+  assert.deepEqual(new Set(receipts.templateInstances['secretary_template/review-team'].omittedDependencies), new Set([lead.id, spare.id]));
+  const update = { ...pin(next), options: { identityBindings: { [lead.id]: { mode: 'pending' },
+    [added.id]: { mode: 'use-existing', localId: 'frugal' } } } } satisfies MarketPreviewRequest;
+  const nextPreview = await installer.preview(update);
+  assert.equal(nextPreview.ready, true, JSON.stringify(nextPreview.issues));
+  assert.equal((await installer.install({ ...update, previewId: nextPreview.previewId })).ok, true);
+  const restored = await read('secretaries/review-team.json');
+  assert.deepEqual([restored.identity, restored.identityHint, restored.fallbackIdentities, restored.fallbackIdentityHints.frugal],
+    ['review-lead', { name: 'Original' }, ['frugal', 'review-observer'], { name: 'Deputy' }]);
+});
+
+test('old secretary templates retain unlocked backups but cannot promote one by guessing a local ID', async t => {
+  const { home, installer, legacy, lead } = await seatFixture(t, 'secretary');
+  assert.equal((await installer.preview(pin(legacy))).ready, true);
+  const request = { ...pin(legacy), options: { identityBindings: { [lead.id]: { mode: 'omit' } } } } satisfies MarketPreviewRequest;
+  for (const withLocal of [false, true]) {
+    if (withLocal) await writeResource(home, 'identity', 'review-deputy', { name: 'Local Deputy', harness: 'claude-local' });
+    const preview = await installer.preview(request);
+    assert.equal(preview.ready, false);
+    assert.equal(preview.issues[0]?.code, 'DEPENDENCY_NOT_LOCKED');
+    assert.match(preview.issues[0].message, /review-deputy.*改选/);
+    const result = await installer.install({ ...request, previewId: preview.previewId });
+    assert.equal(result.ok, false);
+    await assert.rejects(readFile(join(home, 'secretaries/review-team.json')), { code: 'ENOENT' });
+  }
+});
+
+test('a secretary upgrade catches self fallback after keeping the local primary and adopting a new backup', async t => {
+  const { home, installer, first, next, deputy, observer, spare, added, read } = await seatFixture(t, 'secretary');
+  const omit = { mode: 'omit' } as const;
+  const seed = { ...pin(first), options: { identityBindings: { [deputy.id]: omit, [observer.id]: omit, [spare.id]: omit } } };
+  const initial = await installer.preview(seed);
+  assert.equal((await installer.install({ ...seed, previewId: initial.previewId })).ok, true);
+  const path = 'secretaries/review-team.json';
+  const local = { ...await read(path), identity: 'frugal' };
+  await writeFile(join(home, path), JSON.stringify(local));
+  const request = { ...pin(next), options: { identityBindings: { [added.id]: { mode: 'use-existing', localId: 'frugal' } } } } satisfies MarketPreviewRequest;
+  const upgrade = await installer.preview(request);
+  assert.equal(upgrade.ready, false);
+  assert.ok(upgrade.issues.some(issue => issue.packageId === next.id && issue.code === 'FALLBACK_SELF_IDENTITY'));
+  assert.equal((await installer.install({ ...request, previewId: upgrade.previewId })).ok, false);
+  assert.deepEqual(await read(path), local);
+});
+
+test('secretary readiness requires a proven model and interactive primary and backup engines', async t => {
+  const { installer, first, lead, deputy, state } = await seatFixture(t, 'secretary');
+  const direct = { mode: 'new-bind', harnessId: 'claude-local' } as const;
+  const reuse = { mode: 'use-existing', localId: 'frugal' } as const;
+  const preview = (identityBindings: MarketInstallOptions['identityBindings']) => installer.preview({ ...pin(first), options: { identityBindings } });
+  const unproven = await preview({ [lead.id]: { ...direct, modelChoice: { mode: 'engine-default' },
+    supply: { mode: 'gateway', gatewayId: 'local-gateway' } } });
+  assert.equal(unproven.ready, false);
+  assert.ok(unproven.issues.some(issue => issue.code === 'MODEL_UNSUPPORTED'));
+
+  state.dispatchOnly = true;
+  for (const choices of [{ [lead.id]: direct }, { [deputy.id]: reuse }, { [lead.id]: { mode: 'omit' as const }, [deputy.id]: reuse }]) {
+    const blocked = await preview(choices);
+    assert.equal(blocked.ready, false);
+    assert.ok(blocked.issues.some(issue => issue.code === 'DISPATCH_ONLY_UNSUPPORTED'));
+  }
+});
+
+test('reopening a cropped secretary on the installed pin is up to date and catalog failure gives no reuse candidates', async t => {
+  const { home, installer, first, lead, deputy, observer, spare, state, read } = await seatFixture(t, 'secretary');
+  const omit = { mode: 'omit' } as const;
+  const request = { ...pin(first), options: { identityBindings: { [lead.id]: omit, [observer.id]: omit, [spare.id]: omit,
+    [deputy.id]: { mode: 'new-bind', harnessId: 'claude-local' } } } } satisfies MarketPreviewRequest;
+  const fresh = await installer.preview(request);
+  assert.equal(fresh.ready, true, JSON.stringify(fresh.issues));
+  assert.equal((await installer.install({ ...request, previewId: fresh.previewId })).ok, true);
+  const path = 'secretaries/review-team.json';
+  const local = { ...await read(path), patrolIntervalMinutes: 0 };
+  delete local.description;
+  await writeFile(join(home, path), JSON.stringify(local));
+
+  state.catalogUnavailable = true;
+  const reopen = await installer.preview(pin(first));
+  assert.equal(reopen.ready, true, JSON.stringify(reopen.issues));
+  assert.deepEqual(reopen.seatIdentityPlan?.localReadyIdentities, []);
+  assert.equal(reopen.upgrades?.find(item => item.packageId === first.id)?.status, 'up-to-date');
+  assert.equal(reopen.changes.find(change => change.packageId === first.id)?.action, 'reuse');
+  assert.equal((await installer.install({ ...pin(first), previewId: reopen.previewId })).ok, true);
+  assert.deepEqual(await read(path), local);
+});
+
 async function installPingFixture(t: TestContext, pingEnabled: boolean) {
   const home = await temporaryHome(t);
   await writeResource(home, 'harness', 'codex-cli', {
@@ -578,6 +847,7 @@ test('unbound identities keep model recommendations and secretaries keep identit
   assert.equal((await installer.install({ ...pin(elevatedRel), options: elOptInOpts, previewId: elOptInPreview.previewId })).ok, true);
   const elOptInWritten = JSON.parse(await readFile(join(home, 'identities', 'builder-optin.json'), 'utf8'));
   assert.equal(elOptInWritten.permissionMode, 'full-access');
+  assert.equal(gatewayReads, 0);
 
   // 3. Secretary dispatchOnly & patrolIntervalMinutes apply directly; elevated recommendedGovernance requires opt-in.
   const sec = pin(secRel);
@@ -586,7 +856,6 @@ test('unbound identities keep model recommendations and secretaries keep identit
   assert.equal(secDefaultPreview.target.secretarySource?.recommendedGovernance?.approvalMode, 'auto-all');
   assert.equal(secDefaultPreview.packages.find(pkg => pkg.id === readOnlyRel.id)?.identity?.model, 'sealed-model');
   assert.equal((await installer.install({ ...sec, previewId: secDefaultPreview.previewId })).ok, true);
-  assert.equal(gatewayReads, 0);
   assert.deepEqual(createdSecretaries['ops-chief']?.identityHint, { name: 'Auditor' });
   assert.deepEqual(createdSecretaries['ops-chief']?.fallbackIdentities, ['saintess', 'whale-max']);
   assert.deepEqual(Object.keys(createdSecretaries['ops-chief']?.fallbackIdentityHints as Document), ['saintess', 'whale-max']);

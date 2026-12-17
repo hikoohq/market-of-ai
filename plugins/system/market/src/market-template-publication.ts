@@ -3,20 +3,28 @@ import { join } from 'node:path';
 import type { PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { isProviderGateway, type Document } from '@hikoo-core/ai-scroll-spec';
 import { z } from '@hikoo-core/ai-tide-core';
-import { MarketInstallError, type GatewayChoiceSource, type McpValue } from '@hikoo-plugins/system-shared';
+import { MarketInstallError, type GatewayChoiceSource, type MarketIdentityHintView, type McpValue } from '@hikoo-plugins/system-shared';
 import { MarketPublication, emptyPublicationMetadata, publicationMetadata, publicationSlug, type PublicationDraft } from './market-publication.js';
 import { identityMarketId, publicTemplateValue, validTemplateField } from '@hikoo-plugins/system-shared';
 import { publicationPurpose } from './market-publication-purpose.js';
 import type { MarketTemplates } from './market-template-lifecycle.js';
-import { exportMarketTemplate } from './market-resource-adapters.js';
+import { exportMarketTemplate, hasSelfFallback } from './market-resource-adapters.js';
 import { providerCapabilities, providerProtocols, templatePaths, type TemplateType } from '@hikoo-plugins/system-shared';
 import { resolveOrUploadPublicAvatar, resolvePublishableAvatar } from './market-avatar-publish.js';
+import { describeFallback, describeIdentityChain } from './market-package-view.js';
 
 const tags = z.array(z.string());
 const toolRef = z.strictObject({ kind: z.enum(['skill', 'mcp']), id: z.string() });
+const identityHint = z.strictObject({ name: z.string().optional(), harness: z.string().optional(),
+  model: z.string().optional(), reasoningEffort: z.string().optional() });
+const fallback = z.strictObject({ mode: z.enum(['prompt', 'auto']).optional(), maxWaitHours: z.number().nonnegative().optional() });
+const chainFields = {
+  identityHint: identityHint.optional(), fallbackIdentities: z.array(z.string()).optional(),
+  fallbackIdentityHints: z.record(z.string(), identityHint).optional(),
+};
 const member = z.strictObject({
   id: z.string(), name: z.string(), role: z.string(), identity: z.string(), instructions: z.string().optional(), tools: z.array(toolRef).optional(),
-  overrideAvatar: z.string().optional(), includeOverrideAvatar: z.boolean().optional(),
+  overrideAvatar: z.string().optional(), includeOverrideAvatar: z.boolean().optional(), ...chainFields,
 });
 const group = z.strictObject({
   tags,
@@ -31,6 +39,7 @@ const group = z.strictObject({
   patrol: z.record(z.string(), z.unknown()).optional(),
   idleWatch: z.record(z.string(), z.unknown()).optional(),
   orgChart: z.record(z.string(), z.unknown()).optional(),
+  fallback: fallback.optional(),
 });
 const governanceSchema = z.strictObject({
   approvalMode: z.enum(['manual', 'auto-routine', 'auto-all']).optional(),
@@ -42,6 +51,7 @@ const governanceSchema = z.strictObject({
 });
 const secretary = z.strictObject({
   tags, identity: z.string(), bio: z.string(), soul: z.string(), memory: z.string(),
+  ...chainFields, fallback: fallback.optional(),
   avatar: z.string().optional(),
   includeAvatar: z.boolean().optional(),
   dispatchOnly: z.boolean().optional(),
@@ -79,6 +89,20 @@ const emptyFields = {
 const invalid = (message: string) => new MarketInstallError('PUBLICATION_TEMPLATE_INVALID', message);
 const identityOptions = z.object({ identity_templates: z.array(z.string()).nullish() });
 const identitySlug = (value: string) => identityMarketId(value).split('/').at(-1)!;
+
+function portableChain<T extends { identity: string; fallbackIdentities?: string[]; fallbackIdentityHints?: Record<string, MarketIdentityHintView> }>(row: T) {
+  if (hasSelfFallback(row)) throw invalid('替补身份不能与主身份重复。');
+  const { identity, fallbackIdentities, fallbackIdentityHints, ...fields } = row;
+  const primary = identitySlug(identity);
+  const fallbacks = fallbackIdentities?.map(identitySlug);
+  const hints = Object.fromEntries(Object.entries(fallbackIdentityHints ?? {}).map(([id, hint]) => {
+    const key = identitySlug(id);
+    if (!fallbacks?.includes(key)) throw invalid('替补身份推荐须对应已选的替补。');
+    return [key, hint];
+  }));
+  return { ...fields, identity: primary, ...(fallbacks?.length && { fallbackIdentities: fallbacks }),
+    ...(Object.keys(hints).length && { fallbackIdentityHints: hints }) };
+}
 
 const publicStr = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() && publicTemplateValue(value.trim()) ? value.trim() : undefined;
@@ -217,6 +241,7 @@ export class MarketTemplatePublication extends MarketPublication<TemplatePublica
               name,
               role: publicStr(m.role) ?? '',
               identity: publicStr(m.identity) ?? '',
+              ...describeIdentityChain(m),
               overrideAvatar: m.overrideAvatar,
               ...(instructions ? { instructions } : {}),
               ...(tools.length ? { tools } : {}),
@@ -241,6 +266,7 @@ export class MarketTemplatePublication extends MarketPublication<TemplatePublica
         avatar: doc.avatar,
         leadMemberId: publicStr(doc.leadMemberId) ?? members[0]?.id ?? '',
         rules: publicStr(doc.rules) ?? '',
+        fallback: describeFallback(doc.fallback),
         members: members.length ? members : emptyFields.group_template().members,
         ...(sharedTools.length ? { sharedTools } : {}),
         ...(typeof doc.leadDispatchOnly === 'boolean' ? { leadDispatchOnly: doc.leadDispatchOnly } : {}),
@@ -268,6 +294,7 @@ export class MarketTemplatePublication extends MarketPublication<TemplatePublica
       categories: safeStringList(doc.categories),
       tags: safeStringList(doc.tags),
       identity: publicStr(doc.identity) ?? '',
+      ...describeIdentityChain(doc), fallback: describeFallback(doc.fallback),
       bio: publicStr(doc.bio) ?? '',
       soul: publicStr(doc.soul) ?? '',
       memory: '',
@@ -400,14 +427,13 @@ export class MarketTemplatePublication extends MarketPublication<TemplatePublica
           const { instructions, tools, ...rest } = member;
           const cleanTools = tools?.filter(t => t.id.trim());
           return {
-            ...rest,
+            ...portableChain(rest),
             ...(instructions?.trim() ? { instructions: instructions.trim() } : {}),
             ...(cleanTools?.length ? { tools: cleanTools } : {}),
-            identity: identitySlug(member.identity),
           };
         });
-      } else if ('identity' in template) template.identity = identitySlug(template.identity);
-      const outbound = { type, slug, name, summary, license, categories, template };
+      }
+      const outbound = { type, slug, name, summary, license, categories, template: 'identity' in template ? portableChain(template) : template };
       if (containsDraftAvatar(outbound)) throw invalid('公开载荷包含本机头像引用或草稿头像控制字段。');
       return this.previewSubmission(slot, before, outbound, `${templatePaths[type]}/${slug}`);
     });

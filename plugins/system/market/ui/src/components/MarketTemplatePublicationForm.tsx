@@ -21,6 +21,116 @@ const protocolLabels: Record<(typeof providerProtocols)[number], string> = {
 const blankMember = () => ({ id: "", name: "", role: "", identity: "", instructions: "" });
 const slugOf = (identity: string) => identity.split("/").at(-1) ?? "";
 
+type TemplateHint = { name?: string; harness?: string; model?: string; reasoningEffort?: string };
+
+function pruneFallbackChain<T extends { fallbackIdentities?: string[]; fallbackIdentityHints?: Record<string, TemplateHint> }>(
+  row: T,
+  primarySlug: string,
+  nextFallbacks: string[],
+): Pick<T, "fallbackIdentities" | "fallbackIdentityHints"> {
+  const clean = [...new Set(nextFallbacks.map(slugOf).filter((id) => id && id !== primarySlug))];
+  const keptHints = row.fallbackIdentityHints
+    ? Object.fromEntries(Object.entries(row.fallbackIdentityHints).filter(([key]) => clean.includes(slugOf(key))))
+    : undefined;
+  return {
+    fallbackIdentities: clean.length ? clean : undefined,
+    fallbackIdentityHints: keptHints && Object.keys(keptHints).length ? keptHints : undefined,
+  };
+}
+
+export function switchPrimaryIdentity<T extends { identity?: string; identityHint?: TemplateHint; fallbackIdentities?: string[]; fallbackIdentityHints?: Record<string, TemplateHint> }>(
+  row: T,
+  nextIdentity: string,
+): Pick<T, "identity" | "identityHint" | "fallbackIdentities" | "fallbackIdentityHints"> {
+  const prevSlug = slugOf(row.identity ?? "");
+  const nextSlug = slugOf(nextIdentity);
+  const nextHint = prevSlug === nextSlug
+    ? row.identityHint
+    : nextSlug
+      ? Object.entries(row.fallbackIdentityHints ?? {}).find(([key]) => slugOf(key) === nextSlug)?.[1]
+      : undefined;
+  return {
+    identity: nextIdentity,
+    identityHint: nextHint,
+    ...pruneFallbackChain(row, nextSlug, row.fallbackIdentities ?? []),
+  };
+}
+
+function FallbackPolicyField({ value, onChange, disabled }: {
+  value?: { mode?: "prompt" | "auto"; maxWaitHours?: number };
+  onChange: (next: { mode?: "prompt" | "auto"; maxWaitHours?: number } | undefined) => void;
+  disabled: boolean;
+}) {
+  const mode = value?.mode ?? "";
+  const hours = value?.maxWaitHours !== undefined ? String(value.maxWaitHours) : "";
+  const patch = (next: { mode?: "prompt" | "auto"; maxWaitHours?: number }) => {
+    const clean = { ...(next.mode ? { mode: next.mode } : {}), ...(next.maxWaitHours !== undefined ? { maxWaitHours: next.maxWaitHours } : {}) };
+    onChange(Object.keys(clean).length ? clean : undefined);
+  };
+  return (
+    <div className="market-pub-grid">
+      <SelectField
+        label="降级策略（选填）"
+        disabled={disabled}
+        value={mode}
+        onChange={(raw) => patch({ ...value, mode: (raw || undefined) as "prompt" | "auto" | undefined })}
+        options={[
+          { value: "", label: "不声明（跟随默认）" },
+          { value: "auto", label: "自动降级到替补" },
+          { value: "prompt", label: "人工确认后降级" },
+        ]}
+      />
+      <TextField
+        label="自动降级等待阈值（小时，选填）"
+        value={hours}
+        placeholder="例如 2"
+        onChange={(raw) => {
+          const t = raw.trim();
+          if (!t) { patch({ ...value, maxWaitHours: undefined }); return; }
+          const n = Number(t);
+          if (Number.isFinite(n) && n >= 0) patch({ ...value, maxWaitHours: n });
+        }}
+      />
+    </div>
+  );
+}
+
+function FallbackIdentitiesField({ primary, values, options, onChange, disabled }: {
+  primary: string;
+  values?: string[];
+  options: string[];
+  onChange: (next: string[]) => void;
+  disabled: boolean;
+}) {
+  const primarySlug = slugOf(primary);
+  const current = (values ?? []).map(slugOf).filter((id) => id && id !== primarySlug);
+  const available = options.map(slugOf).filter((id) => id && id !== primarySlug && !current.includes(id));
+  return (
+    <div className="sp-field">
+      <span className="sp-field-label">替补身份链（按顺序降级，选填）</span>
+      {current.length > 0 && (
+        <div className="market-pub-fallback-chips">
+          {current.map((slug, i) => (
+            <span key={slug} className="sp-tag market-pub-fallback-chip">
+              <span>替补 {i + 1} · {slug}</span>
+              <button type="button" disabled={disabled} aria-label={`移除替补 ${slug}`} onClick={() => onChange(current.filter((item) => item !== slug))}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      {available.length > 0 && (
+        <SelectField
+          label="添加替补身份"
+          disabled={disabled}
+          value=""
+          onChange={(picked) => { if (picked) onChange([...current, picked]); }}
+          options={[{ value: "", label: "选择市场已上架的身份作为替补…" }, ...available.map((slug) => ({ value: slug, label: slug }))]}
+        />
+      )}
+    </div>
+  );
+}
+
 function IdentityField({ id, value, options, onChange, disabled, error, reserveMessageSlot }: {
   id?: string; value: string; options: string[]; onChange: (value: string) => void; disabled: boolean; error?: string; reserveMessageSlot?: boolean | 1 | 2;
 }) {
@@ -93,7 +203,10 @@ function GroupFields({ value, name, identities, onChange, disabled, idPrefix, dr
         )}
         <PublicationTextArea id={`${idPrefix}-member-${index}-role`} label="岗位职责" value={member.role} required error={memberRoleError} reserveMessageSlot onChange={role => update({ role })}/>
         <PublicationTextArea label="岗位手册 / 指令（选填）" value={member.instructions ?? ""} onChange={instructions => update({ instructions })}/>
-        <IdentityField id={`${idPrefix}-member-${index}-identity`} value={member.identity} options={identities} disabled={disabled} error={memberIdentityError} reserveMessageSlot onChange={identity => update({ identity })}/>
+        <IdentityField id={`${idPrefix}-member-${index}-identity`} value={member.identity} options={identities} disabled={disabled} error={memberIdentityError} reserveMessageSlot
+          onChange={identity => update(switchPrimaryIdentity(member, identity))}/>
+        <FallbackIdentitiesField primary={member.identity} values={member.fallbackIdentities} options={identities} disabled={disabled}
+          onChange={nextFallbacks => update(pruneFallbackChain(member, slugOf(member.identity), nextFallbacks))}/>
         {value.members.length > 1 && <div><Button size="small" variant="quiet" onClick={() => onChange({ ...value,
           leadMemberId: member.id === value.leadMemberId ? "" : value.leadMemberId,
           members: value.members.filter((_, i) => index !== i),
@@ -106,6 +219,7 @@ function GroupFields({ value, name, identities, onChange, disabled, idPrefix, dr
       options={[{ value: "", label: "选择默认负责人" },
         ...value.members.filter(member => member.id).map(member => ({ value: member.id, label: member.name || member.id }))]}/>
     <PublicationTextArea label="默认组规矩" value={value.rules} onChange={rules => onChange({ ...value, rules })}/>
+    <FallbackPolicyField value={value.fallback} disabled={disabled} onChange={fallback => onChange({ ...value, fallback })}/>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 14 }}>
       <label className="market-check">
         <input type="checkbox" disabled={disabled} checked={value.leadDispatchOnly === true}
@@ -144,7 +258,11 @@ function SecretaryFields({ value, name, identities, onChange, disabled }: { valu
     onChange({ ...value, recommendedGovernance: Object.keys(merged).length ? merged : undefined });
   };
   return <>
-    <IdentityField value={value.identity} options={identities} disabled={disabled} onChange={identity => onChange({ ...value, identity })}/>
+    <IdentityField value={value.identity} options={identities} disabled={disabled}
+      onChange={identity => onChange({ ...value, ...switchPrimaryIdentity(value, identity) })}/>
+    <FallbackIdentitiesField primary={value.identity} values={value.fallbackIdentities} options={identities} disabled={disabled}
+      onChange={nextFallbacks => onChange({ ...value, ...pruneFallbackChain(value, slugOf(value.identity), nextFallbacks) })}/>
+    <FallbackPolicyField value={value.fallback} disabled={disabled} onChange={fallback => onChange({ ...value, fallback })}/>
     <PublishAvatarField avatar={value.avatar} includeAvatar={value.includeAvatar} name={name} disabled={disabled}
       onToggle={includeAvatar => onChange({ ...value, includeAvatar })}/>
     <PublicationTextArea label="一句话人设简介" value={value.bio} onChange={bio => onChange({ ...value, bio })}/>

@@ -3,8 +3,8 @@ import { isIdentityPermissionMode, type IdentityMarketRecommendations, type Iden
   type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { checkId, GATEWAY_PROTOCOL_ORDER, type Document } from '@hikoo-core/ai-scroll-spec';
 import {
-  error, fields, localOnly, packageDocument, qualify, templateSource, text,
-  type MarketSecretaryGovernance, type VerifiedMarketPackage,
+  error, fields, identityMarketId, localOnly, packageDocument, qualify, templateSource, text,
+  type MarketSecretaryGovernance, type TemplateType, type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
 
 const owners = {
@@ -95,7 +95,29 @@ export const dependenciesOf = (pkg: VerifiedMarketPackage) => {
   return pkg.dependency_lock.filter(entry => ids.has(entry.id));
 };
 
-function applyBindings(document: Document, bindings: ResourceBindings, strict: boolean) {
+export function templateSeats(type: ResourceType | TemplateType, document: Document): Document[] {
+  if (type === 'secretary_template') return [document];
+  return type === 'group_template' && Array.isArray(document.members) ? document.members.map(fields) : [];
+}
+
+export function hasSelfFallback({ identity, fallbackIdentities }: Document): boolean {
+  return typeof identity === 'string' && Array.isArray(fallbackIdentities) && fallbackIdentities.some(id =>
+    typeof id === 'string' && identityMarketId(id) === identityMarketId(identity));
+}
+
+export function templateIdentityChain(source: Document) {
+  const fallbacks = Array.isArray(source.fallbackIdentities) ? source.fallbackIdentities : [];
+  return [source.identity, ...fallbacks].flatMap((value, position) => {
+    if (position === 0 && !value) return [];
+    const depMarketId = qualify('identity-templates', value);
+    const templateIdentityId = String(value);
+    const hints = fields(source.fallbackIdentityHints);
+    const hint = position === 0 ? source.identityHint : hints[templateIdentityId] ?? hints[depMarketId];
+    return [{ templateIdentityId, depMarketId, position, hint }];
+  });
+}
+
+function applyBindings(document: Document, bindings: ResourceBindings, strict: boolean, omitted?: ReadonlySet<string>) {
   function ref(category: string, value: unknown, required = strict) {
     const id = qualify(category, value);
     if (Object.hasOwn(bindings, id)) return bindings[id];
@@ -104,15 +126,24 @@ function applyBindings(document: Document, bindings: ResourceBindings, strict: b
   }
   function references(source: Document): Document {
     const result = { ...source };
-    if (result.identity) result.identity = ref('identity-templates', result.identity);
-    if (Array.isArray(result.fallbackIdentities)) {
-      result.fallbackIdentities = result.fallbackIdentities.map(value => ref('identity-templates', value, false));
+    const chain = templateIdentityChain(source).filter(entry => !omitted?.has(entry.depMarketId));
+    const primary = source.identity ? chain.shift() : undefined;
+    if (source.identity) {
+      delete result.identity;
+      delete result.identityHint;
+      if (primary) {
+        if (strict && primary.position !== 0 && !Object.hasOwn(bindings, primary.depMarketId))
+          throw error('DEPENDENCY_NOT_LOCKED', `替补身份「${primary.templateIdentityId}」没有已解析的安装落点，请保留主身份或改选。`);
+        result.identity = ref('identity-templates', primary.templateIdentityId);
+        if (primary.hint !== undefined) result.identityHint = primary.hint;
+      }
     }
-    if (result.fallbackIdentityHints && typeof result.fallbackIdentityHints === 'object' && !Array.isArray(result.fallbackIdentityHints)) {
-      result.fallbackIdentityHints = Object.fromEntries(Object.entries(result.fallbackIdentityHints).map(([id, hint]) => {
-        return [String(ref('identity-templates', id, false)), hint];
-      }));
-    }
+    const fallbacks = chain.map(entry => ({ id: ref('identity-templates', entry.templateIdentityId, false), hint: entry.hint }));
+    delete result.fallbackIdentities;
+    delete result.fallbackIdentityHints;
+    if (fallbacks.length) result.fallbackIdentities = fallbacks.map(({ id }) => id);
+    const hints = fallbacks.flatMap(({ id, hint }) => hint === undefined ? [] : [[String(id), hint]]);
+    if (hints.length) result.fallbackIdentityHints = Object.fromEntries(hints);
     for (const key of ['tools', 'sharedTools']) {
       const selections = result[key];
       if (!Array.isArray(selections)) continue;
@@ -130,10 +161,11 @@ function applyBindings(document: Document, bindings: ResourceBindings, strict: b
   return mapped;
 }
 
-export function boundDocument(type: ResourceType, id: string, source: Document, bindings: ResourceBindings, strict = true): Document {
+export function boundDocument(type: ResourceType, id: string, source: Document, bindings: ResourceBindings,
+  strict = true, omitted?: ReadonlySet<string>): Document {
   if (type === 'skill') return source;
   if (type === 'mcp') return { ...source, id };
-  const { id: _sourceId, updatedAt: _timestamp, ...mapped } = applyBindings(source, bindings, strict);
+  const { id: _sourceId, updatedAt: _timestamp, ...mapped } = applyBindings(source, bindings, strict, omitted);
   if (type === 'identity_template') {
     const { recommendedPermissionMode: _permission, ...identity } = mapped;
     return { ...identity, id };
