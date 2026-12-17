@@ -1,5 +1,6 @@
 import { prepareTuiLaunch } from "./tui.js";
-import { codexConfigDir, discoverCodexNativeAssets } from "./native.js";
+import { codexConfigDir, discoverCodexNativeAssets, positiveSafeInt, readCodexConfigContextWindow,
+  readCodexModelsCacheContextWindows } from "./native.js";
 import { CodexAuth } from "./auth.js";
 import { checkNativeSessionId, BaseHarnessAdapter, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import { codexHistoryHome, listCodexRollouts, readCodexRollout } from "./history.js";
@@ -37,6 +38,7 @@ import {
   type HarnessListModelsOptions,
   type HarnessListModelsResult,
   type HarnessMcpServer,
+  type HarnessModelCatalogEntry,
   type HarnessListNativeSessionsOptions,
   type HarnessReadHistoryOptions,
   type HarnessOpenDesktopOptions,
@@ -381,15 +383,21 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
   async listModels({ entryPath, environment, timeoutMs = 60_000 }: HarnessListModelsOptions): Promise<HarnessListModelsResult> {
     const cwd = environment?.homeDir ?? homedir();
     const options: HarnessSessionOptions = { entryPath, cwd, environment, action: "new" };
+    const explicitHome = asString(environment?.configDir) ?? asString(environment?.homeDir) ?? asString(environment?.env?.CODEX_HOME);
+    const envHome = asString(environment?.env?.HOME);
+    const nativeDir = resolve(codexConfigDir());
+    const codexHome = resolve(explicitHome ?? (envHome ? join(envHome, ".codex") : nativeDir));
+    const configWindow = await readCodexConfigContextWindow(codexHome);
+    const env = { ...buildCodexEnv(options), CODEX_HOME: codexHome };
     const args = ["app-server"];
     if (environment?.configDir || environment?.homeDir) args.push("-c", FILE_AUTH);
     const deadline = Date.now() + timeoutMs;
     const { child, peer } = await spawnCodexAppServer({
-      launch: { command: resolveCodexEntryPath(entryPath), args, cwd, env: buildCodexEnv(options) },
+      launch: { command: resolveCodexEntryPath(entryPath), args, cwd, env },
       configuredMcpServers: new Set(), timeoutMs,
     });
+    const models: HarnessModelCatalogEntry[] = [];
     try {
-      const models: HarnessListModelsResult["models"] = [];
       const cursors = new Set<string>();
       let cursor: string | undefined;
       do {
@@ -408,17 +416,32 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
               }))]
             : [];
           const quotaBuckets = resolveCodexModelQuotaBuckets(id);
-          models.push({ id, ...(label && { label }), reasoningEfforts, ...(quotaBuckets && { quotaBuckets }) });
+          const contextWindowTokens = configWindow ?? positiveSafeInt(row?.contextWindow) ??
+            positiveSafeInt(row?.context_window) ?? positiveSafeInt(row?.modelContextWindow);
+          models.push({ id, ...(label && { label }), reasoningEfforts,
+            ...(quotaBuckets && { quotaBuckets }), ...(contextWindowTokens !== undefined && { contextWindowTokens }) });
         }
         cursor = asString(page.nextCursor) ?? undefined;
         if (cursor && cursors.has(cursor)) throw unavailable("Codex repeated a model list cursor.");
         if (cursor) cursors.add(cursor);
       } while (cursor);
-      return { models, grouping: "none", source: "protocol" };
     } finally {
       peer.close();
       await stopOwned(child);
     }
+    // The app-server can refresh the cache while it serves model/list.
+    if (configWindow === undefined) {
+      for (const home of codexHome === nativeDir ? [codexHome] : [codexHome, nativeDir]) {
+        const missing = models.filter(model => model.contextWindowTokens === undefined);
+        if (missing.length === 0) break;
+        const cache = await readCodexModelsCacheContextWindows(home);
+        for (const model of missing) {
+          const tokens = cache.get(model.id);
+          if (tokens !== undefined) model.contextWindowTokens = tokens;
+        }
+      }
+    }
+    return { models, grouping: "none", source: "protocol" };
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
