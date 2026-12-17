@@ -324,6 +324,11 @@ export function MarketInstallPanel({
     }
   };
 
+  const copyDisplayName = (row: { localId: string; baseDocument?: Record<string, unknown> }, fallbackName: string): string => {
+    const docName = typeof row.baseDocument?.name === "string" ? row.baseDocument.name.trim() : "";
+    return docName || fallbackName?.trim() || row.localId;
+  };
+
   const handleUninstallLocal = useCallback(
     async (target: MarketTarget, uninstallOptions?: { removeBrowsers?: boolean }) => {
       if (!bridge) return;
@@ -345,12 +350,17 @@ export function MarketInstallPanel({
           target.kind === "identity" ? Boolean(uninstallOptions?.removeBrowsers) : undefined,
         );
         if (result.receiptPending) {
+          const targetName =
+            (target as { name?: string }).name?.trim() ||
+            subjectMeta?.name?.trim() ||
+            currentTarget?.name?.trim() ||
+            (en ? "Unnamed resource" : "未命名资源");
           toast.push({
             id: "market-uninstall-receipt-pending",
             tone: "warn",
             text: en
-              ? `Removed “${target.id}”, but the market adoption receipt is still syncing. Refresh Installed later.`
-              : `「${target.id}」本机资源已删除，仅市场回执尚未同步，无需重复卸载。`,
+              ? `Removed “${targetName}”, but the market adoption receipt is still syncing. Refresh Installed later.`
+              : `「${targetName}」本机资源已删除，仅市场回执尚未同步，无需重复卸载。`,
           });
         }
       }
@@ -594,7 +604,7 @@ export function MarketInstallPanel({
                   <ul className="market-skill-copies" aria-label={en ? "Local Skill copies" : "本机 Skill 副本"}>
                     {p.skillInstances.map((row) => (
                       <li key={row.localId}>
-                        <code>{row.localId}</code> <small>v{row.base.version}</small>
+                        <span title={row.localId}>{copyDisplayName(row, p.name)}</span> <small>v{row.base.version}</small>
                         <Button size="small" onClick={() => edit({ ...options, localIds: { ...options.localIds, [p.id]: row.localId } })}>
                           {en ? "Select copy" : "选择此副本"}
                         </Button>
@@ -606,7 +616,7 @@ export function MarketInstallPanel({
                   <ul className="market-skill-copies" aria-label={en ? "Local MCP copies" : "本机 MCP 副本"}>
                     {p.mcpInstances.map((row) => (
                       <li key={row.localId}>
-                        <code>{row.localId}</code> <small>v{row.base.version}</small>
+                        <span title={row.localId}>{copyDisplayName(row, p.name)}</span> <small>v{row.base.version}</small>
                         <Button
                           size="small"
                           onClick={() => edit({ ...options, workspace: undefined, localIds: { ...options.localIds, [p.id]: row.localId } })}
@@ -621,7 +631,7 @@ export function MarketInstallPanel({
                   <ul className="market-skill-copies" aria-label={en ? "Local identity copies" : "本机身份模板副本"}>
                     {p.identityInstances.map((row) => (
                       <li key={row.localId}>
-                        <code>{row.localId}</code> <small>v{row.base.version}</small>
+                        <span title={row.localId}>{copyDisplayName(row, p.name)}</span> <small>v{row.base.version}</small>
                         <Button size="small" onClick={() => edit({ ...options, localIds: { ...options.localIds, [p.id]: row.localId } })}>
                           {en ? "Select copy" : "选择此副本"}
                         </Button>

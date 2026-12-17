@@ -123,7 +123,7 @@ function EvaluationHubAppEnabled() {
   const { density, setDensity } = useCardDensity(desktopMode);
   const [filter, setFilter] = useState<FilterState>(EMPTY_FILTER_STATE);
   const [subjects, setSubjects] = useState<LocalSubjectSummaryItem[]>([]);
-  const [loadingSubjects, setLoadingSubjects] = useState(false);
+  const [loadingSubjects, setLoadingSubjects] = useState(true);
   const [subjectsError, setSubjectsError] = useState("");
   const [selected, setSelected] = useState<LocalEvaluationSubject | null>(null);
   const [preferredScenarioSlug, setPreferredScenarioSlug] = useState<string | undefined>(undefined);
@@ -366,7 +366,7 @@ function EvaluationHubAppEnabled() {
     };
   }, []);
 
-  const displayName = resolvedName || selectedItem?.name || selected?.localId || "";
+  const displayName = resolvedName || selectedItem?.name || "未命名对象";
   const contextualWebLink = useMemo(() => {
     if (activeTab === "scenarios" && selectedPublicScenarioId) {
       return {
@@ -395,6 +395,8 @@ function EvaluationHubAppEnabled() {
         mode={desktopMode}
         onModeChange={setDesktopMode}
         mobileView={mobileView}
+        listLoading={loadingSubjects && subjects.length === 0}
+        detailLoading={loadingSubjects && !selected}
         detailSwapKey={selected ? `${selected.type}:${selected.localId}` : "empty"}
         listTitle="评测对象"
         listCount={subjects.length}
@@ -437,6 +439,8 @@ function EvaluationHubAppEnabled() {
               card={renderSubjectCard}
               selectedKey={selected ? `${selected.type}:${selected.localId}` : null}
               density={density}
+              loading={loadingSubjects && filteredSubjects.length === 0}
+              loadingLabel="正在加载评测对象…"
               ariaLabel="可评测对象列表"
               onOpen={item => {
                 setPreferredScenarioSlug(undefined);
@@ -447,7 +451,7 @@ function EvaluationHubAppEnabled() {
               }}
               empty={
                 loadingSubjects ? (
-                  <EmptyState inline title="正在加载评测对象…" text="正在扫描本机身份、秘书与项目组。" />
+                  <EmptyState inline loading loadingText="正在加载评测对象…" />
                 ) : (
                   <EmptyState
                     inline

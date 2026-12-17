@@ -44,7 +44,7 @@ export function usePluginInventory(
   const bridge = useUiBridge();
   const [inventory, setInventory] = useState<PluginInventory>();
   const [tools, setTools] = useState<ShellToolEntry[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [managementAvailable, setManagementAvailable] = useState(true);

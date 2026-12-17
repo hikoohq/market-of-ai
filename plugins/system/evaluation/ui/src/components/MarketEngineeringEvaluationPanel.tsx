@@ -54,7 +54,7 @@ function EngineeringReport({ report }: { report: NonNullable<EngineeringRun["rep
       <ul>{report.members.map(member => <li key={member.id}>
         <strong>{member.name}</strong>{member.participation && ` · ${participationLabel[member.participation]}`} · {member.model}
         <p className="market-purpose-text">{member.summary}</p>
-        <small>会话 <code>{member.sessionId}</code></small>
+        <small title={member.sessionId}>会话：{member.name}</small>
         {member.nativeSessionId && <p><small>原生会话 <code>{member.nativeSessionId}</code></small></p>}
       </li>)}</ul>
     </details>}

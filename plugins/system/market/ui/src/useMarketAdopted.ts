@@ -9,7 +9,7 @@ export function useMarketAdopted() {
   const bridge = useUiBridge();
   const toast = usePaperToast();
   const [view, setView] = useState(empty);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const sequence = useRef(0);
   const loadedRef = useRef(false);

@@ -83,7 +83,8 @@ export function ScenarioLibraryTab({
   const [mobileView, setMobileView] = useState<"list" | "detail">("list");
   const { density, setDensity } = useCardDensity(desktopMode);
   const [filter, setFilter] = useState<FilterState>(EMPTY_FILTER_STATE);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [localScenarios, setLocalScenarios] = useState<LocalScenarioMeta[]>([]);
   const [publicScenarios, setPublicScenarios] = useState<ScenarioOption[]>([]);
@@ -143,6 +144,7 @@ export function ScenarioLibraryTab({
     } catch (cause) {
       setError(errorText(cause));
     } finally {
+      setLoaded(true);
       setLoading(false);
     }
   }, [bridge]);
@@ -150,6 +152,8 @@ export function ScenarioLibraryTab({
   useEffect(() => {
     if (active) void loadLibrary();
   }, [active, loadLibrary]);
+
+  const libraryPending = active && (!loaded || loading);
 
   const selectedLocalMeta = useMemo(
     () => (selected?.kind === "local" ? localScenarios.find(item => item.slug === selected.slug) ?? null : null),
@@ -530,6 +534,8 @@ export function ScenarioLibraryTab({
         mode={desktopMode}
         onModeChange={setDesktopMode}
         mobileView={mobileView}
+        listLoading={libraryPending && listItems.length === 0}
+        detailLoading={libraryPending && !editorOpen && !selectedLocalMeta && !selectedPublic}
         detailSwapKey={editorOpen ? `editor:${editingSlug ?? "new"}` : (selectedKey ?? "empty")}
         listTitle="考题库"
         listCount={allItems.length}
@@ -577,6 +583,8 @@ export function ScenarioLibraryTab({
               card={renderScenarioCard}
               selectedKey={editorOpen ? null : selectedKey}
               density={density}
+              loading={libraryPending && listItems.length === 0}
+              loadingLabel="正在加载考题库…"
               ariaLabel="考题列表"
               onOpen={item => {
                 setEditorOpen(false);
@@ -592,8 +600,8 @@ export function ScenarioLibraryTab({
                 if (desktopMode === "list") setDesktopMode("split");
               }}
               empty={
-                loading ? (
-                  <EmptyState inline title="正在加载考题库…" text="正在读取本机私题与公共题库。" />
+                libraryPending ? (
+                  <EmptyState inline loading loadingText="正在加载考题库…" />
                 ) : (
                   <EmptyState
                     inline

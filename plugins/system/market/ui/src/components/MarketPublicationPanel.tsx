@@ -1061,7 +1061,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
                   { value: "", label: "请选择要更新的 Skill 副本…", disabled: true },
                   ...adoptedCopies.map(copy => ({
                     value: copy.localId,
-                    label: `${copy.name || copy.base.id} · ${copy.localId} (v${copy.base.version})`,
+                    label: `${copy.name?.trim() || `${modes[publicationType(mode)]} 副本`} (v${copy.base.version})`,
                   })),
                 ]}
                 onChange={setPickedRevisionCopy}

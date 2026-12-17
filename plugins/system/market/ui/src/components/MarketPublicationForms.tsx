@@ -7,6 +7,7 @@ import {
   Select,
   TokenListInput,
   focusFormField,
+  resolveAccountEngineName,
   usePaperToast,
   validateHikooIdInput,
 } from "@hikoo-core/ai-weaver-ui/react";
@@ -242,7 +243,7 @@ export function PublicationSource({ label, localId, sources, onSelect, disabled,
   if (!sources.length) return null;
   return <SelectField label={label} disabled={disabled} value={localId ?? ""} onChange={onSelect}
     options={[{ value: "", label: placeholder, disabled: true },
-      ...sources.map(row => ({ value: row.id, label: row.name + " · " + row.id }))]}/>;
+      ...sources.map(row => ({ value: row.id, label: row.name?.trim() || row.id }))]}/>;
 }
 
 export function PublicationTextArea({ id: customId, label, value, onChange, required, error, reserveMessageSlot }: {
@@ -389,8 +390,8 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
         extraRow={
           <SelectField label="兼容的本机 AI 引擎" required disabled={busy} value={form.harness} onChange={harness => edit({ harness })}
             options={[{ value: "", label: "选择兼容的本机 AI 引擎" },
-              ...(form.harness && !harnessReady ? [{ value: form.harness, label: form.harness, disabled: true }] : []),
-              ...targets.map(target => ({ value: target, label: target }))]}/>
+              ...(form.harness && !harnessReady ? [{ value: form.harness, label: resolveAccountEngineName(form.harness), disabled: true }] : []),
+              ...targets.map(target => ({ value: target, label: resolveAccountEngineName(target, target) }))]}/>
         }
         purpose={{ draftKey, formVersion: form, publishedPin, publicTemplate: { type: "identity_template", name: form.name,
           categories: form.categories, tags: form.tags, systemPrompt: form.systemPrompt, description: form.summary, tools: [] } }}/>

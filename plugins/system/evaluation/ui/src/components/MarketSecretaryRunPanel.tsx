@@ -884,9 +884,7 @@ export function MarketSecretaryRunPanel({
                         <strong>{member.name}</strong>
                         {member.participation && ` · ${participationLabels[member.participation]}`} · {member.model}
                         <p className="market-purpose-text">{member.summary}</p>
-                        <small>
-                          会话 <code>{member.sessionId}</code>
-                        </small>
+                        <small title={member.sessionId}>会话：{member.name}</small>
                       </li>
                     ))}
                   </ul>

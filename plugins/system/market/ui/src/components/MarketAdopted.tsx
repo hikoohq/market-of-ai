@@ -29,6 +29,7 @@ import {
   fineTypeLabel,
   majorGroupLabel,
   matchesInstalledStatusFilter,
+  pluginPublisherLabel,
   pluginStatusBadge,
   resolveInstalledFocusMatch,
   uninstallAdoptedResource,
@@ -114,7 +115,7 @@ function matchesSearch(entry: InstalledEntry, query: string): boolean {
 }
 
 function adoptedUninstallConfirmText(copy: MarketAdoptedCopy, en: boolean): string {
-  const display = copy.name ?? copy.localId;
+  const display = copy.name ?? (en ? "Unnamed item" : "未命名条目");
   if (copy.type === "secretary_template") {
     return en
       ? `Uninstall secretary “${display}”? It will be archived and removed from active secretaries; your other data in ~/.hikoo stays untouched.`
@@ -464,7 +465,7 @@ export function MarketAdopted({
       setRemoveBrowsers(false);
       if (selected?.localId === copy.localId && selected.type === copy.type) onClose?.();
       setSelectedKey(undefined);
-      const display = copy.name ?? copy.localId;
+      const display = copy.name ?? (en ? "Unnamed item" : "未命名条目");
       if (result.receiptPending) {
         toast.push({
           tone: "warn",
@@ -529,6 +530,15 @@ export function MarketAdopted({
 
   const renderDetail = () => {
     if (!activeEntry) {
+      if ((loading || inventoryLoading) && allEntries.length === 0) {
+        return (
+          <EmptyState
+            center
+            loading
+            loadingText={en ? "Loading installed items…" : "正在读取已安装条目…"}
+          />
+        );
+      }
       if (allEntries.length > 0 && filteredEntries.length === 0) {
         return (
           <EmptyState
@@ -616,7 +626,7 @@ export function MarketAdopted({
     const uninstallActionKey = `uninstall:adopted:${activeCopy.type}/${activeCopy.localId}`;
 
     return (
-      <section className="market-inspector" aria-label={activeCopy.name ?? activeCopy.base.id}>
+      <section className="market-inspector" aria-label={activeCopy.name ?? (en ? "Unnamed item" : "未命名条目")}>
         {tier === "mobile" && (
           <div className="market-mobile-back">
             <Button size="small" variant="quiet" onClick={() => setMobileView("list")}>
@@ -625,7 +635,7 @@ export function MarketAdopted({
           </div>
         )}
         <div className="market-adopted-detail-head">
-          <h2>{activeCopy.name ?? activeCopy.base.id}</h2>
+          <h2>{activeCopy.name ?? (en ? "Unnamed item" : "未命名条目")}</h2>
           <div className="market-adopted-detail-badges">
             <StatusBadge tone="idle">{fineTypeLabel(activeCopy.type, en)}</StatusBadge>
             <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
@@ -641,7 +651,9 @@ export function MarketAdopted({
             {activeCanUpgrade && activeCopy.update && <> → v{activeCopy.update.version}</>}
           </dd>
           <dt>{en ? "Market source" : "市场来源"}</dt>
-          <dd><code>{activeCopy.base.id}</code></dd>
+          <dd title={activeCopy.base.id}>
+            {activeEntry.marketItem?.name ?? fineTypeLabel(activeCopy.type, en)}
+          </dd>
         </dl>
 
         {activeIsPreset && (
@@ -964,6 +976,13 @@ export function MarketAdopted({
                   {error || inventoryError || pt("path.adopted.unavailable")}
                 </p>
               )}
+              {!allEntries.length && (loading || inventoryLoading) && (
+                <EmptyState
+                  center
+                  loading
+                  loadingText={en ? "Loading installed items…" : "正在读取已安装条目…"}
+                />
+              )}
               {!allEntries.length && !loading && !inventoryLoading && (
                 <EmptyState
                   center
@@ -1018,8 +1037,12 @@ export function MarketAdopted({
                               <span className="market-core-pill">{en ? "Core" : "核心"}</span>
                             )}
                           </strong>
-                          <p className="market-num">
-                            {fineTypeLabel(entry.type, en)} · <code>{entry.id}</code> · v{entry.version}
+                          <p className="market-num" title={entry.id}>
+                            {fineTypeLabel(entry.type, en)} ·{" "}
+                            {entry.entryKind === "plugin"
+                              ? pluginPublisherLabel(entry.plugin?.publisher ?? "official", en)
+                              : (en ? "Market copy" : "市场副本")}{" "}
+                            · v{entry.version}
                             {entry.hasUpdate && entry.updateVersion && <> → v{entry.updateVersion}</>}
                           </p>
                         </div>

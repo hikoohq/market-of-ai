@@ -9,6 +9,7 @@ import {
   Notice,
   PaperSegmented,
   StatusBadge,
+  resolveAccountEngineName,
   useUiBridge,
   useViewportTier,
   type ListDetailMode,
@@ -171,7 +172,8 @@ export function MarketLocalEvaluationPanel({
   const [mobileView, setMobileView] = useState<"list" | "detail">("list");
   const [category, setCategory] = useState<"all" | LocalSubjectType>("all");
   const [subjects, setSubjects] = useState<LocalSubjectSummaryItem[]>([]);
-  const [loadingSubjects, setLoadingSubjects] = useState(false);
+  const [loadingSubjects, setLoadingSubjects] = useState(true);
+  const [subjectsLoaded, setSubjectsLoaded] = useState(false);
   const [selected, setSelected] = useState<LocalEvaluationSubject | null>(null);
   const [inspectView, setInspectView] = useState<LocalEvaluationInspectView | null>(null);
   const [loadingInspect, setLoadingInspect] = useState(false);
@@ -270,21 +272,29 @@ export function MarketLocalEvaluationPanel({
   }, [editorOpen, editorDirty, selectSubject]);
 
   const loadSubjects = useCallback(async () => {
-    if (!bridge) return;
+    if (!bridge) {
+      setSubjectsLoaded(true);
+      setLoadingSubjects(false);
+      return;
+    }
     setLoadingSubjects(true);
     try {
       const list = await bridge.invoke<LocalSubjectSummaryItem[]>("evaluation.local.subjects", {});
+      setSubjectsLoaded(true);
       setSubjects(list);
       const cur = selectedRef.current;
       if (!cur || !list.some(item => item.type === cur.type && item.localId === cur.localId)) {
         selectSubject(list[0] ? { type: list[0].type, localId: list[0].localId } : null);
       }
     } catch (err) {
+      setSubjectsLoaded(true);
       setInspectError(errorText(err));
     } finally {
       setLoadingSubjects(false);
     }
   }, [bridge, selectSubject]);
+
+  const subjectsPending = active && (!subjectsLoaded || loadingSubjects);
 
   useEffect(() => {
     if (active) void loadSubjects();
@@ -1043,7 +1053,7 @@ export function MarketLocalEvaluationPanel({
     >
       {!drawerMode && (
         <DetailBar
-          title={inspectView?.blueprint?.name ?? selectedSubjectItem?.name ?? selected.localId}
+          title={inspectView?.blueprint?.name ?? selectedSubjectItem?.name ?? "未命名对象"}
           subtitle={`${SUBJECT_TYPE_LABELS[selected.type]}${selectedSubjectItem?.archivedOnly ? "（已删除，仅保留本机历史报告）" : ""}`}
           onBack={tier === "mobile" ? () => setMobileView("list") : undefined}
           actions={
@@ -1120,8 +1130,8 @@ export function MarketLocalEvaluationPanel({
                     <ul style={{ margin: "8px 0 0", paddingInlineStart: "1.2rem" }}>
                       {inspectView.blueprint.seats.map(seat => (
                         <li key={seat.seatId}>
-                          <strong>{seat.memberName}</strong>（<code>{seat.seatId}</code> · {seat.role}） — 引擎{" "}
-                          <code>{seat.targetId}</code>
+                          <strong>{seat.memberName}</strong>（{seat.role}） — 引擎{" "}
+                          <span title={seat.targetId}>{resolveAccountEngineName(seat.targetId, seat.targetId)}</span>
                           {seat.model ? ` · 模型 ${seat.model}` : ""}
                           {seat.tools.length > 0
                             ? ` · 工具 ${seat.tools.map(t => (t.version ? `${t.id}@${t.version}` : t.id)).join("、")}`
@@ -1923,6 +1933,8 @@ export function MarketLocalEvaluationPanel({
           mode={desktopMode}
           onModeChange={setDesktopMode}
           mobileView={mobileView}
+          listLoading={subjectsPending && filteredSubjects.length === 0}
+          detailLoading={subjectsPending && !selected}
           listTitle="评测对象"
           listCount={filteredSubjects.length}
           listActions={
@@ -1952,7 +1964,9 @@ export function MarketLocalEvaluationPanel({
                 ]}
                 onChange={next => setCategory(next as "all" | LocalSubjectType)}
               />
-              {filteredSubjects.length === 0 && !loadingSubjects ? (
+              {filteredSubjects.length === 0 && subjectsPending ? (
+                <EmptyState loading loadingText="正在加载评测对象…" />
+              ) : filteredSubjects.length === 0 && !loadingSubjects ? (
                 <EmptyState
                   title="当前分类下暂无可评测对象"
                   text="可先创建本地自定义身份、秘书或项目组，即可直接发起隔离评测。"
@@ -1986,9 +2000,8 @@ export function MarketLocalEvaluationPanel({
                                 <StatusBadge tone="waiting">仅历史报告</StatusBadge>{" "}
                               </>
                             )}
-                            <code>{item.localId}</code>
+                            {!item.archivedOnly && item.subtitle && <small title={item.localId}>{item.subtitle}</small>}
                           </p>
-                          {item.subtitle && <small>{item.subtitle}</small>}
                         </div>
                       </li>
                     );
