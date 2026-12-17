@@ -163,6 +163,133 @@
   text-overflow: ellipsis;
 }
 
+/* ── Discover Card Header Hierarchy (anti-squeeze across 3-col / 2-col / split / 390px) ── */
+
+.market-catalog-list-wrap {
+  min-width: 0;
+}
+
+.sp-market-market .paper-card.market-discover-card .paper-card-head,
+.sp-market-market .paper-card.market-discover-card:has(.paper-card-corner) .paper-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: 8px;
+  row-gap: 6px;
+  padding-inline-end: 0;
+}
+
+.sp-market-market .paper-card.market-discover-card[data-variant="compact"] .paper-card-head,
+.sp-market-market .paper-card.market-discover-card[data-variant="compact"]:has(.paper-card-corner) .paper-card-head {
+  row-gap: 4px;
+  padding-inline-end: 0;
+}
+
+.sp-market-market .paper-card.market-discover-card .paper-card-head > .paper-card-leading {
+  margin-top: 1px;
+}
+
+.sp-market-market .paper-card.market-discover-card .paper-card-head > .paper-card-heading {
+  flex: 1 0 100%;
+  min-width: 0;
+  gap: 3px;
+}
+
+.sp-market-market .paper-card.market-discover-card:has(.paper-card-corner) .paper-card-head > .paper-card-heading {
+  padding-inline-end: 26px;
+}
+
+/* Keep avatar + heading paired on Row 1 while forcing status/source pills cleanly onto Row 2. */
+.sp-market-market .paper-card.market-discover-card .paper-card-head:has(> .paper-card-leading) > .paper-card-heading {
+  flex: 1 0 calc(100% - 60px);
+}
+
+.sp-market-market .paper-card.market-discover-card .paper-card-title {
+  position: relative;
+  z-index: 2;
+  max-width: 100%;
+}
+
+.sp-market-market .paper-card.market-discover-card[data-variant="expanded"] .paper-card-title {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.sp-market-market .paper-card.market-discover-card[data-variant="compact"] .paper-card-title {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sp-market-market .paper-card.market-discover-card .paper-card-meta {
+  display: block;
+  overflow: visible;
+  white-space: normal;
+}
+
+.market-card-meta-line {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: top;
+  cursor: pointer;
+}
+
+.market-card-meta-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.market-card-meta-sep,
+.market-card-meta-ver {
+  flex: none;
+  white-space: nowrap;
+}
+
+.market-card-metric-val {
+  position: relative;
+  z-index: 2;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sp-market-market .paper-card.market-discover-card .paper-card-head > .paper-card-status {
+  min-height: 20px;
+  max-width: 100%;
+  padding: 1px 7px 1px 6px;
+  font-size: var(--sp-text-data-tiny);
+  line-height: 16px;
+}
+
+.sp-market-market .paper-card.market-discover-card .paper-card-head > .paper-card-badge,
+.sp-market-market .paper-card.market-discover-card .paper-card-head > .paper-card-badge-tip {
+  max-width: 100%;
+  min-height: 20px;
+  line-height: 18px;
+}
+
+@container (max-width: 18rem) {
+  .sp-market-market .paper-card.market-discover-card:has(.paper-card-corner) .paper-card-head > .paper-card-heading {
+    padding-inline-end: 28px;
+  }
+}
+
 /* Style 1 upstream attribution (cards + installation preview detail) */
 .market-upstream-row {
   display: flex;

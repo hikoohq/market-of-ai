@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AvatarBadge,
   Button,
@@ -160,6 +160,7 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
   const [bookmarks, setBookmarks] = useState<MarketBookmarkMap>(() => readMarketBookmarks());
   const [activeBookmarkTags, setActiveBookmarkTags] = useState<string[]>([]);
   const [view, setView] = useState<ListDetailMode>("split");
+  const listWrapRef = useRef<HTMLDivElement | null>(null);
   const selected = selectionKey !== undefined;
   const mode = selected ? view : "list";
   const { density, setDensity } = useCardDensity(tier === "mobile" ? (selected ? "detail" : "list") : mode);
@@ -287,6 +288,21 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
     if (selectionKey !== undefined) setView("split");
   }, [selectionKey]);
 
+  useEffect(() => {
+    const root = listWrapRef.current;
+    if (!root) return;
+    const nameByKey = new Map(items.map((item) => [item.id, item.name]));
+    const cells = root.querySelectorAll<HTMLElement>(".paper-cardlist-cell[data-card-key]");
+    for (const cell of cells) {
+      const key = cell.dataset.cardKey;
+      const titleEl = cell.querySelector<HTMLElement>(".paper-card-title");
+      if (!titleEl || !key) continue;
+      const fullName = nameByKey.get(key);
+      if (fullName) titleEl.title = fullName;
+      else titleEl.removeAttribute("title");
+    }
+  }, [items, density, mode]);
+
   const emptyTitle = loading
     ? en ? "Loading the Market of AI catalog…" : "正在获取插件与市场目录…"
     : error
@@ -410,120 +426,155 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
                   </Button>
                 </div>
               )}
-              <WorkbenchList
-                items={items}
-                getKey={(item) => item.id}
-                selectedKey={selectedId}
-                density={density}
-                ariaLabel={en ? "Market and plugin resources" : "插件与市场资源"}
-                onOpen={(item) => {
-                  if (!busy) {
-                    setView("split");
-                    onOpen(item);
-                  }
-                }}
-                card={(item) => {
-                  const avatarSrc =
-                    item.card_profile?.avatar && resolveAvatarSrc(item.card_profile.avatar)
-                      ? item.card_profile.avatar
-                      : undefined;
-                  const leading =
-                    item.type === "secretary_template" || item.type === "identity_template" ? (
-                      <AvatarBadge
-                        src={avatarSrc}
-                        name={item.name}
-                        tone={item.type === "secretary_template" ? "gold" : "seal"}
-                      />
-                    ) : undefined;
-                  const attribution = resolveUpstreamAttribution(item.upstream);
-                  const extraComposition = cardComposition?.(item, en);
-                  const composition = attribution ? (
-                    <>
-                      <UpstreamCardAttribution
-                        attribution={attribution}
-                        en={en}
-                        openExternal={bridge?.openExternal}
-                      />
-                      {extraComposition}
-                    </>
-                  ) : (
-                    extraComposition
-                  );
-                  const isRuntimeOnly = item.originKind === "runtime";
-                  const metrics = isRuntimeOnly
-                    ? [
-                        { label: en ? "Plugin ID" : "插件 ID", value: item.nativePluginId || item.id },
-                        {
-                          label: en ? "Source" : "来源",
-                          value: item.runtimePlugin
-                            ? pluginSourceLabel(item.runtimePlugin.source, en)
-                            : (en ? "Installed locally" : "本机已装"),
-                        },
-                      ]
-                    : attribution
-                      ? item.dependency_lock && item.dependency_lock.length > 0
-                        ? [{ label: en ? "Pinned dependencies" : "锁定依赖", value: item.dependency_lock.length }]
-                        : undefined
-                      : [
-                          { label: en ? "Maintainer" : "维护者", value: item.owner_github || item.source },
-                          ...(item.dependency_lock && item.dependency_lock.length > 0
-                            ? [{ label: en ? "Pinned dependencies" : "锁定依赖", value: item.dependency_lock.length }]
-                            : []),
-                        ];
-
-                  const badge = attribution
-                    ? undefined
-                    : discoverCardBadge(
-                        {
-                          originKind: item.originKind ?? "online",
-                          isShippedBundled: Boolean(item.isShippedBundled),
-                          source: item.source === "official" ? "official" : "community",
-                          runtimePlugin: item.runtimePlugin,
-                        },
-                        en,
-                      );
-
-                  return {
-                    title: item.name,
-                    leading,
-                    status: resolveCardStatus(item, en),
-                    meta: (
-                      <>
-                        {fineTypeLabel(item.type, en)} · v{item.version}
-                        {item.revocation && (
-                          <span className="market-card-notice" data-severity={item.revocation.severity}>
-                            <ReleaseNotice {...item.revocation} en={en} />
-                          </span>
-                        )}
-                      </>
-                    ),
-                    summary: item.summary,
-                    showCompactSummary,
-                    composition,
-                    tags: [...new Set([...(bookmarks[item.id] ?? []), ...(item.categories ?? []), ...(item.tags ?? [])])],
-                    badge,
-                    metrics,
-                  };
-                }}
-                empty={
-                  <EmptyState
-                    center
-                    title={emptyTitle}
-                    actions={
-                      filtering ? (
-                        <Button
-                          onClick={() => {
-                            setFilter(EMPTY_FILTER_STATE);
-                            setActiveBookmarkTags([]);
-                          }}
-                        >
-                          {en ? "Clear filters" : "清除筛选"}
-                        </Button>
-                      ) : undefined
+              <div ref={listWrapRef} className="market-catalog-list-wrap">
+                <WorkbenchList
+                  items={items}
+                  getKey={(item) => item.id}
+                  selectedKey={selectedId}
+                  density={density}
+                  ariaLabel={en ? "Market and plugin resources" : "插件与市场资源"}
+                  onOpen={(item) => {
+                    if (!busy) {
+                      setView("split");
+                      onOpen(item);
                     }
-                  />
-                }
-              />
+                  }}
+                  card={(item) => {
+                    const avatarSrc =
+                      item.card_profile?.avatar && resolveAvatarSrc(item.card_profile.avatar)
+                        ? item.card_profile.avatar
+                        : undefined;
+                    const leading =
+                      item.type === "secretary_template" || item.type === "identity_template" ? (
+                        <AvatarBadge
+                          src={avatarSrc}
+                          name={item.name}
+                          tone={item.type === "secretary_template" ? "gold" : "seal"}
+                        />
+                      ) : undefined;
+                    const attribution = resolveUpstreamAttribution(item.upstream);
+                    const extraComposition = cardComposition?.(item, en);
+                    const composition = attribution ? (
+                      <>
+                        <UpstreamCardAttribution
+                          attribution={attribution}
+                          en={en}
+                          openExternal={bridge?.openExternal}
+                        />
+                        {extraComposition}
+                      </>
+                    ) : (
+                      extraComposition
+                    );
+                    const isRuntimeOnly = item.originKind === "runtime";
+                    const openCard = () => {
+                      if (!busy) {
+                        setView("split");
+                        onOpen(item);
+                      }
+                    };
+                    const pluginIdText = item.nativePluginId || item.id;
+                    const metrics = isRuntimeOnly
+                      ? [
+                          {
+                            label: en ? "Plugin ID" : "插件 ID",
+                            value: (
+                              <span
+                                className="market-card-metric-val"
+                                title={pluginIdText}
+                                onClick={openCard}
+                              >
+                                {pluginIdText}
+                              </span>
+                            ),
+                          },
+                          {
+                            label: en ? "Source" : "来源",
+                            value: item.runtimePlugin
+                              ? pluginSourceLabel(item.runtimePlugin.source, en)
+                              : (en ? "Installed locally" : "本机已装"),
+                          },
+                        ]
+                      : attribution
+                        ? item.dependency_lock && item.dependency_lock.length > 0
+                          ? [{ label: en ? "Pinned dependencies" : "锁定依赖", value: item.dependency_lock.length }]
+                          : undefined
+                        : [
+                            { label: en ? "Maintainer" : "维护者", value: item.owner_github || item.source },
+                            ...(item.dependency_lock && item.dependency_lock.length > 0
+                              ? [{ label: en ? "Pinned dependencies" : "锁定依赖", value: item.dependency_lock.length }]
+                              : []),
+                          ];
+
+                    const badge = attribution
+                      ? undefined
+                      : discoverCardBadge(
+                          {
+                            originKind: item.originKind ?? "online",
+                            isShippedBundled: Boolean(item.isShippedBundled),
+                            source: item.source === "official" ? "official" : "community",
+                            runtimePlugin: item.runtimePlugin,
+                          },
+                          en,
+                        );
+                    const fineLabel = fineTypeLabel(item.type, en);
+                    const metaSummary = `${fineLabel} · v${item.version}`;
+                    const metaTooltip =
+                      item.nativePluginId && item.nativePluginId !== item.name
+                        ? `${metaSummary} · ${item.nativePluginId}`
+                        : metaSummary;
+
+                    return {
+                      className: "market-discover-card",
+                      title: item.name,
+                      leading,
+                      status: resolveCardStatus(item, en),
+                      meta: (
+                        <>
+                          <span
+                            className="market-card-meta-line"
+                            title={metaTooltip}
+                            onClick={openCard}
+                          >
+                            <span className="market-card-meta-type">{fineLabel}</span>
+                            <span className="market-card-meta-sep" aria-hidden="true">·</span>
+                            <span className="market-card-meta-ver market-num">v{item.version}</span>
+                          </span>
+                          {item.revocation && (
+                            <span className="market-card-notice" data-severity={item.revocation.severity}>
+                              <ReleaseNotice {...item.revocation} en={en} />
+                            </span>
+                          )}
+                        </>
+                      ),
+                      summary: item.summary,
+                      showCompactSummary,
+                      composition,
+                      tags: [...new Set([...(bookmarks[item.id] ?? []), ...(item.categories ?? []), ...(item.tags ?? [])])],
+                      badge,
+                      metrics,
+                    };
+                  }}
+                  empty={
+                    <EmptyState
+                      center
+                      title={emptyTitle}
+                      actions={
+                        filtering ? (
+                          <Button
+                            onClick={() => {
+                              setFilter(EMPTY_FILTER_STATE);
+                              setActiveBookmarkTags([]);
+                            }}
+                          >
+                            {en ? "Clear filters" : "清除筛选"}
+                          </Button>
+                        ) : undefined
+                      }
+                    />
+                  }
+                />
+              </div>
             </>
           }
           detail={

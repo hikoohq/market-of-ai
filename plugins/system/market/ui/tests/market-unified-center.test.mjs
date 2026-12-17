@@ -259,8 +259,45 @@ test("mergeDiscoverCatalog deduplicates online entries, uses shared SemVer, and 
   assert.deepEqual(soulMatches.map((i) => i.id), ["secretary-templates/neko-secretary"]);
 });
 
-test("Discover card renders secretary SOUL.md persona and honest runtime source badges", () => {
-  const merged = mod.mergeDiscoverCatalog(sampleOnlineCatalog, sampleInventory);
+test("Discover card renders secretary SOUL.md persona, anti-squeeze card header markup, and deduplicated runtime badges", () => {
+  const runtimeAvailableChannel = {
+    id: "hikoo.channel-dingtalk",
+    name: "hikoo.channel-dingtalk",
+    kind: "capability",
+    description: "Shipped DingTalk channel ready to install.",
+    capabilities: ["channel.provider"],
+    source: "available",
+    publisher: "official",
+    activeVersion: "0.1.0",
+    signatureStatus: "bundled",
+    state: "available",
+    enabled: false,
+    versions: [{ version: "0.1.0", target: "any", sha256: "9".repeat(64), compatible: true, active: false }],
+  };
+  const extendedInventory = {
+    ...sampleInventory,
+    plugins: [...sampleInventory.plugins, runtimeAvailableChannel],
+  };
+  const merged = mod.mergeDiscoverCatalog(sampleOnlineCatalog, extendedInventory);
+
+  // Deduplication: available bundled runtime plugin uses status "随壳内置 · 待安装" and omits redundant "随壳内置" badge.
+  const dingtalk = merged.items.find((row) => row.id === "runtime:hikoo.channel-dingtalk");
+  assert.ok(dingtalk);
+  assert.equal(mod.discoverCardBadge(dingtalk, false), undefined);
+  assert.equal(mod.discoverCardBadge(dingtalk, true), undefined);
+
+  // Online official item matched to an available bundled plugin keeps "官方"/"Official" without repeating "随壳"/"Bundled".
+  const telegram = merged.items.find((row) => row.id === "channels/telegram");
+  assert.ok(telegram);
+  assert.equal(mod.discoverCardBadge(telegram, false), "官方");
+  assert.equal(mod.discoverCardBadge(telegram, true), "Official");
+
+  // Installed official runtime plugin shows concise "官方" / "Official" alongside its runtime status pill.
+  const market = merged.items.find((row) => row.id === "runtime:hikoo.market");
+  assert.ok(market);
+  assert.equal(mod.discoverCardBadge(market, false), "官方");
+  assert.equal(mod.discoverCardBadge(market, true), "Official");
+
   const html = mod.renderWithBridge(
     mod.createElement(mod.MarketCatalogList, {
       title: "发现插件与市场",
@@ -282,6 +319,15 @@ test("Discover card renders secretary SOUL.md persona and honest runtime source 
   assert.equal(html.includes("先验真后汇报"), true);
   assert.equal(html.includes("随壳内置 · 待安装"), true);
   assert.equal(html.includes("本机已装"), true);
+  assert.equal(html.includes("market-discover-card"), true);
+  assert.equal(html.includes("market-card-meta-line"), true);
+  assert.equal(html.includes("market-card-meta-ver"), true);
+  // Ensure the runtime available DingTalk card does not duplicate "随壳内置" as a second badge next to "随壳内置 · 待安装".
+  const dingtalkSliceStart = html.indexOf('data-card-key="runtime:hikoo.channel-dingtalk"');
+  assert.ok(dingtalkSliceStart >= 0);
+  const dingtalkCardHtml = html.slice(dingtalkSliceStart, html.indexOf("</article>", dingtalkSliceStart));
+  assert.equal(dingtalkCardHtml.includes("随壳内置 · 待安装"), true);
+  assert.equal(dingtalkCardHtml.includes("paper-card-badge"), false);
 });
 
 test("Installed view resolves typed focus keys, reports cross-type bare ID collisions as ambiguous, and counts updatable error plugins consistently", () => {

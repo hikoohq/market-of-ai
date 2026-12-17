@@ -315,11 +315,17 @@ export function runtimeRowId(pluginId: string): string {
 export function discoverCardBadge(
   item: Pick<DiscoverCatalogRow, "originKind" | "isShippedBundled" | "source" | "runtimePlugin">,
   en: boolean,
-): string {
+): string | undefined {
+  const isAvailableBundled = item.runtimePlugin?.source === "available";
   if (item.originKind === "runtime") {
+    // Status pill already displays "随壳内置 · 待安装" / "Bundled · Ready" — avoid repeating a second "随壳内置" pill.
+    if (isAvailableBundled) return undefined;
     if (item.isShippedBundled) return en ? "Bundled" : "随壳内置";
-    if (item.runtimePlugin?.publisher === "official") return en ? "Official" : "官方已装";
+    if (item.runtimePlugin?.publisher === "official") return en ? "Official" : "官方";
     return en ? "Installed locally" : "本机已装";
+  }
+  if (isAvailableBundled) {
+    return item.source === "official" ? (en ? "Official" : "官方") : (en ? "Community" : "社区");
   }
   if (item.isShippedBundled && item.source === "official") {
     return en ? "Official · Bundled" : "官方 · 随壳";
