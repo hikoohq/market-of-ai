@@ -35,6 +35,7 @@ import {
   prepareStandardCliTuiLaunch,
 } from "@hikoo-core/ai-tide-core/adapter";
 import { AntigravityAuthController, hasIsolatedAntigravityCredentials } from "./auth.js";
+import { wrapAntigravityCliSession } from "./turn-evidence.js";
 
 export const ANTIGRAVITY_CLI_TARGET_ID = "antigravity-cli" as const;
 
@@ -532,7 +533,7 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
         permissionPolicy,
         approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
       }).catch(async error => { await cleanup(); throw error; });
-      return session;
+      return wrapAntigravityCliSession(session, { dataDir: join(plan.env.HOME, ".gemini", "antigravity-cli") });
     } catch (error) {
       await connection.stop();
       throw error;
