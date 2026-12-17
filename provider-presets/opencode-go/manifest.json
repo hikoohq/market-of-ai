@@ -4,8 +4,8 @@
   "type": "provider_preset",
   "market_group": "infra",
   "name": "OpenCode Go",
-  "summary": "OpenCode Go 订阅网关预设，支持模型列表刷新。",
-  "version": "1.0.0",
+  "summary": "OpenCode Go 订阅网关预设，支持三种推理协议、原生模型目录与周期额度查询。",
+  "version": "1.1.0",
   "owner_github": "official",
   "license": "Apache-2.0",
   "categories": [

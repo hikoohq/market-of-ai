@@ -2,7 +2,7 @@
   "specVersion": "1",
   "id": "opencode-go",
   "name": "OpenCode Go",
-  "description": "OpenCode Go 订阅网关预设，支持模型列表刷新。",
+  "description": "OpenCode Go 订阅网关预设，支持 Chat Completions、Responses 和 Messages，以及模型目录、Gemini 原生端点说明和周期额度查询。",
   "categories": [
     "模型网关",
     "工程"
@@ -13,16 +13,37 @@
     "订阅"
   ],
   "supportedProtocols": [
-    "openai-chat"
+    "openai-chat",
+    "openai-responses",
+    "anthropic-messages"
+  ],
+  "defaultEnabledProtocols": [
+    "openai-chat",
+    "openai-responses",
+    "anthropic-messages"
   ],
   "defaultUpstreamUrl": "https://opencode.ai/inference/go/openai/v1",
+  "protocolUpstreamUrls": {
+    "openai-chat": "https://opencode.ai/inference/go/openai/v1",
+    "openai-responses": "https://opencode.ai/inference/go/openai/v1",
+    "anthropic-messages": "https://opencode.ai/inference/go/anthropic/v1"
+  },
+  "upstreamProtocolUrls": {
+    "openai-chat": "https://opencode.ai/inference/go/openai/v1",
+    "openai-responses": "https://opencode.ai/inference/go/openai/v1",
+    "anthropic-messages": "https://opencode.ai/inference/go/anthropic/v1",
+    "google-gemini": "https://opencode.ai/inference/go/google/v1beta"
+  },
   "defaultAuthMode": "api-key",
+  "defaultAuthHeader": "Authorization",
+  "defaultAuthPrefix": "Bearer ",
+  "sharedAuthHeader": true,
   "defaultHeaders": {
     "x-opencode-session": ""
   },
   "capabilities": {
     "listModels": true,
-    "queryQuota": false,
+    "queryQuota": true,
     "classifyError": true
   },
   "egress": {
