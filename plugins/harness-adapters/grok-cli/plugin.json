@@ -33,6 +33,7 @@
         "adapter.history.list",
         "adapter.models.list",
         "adapter.quota.readOffline",
+        "adapter.quota.resolveModelBuckets",
         "adapter.nativeAssets.discover",
         "adapter.tui.prepare",
         "adapter.tui.cleanup"

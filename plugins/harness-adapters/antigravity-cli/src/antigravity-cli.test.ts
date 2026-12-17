@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { projectQuotaForBuckets } from "@hikoo-core/ai-law-contracts";
 import {
   appendAntigravityMcpMappingPrompt,
   createAntigravityCliAdapter,
@@ -29,18 +30,25 @@ const MODELS_JSON = JSON.stringify({
 });
 
 test("agy usage refresh runs only on explicit request and projects independent supported buckets", async t => {
-  const root = await mkdtemp(join(process.cwd(), ".agy-quota-"));
+  const root = await mkdtemp(join(tmpdir(), "agy-quota-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const executable = join(root, "agy-fixture.mjs");
   const stamp = join(root, "args.json");
-  const groups = [{ buckets: [
-    { id: "gemini-5h", remaining_fraction: 0.75 },
-    { id: "gemini-weekly", remaining_fraction: 0.5 },
-    { id: "gemini-argon-wtu-weekly", remaining_fraction: 0.375 },
-    { id: "3p-5h", remaining_fraction: 0.25 },
-    { id: "3p-weekly", remaining_fraction: 0.125 },
-    { id: "unknown", remaining_fraction: 0.1 },
-  ] }];
+  const resets = ["2030-01-01T05:00:00.000Z", "2030-01-06T00:00:00.000Z", "2030-01-04T03:00:00.000Z",
+    "2030-01-01T04:00:00.000Z", "2030-01-07T00:00:00.000Z"];
+  const longModel = "gpt-" + "x".repeat(180);
+  const groups = [
+    { buckets: [
+      { id: "gemini-5h", remaining_fraction: 0.75, reset_time: resets[0] },
+      { id: "gemini-weekly", remaining_fraction: 0.5, reset_time: resets[1] },
+      { id: "gemini-argon-wtu-weekly", remaining_fraction: 0.375, reset_time: resets[2] },
+      { id: "unknown", remaining_fraction: 0.1 },
+    ] },
+    { label: "Third party", models: [{ id: "openai/gpt-5" }, { model: "o3" }, longModel,
+      ...Array.from({ length: 37 }, (_, index) => `gpt-extra-${index}`)],
+      buckets: [{ id: "3p-5h", remaining_fraction: 0.25, reset_time: resets[3] }] },
+    { models: "claude-sonnet-4-6", buckets: [{ id: "3p-weekly", remaining_fraction: 0.125, reset_time: resets[4] }] },
+  ];
   await writeFile(executable, [
     "#!" + process.execPath,
     'import * as fs from "node:fs";',
@@ -53,13 +61,25 @@ test("agy usage refresh runs only on explicit request and projects independent s
   await assert.rejects(readFile(stamp), { code: "ENOENT" });
   const active = { ...passive, manual: true };
   const quota = await adapter.readQuotaOffline(active);
-  assert.deepEqual(quota?.windows?.map(({ key, label, usedPercent }) => [key, label, usedPercent]), [
-    ["gemini-5h", "Gemini 5h", 25],
-    ["gemini-weekly", "Gemini Weekly", 50],
-    ["gemini-argon-wtu-weekly", "Gemini Argon Weekly", 62.5],
-    ["3p-5h", "3P Models 5h", 75],
-    ["3p-weekly", "3P Models Weekly", 87.5],
+  assert.ok(quota);
+  assert.deepEqual(quota.windows?.map(({ bucket, key, label, usedPercent, resetsAt }) => [bucket, key, label, usedPercent, resetsAt]), [
+    ["gemini", "gemini-5h", "Gemini 5h", 25, resets[0]],
+    ["gemini", "gemini-weekly", "Gemini 7d", 50, resets[1]],
+    ["gemini-argon", "gemini-argon-wtu-weekly", "Gemini Argon 7d", 62.5, resets[2]],
+    ["3p", "3p-5h", "GPT 5h", 75, resets[3]],
+    ["3p", "3p-weekly", "Claude 7d", 87.5, resets[4]],
   ]);
+  const thirdParty = quota.windows?.find(window => window.key === "3p-5h");
+  assert.deepEqual(thirdParty?.models?.slice(0, 3), ["openai/gpt-5", "o3", longModel.slice(0, 160)]);
+  assert.equal(thirdParty?.models?.length, 32);
+  assert.equal(thirdParty?.group, undefined);
+  const snapshot = { ...quota, scope: "harness" as const, scopeId: "antigravity-cli" };
+  for (const [model, expected] of [
+    ["gemini-4-argon-high", [resets[2]]], ["gemini-4-neon", resets.slice(0, 2)],
+    ["claude-sonnet-4-6-high", resets.slice(3)], ["custom-lab-x1", resets],
+  ] as const) {
+    assert.deepEqual(projectQuotaForBuckets(snapshot, adapter.resolveModelQuotaBuckets(model)).windows?.map(window => window.resetsAt), expected);
+  }
   await rm(stamp);
   assert.equal((await adapter.readQuotaOffline(active))?.cooldownUntil, undefined);
   assert.deepEqual(JSON.parse(await readFile(stamp, "utf8")), { args: ["usage", "--json"], home: root });
@@ -185,10 +205,10 @@ test("antigravity-cli aggregates per-model efforts with grouping none and degrad
     grouping: "none",
     source: "cli",
     models: [
-      { id: "gemini-3-pro", label: "Gemini 3 Pro", reasoningEfforts: [] },
-      { id: "gemini-3-flash", label: "Gemini 3 Flash", reasoningEfforts: [] },
-      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", reasoningEfforts: ["low", "xhigh"] },
-      { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", reasoningEfforts: ["low", "high"] },
+      { id: "gemini-3-pro", label: "Gemini 3 Pro", reasoningEfforts: [], quotaBuckets: ["gemini"] },
+      { id: "gemini-3-flash", label: "Gemini 3 Flash", reasoningEfforts: [], quotaBuckets: ["gemini"] },
+      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", reasoningEfforts: ["low", "xhigh"], quotaBuckets: ["gemini"] },
+      { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", reasoningEfforts: ["low", "high"], quotaBuckets: ["3p"] },
     ],
   });
   assert.deepEqual(parseAntigravityModels('{"models":[{"id":"root-shape"}]}'), []);

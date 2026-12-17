@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { classifyQuotaState, type HarnessQuotaUpdate, type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
+import { classifyQuotaState, projectQuotaForBuckets, type HarnessQuotaUpdate, type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
 import { CodexAdapter } from "./index.js";
 import { parseCodexRateLimits, readCodexOfflineQuota } from "./quota.js";
 import { appServer, temporary } from "./test/fixture.js";
@@ -15,12 +15,45 @@ test("Codex parses native windows without treating zero optional credits as a su
   const camel = parseCodexRateLimits({ rateLimits });
   const snake = parseCodexRateLimits({ rate_limits: { primary: { used_percent: 40, resets_at: 1_900_000_000_000 },
     secondary: { used_percent: 90, window_minutes: 10080 }, credits: { has_credits: true, balance: "4" } } });
-  assert.deepEqual([camel?.state, camel?.remaining, camel?.windows?.[0].label], ["ok", undefined, "5h Window"]);
-  assert.deepEqual([snake?.state, snake?.remaining, snake?.windows?.[1].label], ["low", 4, "7d Window"]);
+  assert.deepEqual([camel?.state, camel?.remaining, camel?.windows?.[0].label], ["ok", undefined, "5h"]);
+  assert.deepEqual([snake?.state, snake?.remaining, snake?.windows?.[1].label], ["low", 4, "7d"]);
   assert.equal(camel?.resetsAt, "2030-03-17T17:46:40.000Z");
   assert.equal(parseCodexRateLimits({ credits: rateLimits.credits })?.state, "exhausted");
   const foreign = { ...rateLimits, limitId: "codex_other" };
   assert.equal(parseCodexRateLimits({ rateLimits: foreign }), null);
+});
+
+test("Codex Spark windows keep their own resets without blocking regular models", () => {
+  const resets = ["2030-01-01T05:00:00.000Z", "2030-01-06T00:00:00.000Z", "2030-01-01T03:00:00.000Z", "2030-01-05T00:00:00.000Z"];
+  const codex = { primary: { usedPercent: 30, resetsAt: resets[0] }, secondary: { usedPercent: 40, resetsAt: resets[1] } };
+  const spark = { primary: { used_percent: 100, resets_at: resets[2] }, secondary: { used_percent: 65, resets_at: resets[3] } };
+  const report = parseCodexRateLimits({ rate_limits_by_limit_id: { codex, codex_bengalfox: spark, codex_other: codex } });
+  assert.ok(report);
+  const snapshot = { ...report, scope: "account" as const, scopeId: "fixture" };
+  assert.deepEqual(snapshot.windows?.map(({ key, bucket, resetsAt }) => [key, bucket, resetsAt]), [
+    ["5h", undefined, resets[0]], ["7d", undefined, resets[1]], ["spark-5h", "spark", resets[2]], ["spark-7d", "spark", resets[3]],
+  ]);
+  const adapter = new CodexAdapter();
+  const regular = projectQuotaForBuckets(snapshot, adapter.resolveModelQuotaBuckets("openai/gpt-5.4"));
+  const sparkModel = projectQuotaForBuckets(snapshot, adapter.resolveModelQuotaBuckets("gpt-5.3-codex-spark"));
+  assert.deepEqual([regular.state, regular.resetsAt, regular.windows?.map(window => window.resetsAt)], ["ok", resets[1], resets.slice(0, 2)]);
+  assert.deepEqual([sparkModel.state, sparkModel.resetsAt], ["exhausted", resets[2]]);
+  const direct = parseCodexRateLimits({ rateLimits: { ...spark, limitName: "Codex Spark" } });
+  assert.deepEqual(direct?.windows, report.windows?.slice(2));
+  assert.deepEqual([report.updatedWindowBucket, direct?.updatedWindowBucket,
+    parseCodexRateLimits({ rateLimits: codex })?.updatedWindowBucket], [undefined, "spark", null]);
+});
+
+test("a provider block on Spark survives projection and takes priority over paid credits", () => {
+  const report = parseCodexRateLimits({ rateLimitsByLimitId: {
+    codex: { primary: { usedPercent: 15 }, credits: { hasCredits: true, balance: 12 } },
+    codex_bengalfox: { primary: { usedPercent: 42 }, rateLimitReachedType: "usage_limit_reached" },
+  } });
+  assert.ok(report);
+  const snapshot = { ...report, scope: "account" as const, scopeId: "fixture" };
+  assert.deepEqual([report.state, report.paidCreditsFallback, report.windows?.[1].usedPercent], ["exhausted", undefined, 42]);
+  assert.equal(projectQuotaForBuckets(snapshot, ["spark"]).state, "exhausted");
+  assert.equal(projectQuotaForBuckets(snapshot, ["codex"]).state, "ok");
 });
 
 test("Codex downgrades 100% subscription windows to low when paid credits cover usage unless hard-blocked", () => {

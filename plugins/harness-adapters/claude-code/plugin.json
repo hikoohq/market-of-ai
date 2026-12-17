@@ -33,6 +33,7 @@
         "adapter.models.list",
         "adapter.usage.read",
         "adapter.quota.readOffline",
+        "adapter.quota.resolveModelBuckets",
         "adapter.session.fileSize",
         "adapter.tui.prepare",
         "adapter.tui.cleanup"

@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { HarnessTurnEvent } from "@hikoo-core/ai-law-contracts";
+import { projectQuotaForBuckets, projectQuotaSnapshot, resolveHarnessAccountPool, type HarnessTurnEvent } from "@hikoo-core/ai-law-contracts";
 import { LineTransport } from "@hikoo-core/ai-tide-core";
-import { ClaudeQuotaTracker, readClaudeOfflineQuota } from "./quota.js";
+import { ClaudeQuotaTracker, readClaudeOfflineQuota, resolveClaudeModelQuotaBuckets } from "./quota.js";
 import { ClaudeStreamSession } from "./session.js";
 import { ClaudeTurnStream } from "./transcript.js";
 
@@ -33,10 +33,37 @@ test("Claude usage refresh reads cache without spawning until explicitly authori
   assert.equal((await readClaudeOfflineQuota(passive))?.windows?.[0]?.usedPercent, 25);
   await assert.rejects(readFile(stamp), { code: "ENOENT" });
   const active = { ...passive, manual: true };
-  assert.deepEqual((await readClaudeOfflineQuota(active))?.windows, [{ key: "5h", label: "5h Window", usedPercent: 50 }]);
+  assert.deepEqual((await readClaudeOfflineQuota(active))?.windows, [{ key: "5h", label: "5h", usedPercent: 50 }]);
   await rm(stamp);
   assert.equal((await readClaudeOfflineQuota(active))?.cooldownUntil, undefined);
   assert.deepEqual(JSON.parse(await readFile(stamp, "utf8")), ["-p", "/usage", "--output-format", "json", "--tools", "", "--strict-mcp-config"]);
+});
+
+test("Claude model projections retain independent shared and family window resets", () => {
+  const resets = [1, 24, 36, 48].map(hours => new Date(now + hours * 3_600_000).toISOString());
+  const report = new ClaudeQuotaTracker().consumeRateLimitEvent({ rate_limits: {
+    five_hour: { utilization: 0.4, resets_at: resets[0] }, seven_day: { utilization: 0.5, resets_at: resets[1] },
+    seven_day_opus: { status: "rejected", utilization: 0.42, resets_at: resets[2] },
+    seven_day_sonnet: { status: "allowed_warning", utilization: 0.6, resets_at: resets[3] },
+  } }, now);
+  assert.ok(report);
+  const snapshot = { ...report, scope: "account" as const, scopeId: "fixture" };
+  assert.deepEqual(snapshot.windows?.map(window => window.resetsAt), resets);
+  for (const [model, state, expected] of [
+    ["opusplan", "exhausted", [...resets.slice(0, 2), resets[2]]],
+    ["anthropic/claude-sonnet-4-6[1m]", "low", [...resets.slice(0, 2), resets[3]]],
+    ["haiku", "ok", resets.slice(0, 2)],
+  ] as const) {
+    const projected = projectQuotaForBuckets(snapshot, resolveClaudeModelQuotaBuckets(model));
+    assert.deepEqual([projected.state, projected.windows?.map(window => window.resetsAt)], [state, expected]);
+  }
+  const targetId = "claude-code-cli";
+  const account = { id: "fixture", targetId, label: "Work", createdAt: report.checkedAt, updatedAt: report.checkedAt, quota: snapshot };
+  assert.equal(resolveHarnessAccountPool(targetId, [account], now, ["opus"]).candidates[0].tier, "exhausted");
+  const reset = Date.parse(resets[2]);
+  const opus = projectQuotaForBuckets(projectQuotaSnapshot(snapshot, reset), ["opus"]);
+  assert.equal(opus.windows?.find(window => window.bucket === "opus")?.resetElapsed, true);
+  assert.equal(resolveHarnessAccountPool(targetId, [account], reset, ["opus"]).selectedAccountId, "fixture");
 });
 
 test("Claude merges native windows and expires structured rejections independently of healthy windows", () => {

@@ -33,7 +33,8 @@
         "adapter.session.close",
         "adapter.history.read",
         "adapter.history.list",
-        "adapter.session.fileSize"
+        "adapter.session.fileSize",
+        "adapter.quota.resolveModelBuckets"
       ]
     }
   ],

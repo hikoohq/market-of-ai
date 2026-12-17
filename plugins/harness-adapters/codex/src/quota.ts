@@ -1,7 +1,7 @@
 import { constants, type Stats } from "node:fs";
 import { lstat, open, readdir, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { classifyQuotaState, primaryQuotaWindowKey, type HarnessQuotaUpdate, type HarnessReadQuotaOptions,
+import { canUsePaidQuotaFallback, classifyQuotaState, primaryQuotaWindowKey, type HarnessQuotaUpdate, type HarnessReadQuotaOptions,
   type QuotaWindow } from "@hikoo-core/ai-law-contracts";
 import { checkNativeSessionId } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord } from "./app-server.js";
@@ -43,15 +43,18 @@ function windowKey(minutes: number | undefined, fallback: string): string {
   return minutes + "m";
 }
 
-function readWindow(raw: unknown, fallback: string): QuotaWindow[] {
+function readWindow(raw: unknown, fallback: string, bucket?: "spark"): QuotaWindow[] {
   const row = asRecord(raw);
   if (!row) return [];
   const used = number(row.usedPercent ?? row.used_percent);
   const resetsAt = resetTime(row.resetsAt ?? row.resets_at);
   if (used === undefined && !resetsAt) return [];
-  const key = windowKey(number(row.windowDurationMins ?? row.window_minutes), fallback);
+  const baseKey = windowKey(number(row.windowDurationMins ?? row.window_minutes), fallback);
+  const key = bucket ? `spark-${baseKey}` : baseKey;
+  const label = bucket ? `Spark ${baseKey}` : baseKey;
   return [{
-    key, label: `${key} Window`,
+    key, label,
+    ...(bucket && { bucket }),
     ...(used !== undefined && { usedPercent: Math.min(100, Math.max(0, used)) }),
     ...(resetsAt && { resetsAt }),
   }];
@@ -61,20 +64,52 @@ function isCodexBucket(row: Record<string, unknown>): boolean {
   return [row.limitId, row.limit_id].every(id => id == null || id === "codex");
 }
 
+function isSparkBucket(row: Record<string, unknown>, id?: string): boolean {
+  return [row.limitId, row.limit_id, row.limitName, row.limit_name, id]
+    .some(name => typeof name === "string" && /spark|^codex_bengalfox$/i.test(name));
+}
+
+function readBucket(row: Record<string, unknown> | undefined, blocked: boolean, bucket?: "spark"): QuotaWindow[] {
+  const windows = [...readWindow(row?.primary, "5h", bucket), ...readWindow(row?.secondary, "7d", bucket)];
+  if (!blocked) return windows;
+  const key = primaryQuotaWindowKey({ windows });
+  return windows.map(window => window.key === key ? { ...window, status: "exhausted" } : window);
+}
+
+/** Maps a Codex model ID to its declared quota bucket; shared `5h`/`7d` windows always remain visible. */
+export function resolveCodexModelQuotaBuckets(model: string): readonly string[] | undefined {
+  const base = model.trim().toLowerCase().replace(/^openai\//, "");
+  if (/(?:^spark$|-spark|^codex_bengalfox$)/.test(base)) return ["spark"];
+  if (/^(?:gpt-|o[134]|codex)/.test(base)) return ["codex"];
+  return undefined;
+}
+
 export function parseCodexRateLimits(raw: unknown, checkedAt = new Date().toISOString(),
   source: HarnessQuotaUpdate["source"] = "harness-event"): HarnessQuotaUpdate | null {
   const outer = asRecord(raw);
   if (!outer) return null;
-  const codex = asRecord(asRecord(outer.rateLimitsByLimitId)?.codex ?? asRecord(outer.rate_limits_by_limit_id)?.codex);
-  const direct = asRecord(outer.rateLimits ?? outer.rate_limits) ?? codex ?? outer;
-  const row = isCodexBucket(outer) && isCodexBucket(direct) ? direct : codex;
-  if (!row || !isCodexBucket(row)) return null;
-  const windows = [...readWindow(row.primary, "5h"), ...readWindow(row.secondary, "7d")];
-  const credits = asRecord(row.credits);
+  const bucketMap = asRecord(outer.rateLimitsByLimitId) ?? asRecord(outer.rate_limits_by_limit_id);
+  const codex = asRecord(bucketMap?.codex);
+  const nested = asRecord(outer.rateLimits ?? outer.rate_limits);
+  const direct = nested ?? outer;
+  const directIsSpark = isSparkBucket(direct) || isSparkBucket(outer);
+  const standard = !directIsSpark && isCodexBucket(outer) && isCodexBucket(direct) ? direct : undefined;
+  const mappedStandard = codex && isCodexBucket(codex) && !isSparkBucket(codex) ? codex : undefined;
+  const row = nested && standard ? standard : mappedStandard ?? standard;
+  const spark = Object.entries(bucketMap ?? {}).map(([id, candidate]) => {
+    const bucket = asRecord(candidate);
+    return bucket && isSparkBucket(bucket, id) ? bucket : undefined;
+  }).find(bucket => bucket !== undefined) ?? (directIsSpark ? direct : undefined);
+  const standardBlocked = row !== undefined && isBlockingRateLimitReached(row, directIsSpark ? row : outer);
+  const sparkBlocked = spark !== undefined && isBlockingRateLimitReached(spark, spark === direct && directIsSpark ? outer : spark);
+  const standardWindows = readBucket(row, standardBlocked);
+  const sparkWindows = readBucket(spark, sparkBlocked, "spark");
+  const windows = [...standardWindows, ...sparkWindows];
+  const credits = asRecord(row?.credits);
   const balance = number(credits?.balance);
   const unlimited = credits?.unlimited === true;
   const hasCredits = (credits?.hasCredits ?? credits?.has_credits) === true;
-  const hasPaidCredits = unlimited || (hasCredits && balance !== undefined && balance > 0);
+  const paidCreditsAvailable = (unlimited || (hasCredits && balance !== undefined && balance > 0)) ? true : undefined;
   const remaining = hasCredits && !unlimited && balance !== undefined && (windows.length ? balance > 0 : balance >= 0)
     ? balance : undefined;
   if (!windows.length && remaining === undefined) return null;
@@ -82,11 +117,15 @@ export function parseCodexRateLimits(raw: unknown, checkedAt = new Date().toISOS
   const resetsAt = windows.find(window => window.key === primary)?.resetsAt
     ?? windows.flatMap(window => window.resetsAt ?? []).sort()[0];
   const classified = classifyQuotaState({ windows, remaining });
-  const hardBlocked = source === "runtime-error" || isBlockingRateLimitReached(row, outer);
-  const creditsFallback = classified === "exhausted" && windows.length > 0 && hasPaidCredits && !hardBlocked;
+  const hardBlocked = source === "runtime-error" || standardBlocked || sparkBlocked;
+  const creditsFallback = !hardBlocked && canUsePaidQuotaFallback({ windows, remaining, source, paidCreditsAvailable });
   const state = hardBlocked ? "exhausted" : creditsFallback ? "low" : classified;
+  const hasStandard = standardWindows.length > 0 || remaining !== undefined;
+  const hasSpark = sparkWindows.length > 0;
+  const updatedWindowBucket = source !== "runtime-error" && hasStandard !== hasSpark ? (hasSpark ? "spark" : null) : undefined;
   return { source, checkedAt, state,
     ...(windows.length && { windows }), ...(remaining !== undefined && { remaining, unit: "credits" }),
+    ...(updatedWindowBucket !== undefined && { updatedWindowBucket }), ...(paidCreditsAvailable && { paidCreditsAvailable }),
     ...(resetsAt && { resetsAt }), ...(creditsFallback && { paidCreditsFallback: true, message: CREDITS_FALLBACK_MESSAGE }) };
 }
 
@@ -115,11 +154,11 @@ async function rolloutFiles(dir: string, suffix: string, switchedAtMs: number, c
 }
 
 function parseQuotaLine(line: Buffer, mtimeMs: number, nowMs: number): HarnessQuotaUpdate | null {
-  if (line.length > MAX_LINE_BYTES || !line.includes("token_count") || !line.includes("rate_limits")) return null;
+  if (line.length > MAX_LINE_BYTES || !line.includes("token_count")) return null;
   try {
     const row = asRecord(JSON.parse(line.toString("utf8")));
     const payload = asRecord(row?.payload) ?? row;
-    if (payload?.type !== "token_count" || !asRecord(payload.rate_limits)) return null;
+    if (payload?.type !== "token_count") return null;
     const time = typeof row?.timestamp === "string" ? Date.parse(row.timestamp) : NaN;
     const checkedAt = new Date(Math.min(Number.isFinite(time) ? time : mtimeMs, nowMs)).toISOString();
     return parseCodexRateLimits(payload, checkedAt);

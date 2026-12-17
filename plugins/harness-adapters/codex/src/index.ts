@@ -1,7 +1,7 @@
 import { prepareTuiLaunch } from "./tui.js";
 import { codexConfigDir, discoverCodexNativeAssets } from "./native.js";
 import { CodexAuth } from "./auth.js";
-import { checkNativeSessionId, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
+import { checkNativeSessionId, BaseHarnessAdapter, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import { codexHistoryHome, listCodexRollouts, readCodexRollout } from "./history.js";
 import {
   CODEX_APP_ENTRY_RELS,
@@ -62,7 +62,7 @@ import { asRecord, asString, isActiveWriterError, spawnCodexAppServer, type AppS
 import { CodexAppServerSession } from "./session.js";
 import { discoverCodexCommandSkills } from "./native-commands.js";
 import { readUsage } from "./usage.js";
-import { readCodexOfflineQuota } from "./quota.js";
+import { readCodexOfflineQuota, resolveCodexModelQuotaBuckets } from "./quota.js";
 import { readCodexAccountFingerprint } from "./auth-fingerprint.js";
 import { PLUGIN_ERROR_REGISTRY } from "./error-registry.js";
 
@@ -164,7 +164,10 @@ export interface CodexAdapterOptions {
   runDesktopProcess?: typeof runProcess;
 }
 
-export class CodexAdapter implements HarnessAdapter {
+export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
+  protected override resolveCustomModelQuotaBuckets(model: string): readonly string[] | undefined {
+    return resolveCodexModelQuotaBuckets(model);
+  }
   readonly cliVersionRange = ">=0.171.0";
   readonly targetId = CODEX_TARGET_ID;
   readonly readUsage = readUsage;
@@ -190,6 +193,7 @@ export class CodexAdapter implements HarnessAdapter {
   private readonly pollIntervalMs: number;
 
   constructor(private readonly options: CodexAdapterOptions = {}) {
+    super();
     this.pollIntervalMs = options.pollIntervalMs ?? 500;
     this.mcpHost = options.runtimeDir ? new CodexMcpHost(options.runtimeDir) : undefined;
   }
@@ -403,7 +407,8 @@ export class CodexAdapter implements HarnessAdapter {
                 return effort ? [effort] : [];
               }))]
             : [];
-          models.push({ id, ...(label && { label }), reasoningEfforts });
+          const quotaBuckets = resolveCodexModelQuotaBuckets(id);
+          models.push({ id, ...(label && { label }), reasoningEfforts, ...(quotaBuckets && { quotaBuckets }) });
         }
         cursor = asString(page.nextCursor) ?? undefined;
         if (cursor && cursors.has(cursor)) throw unavailable("Codex repeated a model list cursor.");

@@ -30,7 +30,7 @@ import {
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
 import { LineTransport, ensureDir, isExecutableFile, runProcess, spawnOwned, stopOwned } from "@hikoo-core/ai-tide-core";
-import { adapterMethods, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
+import { BaseHarnessAdapter, adapterMethods, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import {
   appendExtraDirArgs,
   buildClaudeEnv,
@@ -42,7 +42,7 @@ import { CLAUDE_TARGET_ID, claudeLocation, claudeLoginStatus, discoverClaudeExec
 import { ClaudeStreamSession, watchClaudeProcessErrors } from "./session.js";
 import { asRecord, asString, claudeConfigDir, listClaudeSessions, preserveClaudeHistory, readClaudeHistory, restoreClaudeHistory } from "./transcript.js";
 import { readUsage } from "./usage.js";
-import { readClaudeOfflineQuota } from "./quota.js";
+import { readClaudeOfflineQuota, resolveClaudeModelQuotaBuckets } from "./quota.js";
 import { PLUGIN_ERROR_REGISTRY } from "./error-registry.js";
 
 registerErrorRefs(PLUGIN_ERROR_REGISTRY);
@@ -132,6 +132,7 @@ export function parseClaudeModels(raw: unknown): HarnessListModelsResult["models
         ? resolved
         : undefined;
     const rawEfforts = row?.supportsEffort === false ? [] : row?.supportedEffortLevels;
+    const quotaBuckets = resolveClaudeModelQuotaBuckets(resolved ?? id);
     const efforts = Array.isArray(rawEfforts)
       ? [...new Set(rawEfforts.flatMap((value) => {
           const effort = asString(value);
@@ -142,12 +143,16 @@ export function parseClaudeModels(raw: unknown): HarnessListModelsResult["models
       id,
       ...(label && label !== id ? { label } : {}),
       reasoningEfforts: efforts,
+      ...(quotaBuckets && { quotaBuckets }),
     });
   }
   return models;
 }
 
-export class ClaudeCodeAdapter implements HarnessAdapter {
+export class ClaudeCodeAdapter extends BaseHarnessAdapter implements HarnessAdapter {
+  protected override resolveCustomModelQuotaBuckets(model: string): readonly string[] | undefined {
+    return resolveClaudeModelQuotaBuckets(model);
+  }
   readonly cliVersionRange = ">=2.0.0";
   readonly targetId = CLAUDE_TARGET_ID;
   readonly readUsage = readUsage;
@@ -411,7 +416,7 @@ export const claudeCodeAdapterPlugin: PluginModule = {
       {
         name: HARNESS_ADAPTER_CAPABILITY,
         version: 1,
-        methods: [...adapterMethods, "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.usage.read", "adapter.quota.readOffline", "adapter.session.fileSize"],
+        methods: [...adapterMethods, "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.usage.read", "adapter.quota.readOffline", "adapter.quota.resolveModelBuckets", "adapter.session.fileSize"],
       },
     ],
   },

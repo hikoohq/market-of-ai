@@ -414,6 +414,11 @@ test("Antigravity reports service 429 quota, keeps ordinary failures separate an
 test("Antigravity attributes a scoped quota error to the latest model and preserves incomplete text", async t => {
   const manifest = JSON.parse(await readFile(new URL("../plugin.json", import.meta.url), "utf8"));
   assert.equal(validateAdapterInfo(manifest.adapterInfo).capabilities.quotaBuckets, "model-family");
+  const adapter = new AntigravityDesktopAdapter();
+  assert.deepEqual(adapter.resolveModelQuotaBuckets("gemini-4-argon-high"), ["gemini-argon"]);
+  assert.deepEqual(adapter.resolveModelQuotaBuckets("gemini-4-neon"), ["gemini"]);
+  assert.deepEqual(adapter.resolveModelQuotaBuckets("openai/gpt-5"), ["3p"]);
+  assert.equal(adapter.resolveModelQuotaBuckets("custom-lab-x1"), undefined);
   const root = await mkdtemp(join(tmpdir(), "hikoo-ag-quota-")), nativeId = "fixture";
   t.after(() => rm(root, { recursive: true, force: true }));
   const file = transcriptFile(nativeId, root);

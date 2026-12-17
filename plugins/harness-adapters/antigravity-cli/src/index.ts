@@ -30,7 +30,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
-  discoverStandardNativeAssets, mountHarnessSkills, adapterMethods, commonCliExtraDirs, connectAcpStdio, isConfiguredAcpMcpPermission, listAcpNativeSessions, manualQuotaReader,
+  BaseHarnessAdapter, discoverStandardNativeAssets, mountHarnessSkills, adapterMethods, commonCliExtraDirs, connectAcpStdio, isConfiguredAcpMcpPermission, listAcpNativeSessions, manualQuotaReader,
   openAcpSession, readAcpHistory, serveHarnessAdapter,
   prepareStandardCliTuiLaunch,
 } from "@hikoo-core/ai-tide-core/adapter";
@@ -88,13 +88,38 @@ function agyEnv(environment?: HarnessListModelsOptions["environment"]) {
   return buildIsolatedEnv(process.env, { ...environment?.env, HOME: home });
 }
 
-const quotaBucketLabels = new Map([
-  ["gemini-5h", "Gemini 5h"],
-  ["gemini-weekly", "Gemini Weekly"],
-  ["gemini-argon-wtu-weekly", "Gemini Argon Weekly"],
-  ["3p-5h", "3P Models 5h"],
-  ["3p-weekly", "3P Models Weekly"],
+const quotaBucketLabels = new Map<string, { bucket: string; label: string }>([
+  ["gemini-5h", { bucket: "gemini", label: "Gemini 5h" }],
+  ["gemini-weekly", { bucket: "gemini", label: "Gemini 7d" }],
+  ["gemini-argon-wtu-weekly", { bucket: "gemini-argon", label: "Gemini Argon 7d" }],
+  ["3p-5h", { bucket: "3p", label: "Claude 5h" }],
+  ["3p-weekly", { bucket: "3p", label: "Claude 7d" }],
 ]);
+
+const GPT_MODEL = /^(?:openai\/)?(?:gpt|o[134](?:$|[-_])|chatgpt)/i;
+const CLAUDE_MODEL = /^(?:anthropic\/)?(?:claude|sonnet|opus|haiku)(?:$|[-_])/i;
+
+function groupModelIds(group: Record<string, unknown> | null): string[] | undefined {
+  const models = group?.models;
+  if (!Array.isArray(models) && typeof models !== "string") return undefined;
+  const rows = Array.isArray(models) ? models : [models];
+  const ids = rows.flatMap((row) => {
+    if (typeof row === "string") return row.trim() ? [row.trim()] : [];
+    const record = asRecord(row);
+    const id = asString(record?.id) ?? asString(record?.model);
+    return id ? [id] : [];
+  });
+  return ids.length ? ids : undefined;
+}
+
+function thirdPartyLabel(baseLabel: string, models: readonly string[] | undefined): string {
+  const gptLabel = baseLabel === "Claude 5h" ? "GPT 5h" : "GPT 7d";
+  const fallback = baseLabel === "Claude 5h" ? "3P 5h" : "3P 7d";
+  if (!models?.length) return baseLabel;
+  if (models.every(model => CLAUDE_MODEL.test(model))) return baseLabel;
+  if (models.every(model => GPT_MODEL.test(model))) return gptLabel;
+  return fallback;
+}
 
 function parseAgyQuota(stdout: string, checkedAt: string) {
   let reply;
@@ -104,20 +129,34 @@ function parseAgyQuota(stdout: string, checkedAt: string) {
   if (!Array.isArray(data?.groups)) return null;
   const windows = new Map<string, QuotaWindow>();
   for (const group of data.groups) {
-    const rows = asRecord(group)?.buckets;
+    const info = asRecord(group);
+    const rows = info?.buckets;
     if (!Array.isArray(rows)) continue;
+    const models = groupModelIds(info);
+    const displayedModels = models?.slice(0, 32).map(model => model.slice(0, 160));
     for (const value of rows) {
       const row = asRecord(value), key = asString(row?.id), remaining = row?.remaining_fraction;
-      const label = key && quotaBucketLabels.get(key);
-      if (!key || !label || typeof remaining !== "number" ||
+      const meta = key && quotaBucketLabels.get(key);
+      if (!key || !meta || typeof remaining !== "number" ||
           !Number.isFinite(remaining) || remaining < 0 || remaining > 1) continue;
       const reset = Date.parse(asString(row?.reset_time) ?? "");
-      windows.set(key, { key, label, usedPercent: (1 - remaining) * 100,
-        ...(Number.isFinite(reset) && { resetsAt: new Date(reset).toISOString() }) });
+      const label = meta.bucket === "3p" ? thirdPartyLabel(meta.label, models) : meta.label;
+      windows.set(key, { key, label, bucket: meta.bucket, usedPercent: (1 - remaining) * 100,
+        ...(displayedModels && { models: displayedModels }),
+        ...(Number.isFinite(reset) && reset > 0 && { resetsAt: new Date(reset).toISOString() }) });
     }
   }
   const buckets = [...windows.values()];
   return buckets.length ? { source: "adapter-query" as const, checkedAt, state: classifyQuotaState({ windows: buckets }), windows: buckets } : null;
+}
+
+function resolveAgyModelQuotaBuckets(model: string): readonly string[] | undefined {
+  const base = splitAntigravityModelEffort(model.trim()).model.trim();
+  if (!base) return undefined;
+  if (/^gemini-(?:\d+(?:\.\d+)?-)?argon(?:$|[-_])/i.test(base)) return ["gemini-argon"];
+  if (/^gemini(?:$|[-_.])/i.test(base)) return ["gemini"];
+  if (/^(?:claude|gpt|o[134](?:$|[-_])|chatgpt|oss-|anthropic\/|openai\/)/i.test(base)) return ["3p"];
+  return undefined;
 }
 
 export function parseAntigravityCliVersion(output: string): string | null {
@@ -171,11 +210,15 @@ export function parseAntigravityModels(output: string): HarnessListModelsResult[
       entry.label = rawLabel;
     }
   }
-  return [...groups.values()].map((entry) => ({
-    id: entry.id,
-    ...(entry.label && entry.label !== entry.id ? { label: entry.label } : {}),
-    reasoningEfforts: DOCUMENTED_REASONING_EFFORTS.filter((effort) => entry.efforts.has(effort)),
-  }));
+  return [...groups.values()].map(entry => {
+    const quotaBuckets = resolveAgyModelQuotaBuckets(entry.id);
+    return {
+      id: entry.id,
+      ...(entry.label && entry.label !== entry.id ? { label: entry.label } : {}),
+      reasoningEfforts: DOCUMENTED_REASONING_EFFORTS.filter((effort) => entry.efforts.has(effort)),
+      ...(quotaBuckets && { quotaBuckets }),
+    };
+  });
 }
 
 /** 公开目录可能把档位编码进模型 ID（如 gemini-4-hydrogen-xhigh），ACP 只认基础 ID。 */
@@ -311,7 +354,10 @@ export function appendAntigravityMcpMappingPrompt(
   return trimmed ? `${trimmed}\n\n${block}` : block;
 }
 
-export class AntigravityCliAdapter implements HarnessAdapter {
+export class AntigravityCliAdapter extends BaseHarnessAdapter implements HarnessAdapter {
+  protected override resolveCustomModelQuotaBuckets(model: string): readonly string[] | undefined {
+    return resolveAgyModelQuotaBuckets(model);
+  }
   private readonly auth = new AntigravityAuthController(ANTIGRAVITY_CLI_TARGET_ID, (environment) => agyEnv(environment));
   private readonly readManualQuota = manualQuotaReader(["usage", "--json"], parseAgyQuota,
     (command, args, options) => runProcess(command, args, options));
@@ -519,7 +565,7 @@ export const antigravityCliAdapterPlugin: PluginModule = {
     version: createRequire(import.meta.url)("../plugin.json").version,
     description: "Harness adapter plugin for Google Antigravity CLI (agy) via ACP stdio.",
     kind: "harness-adapter",
-    capabilities: [{ name: HARNESS_ADAPTER_CAPABILITY, version: 1, methods: [...adapterMethods, "adapter.session.fileSize", "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.quota.readOffline"] }],
+    capabilities: [{ name: HARNESS_ADAPTER_CAPABILITY, version: 1, methods: [...adapterMethods, "adapter.session.fileSize", "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.quota.readOffline", "adapter.quota.resolveModelBuckets"] }],
   },
   activate(context) {
     return serveHarnessAdapter(createAntigravityCliAdapter(), context);

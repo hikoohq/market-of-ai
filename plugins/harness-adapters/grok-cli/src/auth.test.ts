@@ -107,6 +107,8 @@ if (args[0] === "login" && args.includes("--device-auth")) {
   assert.equal(quota?.limit, 10);
   assert.equal(quota?.unit, "usd");
   assert.equal(quota?.windows?.[0]?.key, "30d");
+  assert.equal(quota?.windows?.[0]?.bucket, undefined);
+  assert.equal(adapter.resolveModelQuotaBuckets("grok-4"), undefined);
   assert.equal(quota?.windows?.[0]?.label, "Monthly");
   assert.equal(quota?.windows?.[0]?.usedPercent, 42.5);
   await writeFile(usageFile, JSON.stringify({ planName: "SuperGrok", planUsage: { ...planUsage, usedPercent: 50, usedCents: 500 } }));

@@ -31,7 +31,7 @@ import {
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, isPathWithin, quitMacApp, runProcess, SerialQueue } from "@hikoo-core/ai-tide-core";
-import { adapterMethods, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
+import { BaseHarnessAdapter, adapterMethods, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import {
   ANTIGRAVITY_BUNDLE_ID,
   ANTIGRAVITY_TARGET_ID,
@@ -108,7 +108,15 @@ export interface AntigravityAdapterOptions {
   reconnectTimeoutMs?: number;
 }
 
-export class AntigravityDesktopAdapter implements HarnessAdapter {
+export class AntigravityDesktopAdapter extends BaseHarnessAdapter implements HarnessAdapter {
+  protected override resolveCustomModelQuotaBuckets(model: string): readonly string[] | undefined {
+    const raw = model.trim();
+    if (!raw) return undefined;
+    if (/^gemini-(?:\d+(?:\.\d+)?-)?argon(?:$|[-_])/i.test(raw)) return ["gemini-argon"];
+    if (/^gemini(?:$|[-_.])/i.test(raw)) return ["gemini"];
+    if (/^(?:claude|gpt|o[134](?:$|[-_])|chatgpt|oss-|anthropic\/|openai\/)/i.test(raw)) return ["3p"];
+    return undefined;
+  }
   readonly cliVersionRange = ">=1.0.0";
   readonly targetId = ANTIGRAVITY_TARGET_ID;
   readonly displayName = "Antigravity Desktop";
@@ -129,6 +137,7 @@ export class AntigravityDesktopAdapter implements HarnessAdapter {
   private readonly setup = new SerialQueue();
 
   constructor(options: AntigravityAdapterOptions = {}) {
+    super();
     this.homeDir = options.homeDir;
     const runtimeDir =
       options.runtimeDir ??
@@ -323,7 +332,7 @@ export const antigravityAdapterPlugin: PluginModule = {
       {
         name: HARNESS_ADAPTER_CAPABILITY,
         version: 1,
-        methods: [...adapterMethods, "adapter.session.fileSize"],
+        methods: [...adapterMethods, "adapter.session.fileSize", "adapter.quota.resolveModelBuckets"],
       },
     ],
   },

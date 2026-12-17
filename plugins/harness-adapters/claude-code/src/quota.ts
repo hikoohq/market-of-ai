@@ -13,11 +13,21 @@ const RATE_LIMIT_STATUS = /^(?:API Error:\s*429\b|(?:API Error:\s*)?(?:(?:HTTP(?
 const RATE_LIMIT_TEXT = /^(?:API Error:\s*)?(?:rate_limit(?:_error)?\b|rate limit (?:exceeded|reached)\b|too many requests\b|(?:you(?:'ve| have)\s+)?hit your limit\b)/i;
 
 const quotaWindows = new Map([
-  ["five_hour", { key: "5h", label: "5h Window" }],
-  ["seven_day", { key: "7d", label: "7d Window" }],
-  ["seven_day_opus", { key: "7d-opus", label: "Opus Weekly" }],
-  ["seven_day_sonnet", { key: "7d-sonnet", label: "Sonnet Weekly" }],
+  ["five_hour", { key: "5h", label: "5h" }],
+  ["seven_day", { key: "7d", label: "7d" }],
+  ["seven_day_opus", { key: "7d-opus", label: "Opus 7d", bucket: "opus", windowMinutes: 10_080 }],
+  ["seven_day_sonnet", { key: "7d-sonnet", label: "Sonnet 7d", bucket: "sonnet", windowMinutes: 10_080 }],
 ]);
+
+/** Maps a Claude model ID to its declared quota bucket; shared `5h`/`7d` windows always remain visible. */
+export function resolveClaudeModelQuotaBuckets(model: string): readonly string[] | undefined {
+  const base = model.trim().toLowerCase()
+    .replace(/^anthropic\//, "")
+    .replace(/\[1m\]$/, "");
+  if (base === "opusplan") return ["opus"];
+  const family = /(?:^|-)(opus|sonnet|haiku)(?:$|[-_.])/.exec(base)?.[1];
+  return family ? [family] : undefined;
+}
 
 function number(value: unknown): number | undefined {
   const parsed = typeof value === "string" && value.trim() ? Number(value) : value;
@@ -83,7 +93,7 @@ export class ClaudeQuotaTracker {
     const status = statusOf(info?.status ?? msg.status);
     const eventReset = resetTime(info?.resetsAt ?? info?.resets_at ?? msg.resetsAt ?? msg.resets_at);
     const fallbackReset = new Date(nowMs + DEFAULT_COOLDOWN_MS).toISOString();
-    const entries: [Pick<QuotaWindow, "key" | "label">, unknown][] = Object.entries(limits ?? {}).flatMap(([kind, raw]) => {
+    const entries: [Pick<QuotaWindow, "key" | "label" | "bucket" | "windowMinutes">, unknown][] = Object.entries(limits ?? {}).flatMap(([kind, raw]) => {
       const window = quotaWindows.get(kind);
       return window ? [[window, raw]] : [];
     });
@@ -97,17 +107,19 @@ export class ClaudeQuotaTracker {
     for (const [window, raw] of entries) {
       const { key } = window;
       const row = asRecord(raw) ?? { utilization: raw };
-      const nextStatus = statusOf(row.status) ?? status;
+      const nextStatus = statusOf(row.status) ?? (raw === info || !info ? status : undefined);
       rejected ||= nextStatus === "rejected";
       const usedPercent = percent(row) ?? (nextStatus === "rejected" ? 100 : undefined);
       const rowReset = resetTime(row.resetsAt ?? row.resets_at);
       const resetsAt = nextStatus === "rejected"
-        ? futureReset(rowReset, nowMs) ?? futureReset(eventReset, nowMs) ?? fallbackReset : rowReset;
+        ? futureReset(rowReset, nowMs) ?? (raw === info ? futureReset(eventReset, nowMs) : undefined) ?? fallbackReset : rowReset;
       if (usedPercent === undefined && !resetsAt && !nextStatus) continue;
       found = true;
       if (key !== "rate-limit") this.windows.delete("rate-limit");
+      const windowStatus = nextStatus === "rejected" ? "exhausted" : nextStatus === "allowed_warning" ? "low" : undefined;
       this.windows.set(key, { status: nextStatus,
-        window: { ...window, ...(usedPercent !== undefined && { usedPercent }), ...(resetsAt && { resetsAt }) } });
+        window: { ...window, ...(windowStatus && { status: windowStatus }),
+          ...(usedPercent !== undefined && { usedPercent }), ...(resetsAt && { resetsAt }) } });
     }
     if (!found) return null;
     const windows: QuotaWindow[] = [], exhausted: QuotaWindow[] = [], low: QuotaWindow[] = [];

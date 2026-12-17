@@ -38,6 +38,7 @@
         "adapter.models.list",
         "adapter.session.quota.read",
         "adapter.quota.readOffline",
+        "adapter.quota.resolveModelBuckets",
         "adapter.auth.fingerprint",
         "adapter.session.fileSize",
         "adapter.tui.prepare",

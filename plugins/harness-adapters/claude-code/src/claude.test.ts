@@ -284,10 +284,10 @@ test("Claude model parser normalizes initialize models and listModels queries st
       { value: "haiku", resolvedModel: "claude-haiku-4-5", displayName: "Haiku" },
     ]),
     [
-      { id: "opus", label: "Opus (claude-opus-5-5)", reasoningEfforts: ["low", "medium", "high", "xhigh", "max"] },
+      { id: "opus", label: "Opus (claude-opus-5-5)", reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], quotaBuckets: ["opus"] },
       { id: "claude-fable-5-2[1m]", label: "Fable", reasoningEfforts: ["high", "max"] },
       { id: "sonnet", label: "qwen3.7-plus-Sonnet", reasoningEfforts: [] },
-      { id: "haiku", label: "Haiku (claude-haiku-4-5)", reasoningEfforts: [] },
+      { id: "haiku", label: "Haiku (claude-haiku-4-5)", reasoningEfforts: [], quotaBuckets: ["haiku"] },
     ],
   );
 
@@ -338,9 +338,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     grouping: "none",
     source: "protocol",
     models: [
-      { id: "opus", label: "Opus (claude-opus-5-5)", reasoningEfforts: ["low", "high"] },
-      { id: "sonnet", label: "Sonnet (claude-sonnet-5-5)", reasoningEfforts: ["medium", "high"] },
-      { id: "haiku", label: "Haiku (claude-haiku-4-5)", reasoningEfforts: [] },
+      { id: "opus", label: "Opus (claude-opus-5-5)", reasoningEfforts: ["low", "high"], quotaBuckets: ["opus"] },
+      { id: "sonnet", label: "Sonnet (claude-sonnet-5-5)", reasoningEfforts: ["medium", "high"], quotaBuckets: ["sonnet"] },
+      { id: "haiku", label: "Haiku (claude-haiku-4-5)", reasoningEfforts: [], quotaBuckets: ["haiku"] },
     ],
   });
   const recorded = JSON.parse(await readText(stamp)) as { argv: string[]; configDir: string };

@@ -13,6 +13,7 @@
       "methods": [
         "adapter.info",
         "adapter.quota.readOffline",
+        "adapter.quota.resolveModelBuckets",
         "adapter.discover",
         "adapter.probe",
         "adapter.location.resolve",

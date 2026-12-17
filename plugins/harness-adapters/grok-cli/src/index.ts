@@ -34,7 +34,7 @@ import {
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
   discoverStandardNativeAssets, gatewayBaseUrl, manualQuotaReader, mountHarnessSkills, reserveGatewayProfile, adapterMethods, commonCliExtraDirs, connectAcpStdio, isConfiguredAcpMcpPermission, listAcpNativeSessions,
-  openAcpSession, readAcpHistory, serveHarnessAdapter,
+  openAcpSession, readAcpHistory, serveHarnessAdapter, BaseHarnessAdapter,
   composeTuiCleanups, prepareStandardCliTuiLaunch,
 } from "@hikoo-core/ai-tide-core/adapter";
 import { GrokAuthController } from "./auth.js";
@@ -190,7 +190,7 @@ async function prepareSessionResources(options: HarnessSessionOptions, env: Reco
   }
 }
 
-export class GrokAdapter implements HarnessAdapter {
+export class GrokAdapter extends BaseHarnessAdapter implements HarnessAdapter {
   private readonly auth = new GrokAuthController(GROK_TARGET_ID, nativeProfileDir, (environment) => profileEnv(environment));
   private readonly readManualQuota = manualQuotaReader(["usage", "--json"], parseGrokQuota,
     (command, args, options) => runProcess(command, args, options));
@@ -414,7 +414,7 @@ export const grokAdapterPlugin: PluginModule = {
     version: createRequire(import.meta.url)("../plugin.json").version,
     description: "Harness adapter plugin for xAI Grok Build via ACP stdio.",
     kind: "harness-adapter",
-    capabilities: [{ name: HARNESS_ADAPTER_CAPABILITY, version: 1, methods: [...adapterMethods, "adapter.session.fileSize", "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.quota.readOffline", "adapter.usage.read"] }],
+    capabilities: [{ name: HARNESS_ADAPTER_CAPABILITY, version: 1, methods: [...adapterMethods, "adapter.session.fileSize", "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.quota.readOffline", "adapter.quota.resolveModelBuckets", "adapter.usage.read"] }],
   },
   activate(context) {
     return serveHarnessAdapter(createGrokAdapter(), context);
