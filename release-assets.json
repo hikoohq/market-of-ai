@@ -3,9 +3,9 @@
   "format": "agora-release-assets-v1",
   "repo": "hikoohq/market-of-ai",
   "scope": "github_release",
-  "head_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
-  "generated_at": "2026-12-16T10:03:03.787Z",
-  "entry_count": 118,
+  "head_sha": "57a620074940f9b21bce73612569ad4aee4de069",
+  "generated_at": "2026-12-17T06:46:58.737Z",
+  "entry_count": 119,
   "entries": [
     {
       "repo": "hikoohq/market-of-ai",
@@ -3163,6 +3163,44 @@
         "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
         "repo_path": "provider-presets/opencode-go/preset.json",
         "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/fce27c24fb2f263a5579a6aaa672ced32b77c9da/provider-presets/opencode-go/preset.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "provider-presets/opencode-go",
+      "type": "provider_preset",
+      "source": "official",
+      "version": "1.1.0",
+      "commit_sha": "57a620074940f9b21bce73612569ad4aee4de069",
+      "content_sha256": "4db69a876dc63dff455227b734859978f7b08c67ffb0347f790adb5c18db2717",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "preset.json",
+      "media_type": "application/json",
+      "size": 1637,
+      "sha256": "0b4518f0f367c9622a12f0cc13ff56693cbcf34b55cb12d21fc3f02276389769",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "provider-presets/opencode-go/readme.md",
+        "mode": "100644",
+        "size": 466,
+        "sha256": "17a8d53b7f9de6ac0ecbe25a959868133e1a67cde59a1cc043216a63e99c3e41",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/57a620074940f9b21bce73612569ad4aee4de069/provider-presets/opencode-go/readme.md"
+      },
+      "files": [
+        {
+          "path": "preset.json",
+          "repo_path": "provider-presets/opencode-go/preset.json",
+          "mode": "100644",
+          "size": 1637,
+          "sha256": "0b4518f0f367c9622a12f0cc13ff56693cbcf34b55cb12d21fc3f02276389769"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "57a620074940f9b21bce73612569ad4aee4de069",
+        "repo_path": "provider-presets/opencode-go/preset.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/57a620074940f9b21bce73612569ad4aee4de069/provider-presets/opencode-go/preset.json"
       }
     },
     {
