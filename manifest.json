@@ -2451,8 +2451,8 @@
       "type": "provider_preset",
       "market_group": "infra",
       "name": "OpenCode Go",
-      "summary": "OpenCode Go 订阅网关预设，支持模型列表刷新。",
-      "version": "1.0.0",
+      "summary": "OpenCode Go 订阅网关预设，支持三种推理协议、原生模型目录与周期额度查询。",
+      "version": "1.1.0",
       "owner_github": "official",
       "license": "Apache-2.0",
       "categories": [
@@ -2481,10 +2481,10 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/opencode-go",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
+      "commit_sha": "57a620074940f9b21bce73612569ad4aee4de069",
+      "updated_at": "2026-12-17T01:33:52-05:00",
       "source": "official",
-      "content_sha256": "25a4b28f35c80d76041095f690143e044ac3bb0bc908437c6174f72994dcf8d7",
+      "content_sha256": "4db69a876dc63dff455227b734859978f7b08c67ffb0347f790adb5c18db2717",
       "dependency_lock": []
     },
     {
@@ -4910,6 +4910,18 @@
       "source": "official"
     },
     {
+      "id": "provider-presets/opencode-go",
+      "version": "1.1.0",
+      "path": "provider-presets/opencode-go",
+      "commit_sha": "57a620074940f9b21bce73612569ad4aee4de069",
+      "content_sha256": "4db69a876dc63dff455227b734859978f7b08c67ffb0347f790adb5c18db2717",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
       "id": "provider-presets/openrouter",
       "version": "1.1.0",
       "path": "provider-presets/openrouter",
@@ -6664,7 +6676,7 @@
     }
   ],
   "rollbacks": [],
-  "catalog_revision": 6,
-  "head_sha": "1b9de1c4a9383bd90b503f7a787292a961ffab0f",
-  "generated_at": "2026-12-16T04:55:27-05:00"
+  "catalog_revision": 7,
+  "head_sha": "57a620074940f9b21bce73612569ad4aee4de069",
+  "generated_at": "2026-12-17T01:33:52-05:00"
 }
