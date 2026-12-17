@@ -1,6 +1,14 @@
 import type { Agent } from "node:https";
 import type { ChannelConnectionState } from "./types.js";
 
+export interface LarkMention {
+  key: string;
+  openId?: string;
+  userId?: string;
+  unionId?: string;
+  name?: string;
+}
+
 export interface LarkInboundMessage {
   eventId?: string;
   messageId: string;
@@ -11,6 +19,7 @@ export interface LarkInboundMessage {
   messageType: string;
   text?: string;
   content?: string;
+  mentions?: LarkMention[];
 }
 
 export interface LarkConnectionOptions {

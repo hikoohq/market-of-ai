@@ -22,6 +22,7 @@ const tokenSchema = z.object({ tenant_access_token: z.string().min(1), expire: z
 const botSchema = z.object({
   bot: z.object({ app_name: z.string(), open_id: z.string().optional(), activate_status: z.number().optional() }),
 });
+const chatNameSchema = z.object({ data: z.object({ name: z.string() }) });
 const sentSchema = z.object({ data: z.object({ message_id: z.string().min(1) }) });
 const imageKeySchema = z.object({ data: z.object({ image_key: z.string().min(1) }) });
 const fileKeySchema = z.object({ data: z.object({ file_key: z.string().min(1) }) });
@@ -43,9 +44,9 @@ export function redactSecrets(text: string, secrets: readonly (string | undefine
   return text;
 }
 
-function* splitText(text: string): Iterable<string> {
+function* splitText(text: string, maxUnits = MAX_TEXT_UNITS) {
   for (let start = 0; start < text.length;) {
-    let end = Math.min(start + MAX_TEXT_UNITS, text.length);
+    let end = Math.min(start + maxUnits, text.length);
     if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--;
     yield text.slice(start, end);
     start = end;
@@ -63,10 +64,90 @@ function retryDelay(header: string | null): number {
   return Number.isFinite(milliseconds) ? Math.min(2000, Math.max(0, milliseconds)) : 250;
 }
 
-const postSchema = z.object({ title: z.string().optional(),
-  content: z.array(z.array(z.object({ tag: z.string(), text: z.string().optional(), image_key: z.string().optional() }))) });
+const postSchema = z.object({
+  title: z.string().nullish(),
+  content: z.array(z.array(z.object({
+    tag: z.string(), text: z.string().optional(), href: z.string().optional(),
+    user_id: z.string().optional(), user_name: z.string().optional(),
+    image_key: z.string().optional(), file_key: z.string().optional(), file_name: z.string().optional(),
+    language: z.string().optional(),
+  }))),
+});
+const contentRecord = z.record(z.string(), z.unknown());
+type InboundMedia = Pick<ChannelMediaSource, "kind" | "filename" | "durationSec"> & { key?: string };
+
 function parseContent(content?: string): unknown {
   try { return content ? JSON.parse(content) : undefined; } catch { return undefined; }
+}
+
+export function parseInboundContent(message: LarkInboundMessage, botOpenId?: string) {
+  const { messageType, mentions = [] } = message;
+  const content = contentRecord.safeParse(parseContent(message.content)).data ?? {};
+  const byKey = new Map(mentions.filter(mention => mention.key).map(mention => [mention.key, mention]));
+  const botMentionKeys = new Set(mentions.filter(({ key, openId }) =>
+    botOpenId && key && key !== "@_all" && openId === botOpenId).map(({ key }) => key));
+  let mentionsBot = botMentionKeys.size > 0;
+  const keys = botOpenId ? [...byKey.keys()].sort((a, b) => b.length - a.length) : [];
+  const placeholders = keys.length ? new RegExp(keys.map(key => key.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&")).join("|"), "g") : undefined;
+  const cleanText = (text: string) => placeholders ? text.replace(placeholders, key => {
+    if (botMentionKeys.has(key)) return "";
+    const name = byKey.get(key)?.name?.trim();
+    return name ? "@" + name : key;
+  }) : text;
+
+  let text = message.text ?? (messageType === "text" && typeof content.text === "string" ? content.text : "");
+  text = cleanText(text);
+  const media: InboundMedia[] = [];
+  if (messageType === "image" || messageType === "audio" || messageType === "file" || messageType === "media") {
+    const key = messageType === "image" ? content.image_key : content.file_key;
+    media.push({
+      kind: messageType === "media" ? "file" : messageType,
+      key: typeof key === "string" ? key : undefined,
+      filename: typeof content.file_name === "string" ? content.file_name : undefined,
+      durationSec: typeof content.duration === "number" && content.duration >= 0 ? content.duration / 1000 : undefined,
+    });
+  } else if (messageType === "post") {
+    let post = postSchema.safeParse(content).data;
+    for (const value of Object.values(content)) {
+      if (post) break;
+      post = postSchema.safeParse(value).data;
+    }
+    if (post) {
+      const paragraphs = post.content.map(paragraph => paragraph.map(element => {
+        switch (element.tag) {
+          case "at": {
+            const userId = element.user_id;
+            if (userId && (userId === botOpenId || botMentionKeys.has(userId))) {
+              mentionsBot = true;
+              return "";
+            }
+            const mention = userId && (byKey.get(userId) ?? mentions.find(({ openId, userId: id, unionId }) =>
+              userId === openId || userId === id || userId === unionId));
+            const name = (mention && mention.name?.trim()) || element.user_name?.trim();
+            return name ? "@" + name : (mention && mention.key) || element.text || "";
+          }
+          case "a": {
+            const { text, href } = element;
+            return text && href && text !== href ? text + " (" + href + ")" : text || href || "";
+          }
+          case "img":
+            media.push({ kind: "image", key: element.image_key });
+            return "";
+          case "media":
+            media.push(element.file_key ? { kind: "file", key: element.file_key, filename: element.file_name }
+              : { kind: "image", key: element.image_key });
+            return "";
+          case "text":
+          case "md":
+            return cleanText(element.text ?? "");
+          default:
+            return element.text ?? "";
+        }
+      }).join(""));
+      text = [post.title && cleanText(post.title), ...paragraphs].filter(line => line?.trim()).join("\n");
+    }
+  }
+  return { text: text.trim(), mentionsBot, media };
 }
 
 export class LarkApi {
@@ -92,31 +173,23 @@ export class LarkApi {
     };
   }
 
-  async messageMedia(auth: RequestCredentials, message: LarkInboundMessage) {
-    const parsed = z.record(z.string(), z.unknown()).safeParse(parseContent(message.content));
-    const content = parsed.data ?? {};
-    const type = message.messageType;
-    let text = message.text;
-    const sources: ChannelMediaSource[] = [];
-    const item = (type: ChannelMediaSource["kind"], key: unknown, filename?: unknown, duration?: unknown): ChannelMediaSource => ({
-      kind: type, filename: typeof filename === "string" ? filename : undefined,
-      durationSec: typeof duration === "number" && duration >= 0 ? duration / 1000 : undefined,
-      load: typeof key === "string" && /^[a-zA-Z0-9_-]{1,256}$/.test(key)
-        ? maxBytes => this.resource(auth, message.messageId, key, type === "image" ? "image" : "file", maxBytes) : undefined,
-    });
-    if (type === "image" || type === "audio" || type === "file") {
-      sources.push(item(type, type === "image" ? content.image_key : content.file_key, content.file_name, content.duration));
-    } else if (type === "post") {
-      const post = postSchema.safeParse(content).data
-        ?? Object.values(content).map(value => postSchema.safeParse(value).data).find(value => value !== undefined);
-      if (post) {
-        text = [post.title, ...post.content.map(paragraph => paragraph.map(element => {
-          if (element.tag === "img") sources.push(item("image", element.image_key));
-          return element.text ?? "";
-        }).join(""))].filter(Boolean).join("\n");
-      }
+  async getChatName(auth: RequestCredentials, chatId: string): Promise<string | undefined> {
+    try {
+      const { data } = await this.authorized(chatNameSchema, "/open-apis/im/v1/chats/" + encodeURIComponent(chatId), auth);
+      const name = this.redact(data.name, auth.appSecret).trim();
+      return splitText(name, 120).next().value?.trimEnd() || undefined;
+    } catch {
+      return undefined;
     }
-    return { text, ...await collectInboundMedia(sources, auth.signal) };
+  }
+
+  messageMedia(auth: RequestCredentials, messageId: string, media: readonly InboundMedia[]) {
+    const sources = media.map(({ key, ...source }): ChannelMediaSource => ({
+      ...source,
+      load: key && /^[a-zA-Z0-9_-]{1,256}$/.test(key)
+        ? maxBytes => this.resource(auth, messageId, key, source.kind === "image" ? "image" : "file", maxBytes) : undefined,
+    }));
+    return collectInboundMedia(sources, auth.signal);
   }
 
   private resource(auth: RequestCredentials, messageId: string, key: string, type: "image" | "file", maxBytes: number) {
@@ -159,6 +232,9 @@ export class LarkApi {
         ids.push(await this.sendPart(auth, input.externalChatId, image ? "image" : "file", content, !ids.length ? input.replyToExternalId : undefined));
       } catch (error) {
         cancelled(auth.signal);
+        if (isVortexError(error) && error.code === "FAILED_PRECONDITION") {
+          throw partialChannelDelivery(error, ids, "飞书附件或提示未完整送达。");
+        }
         warnings.push(attachmentFailureNotice(attachment, isVortexError(error) && error.code === "FORBIDDEN"
           ? "飞书应用缺少图片或文件权限（im:resource）" : "飞书未确认附件送达"));
       }

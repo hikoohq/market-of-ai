@@ -4,11 +4,12 @@ import { z } from "@hikoo-core/ai-tide-core";
 import { APP_SECRET_KEY } from "./contract.js";
 import {
   allowedSenderSchema, bindingSchemas, larkAppIdSchema, larkCustomBaseUrlSchema,
-  LARK_DOMAINS, SPEC_VERSION_RE, type LarkConfig,
+  LARK_DOMAINS, LARK_GROUP_PUSH_MODES, LARK_GROUP_SENDER_POLICIES, SPEC_VERSION_RE, type LarkConfig,
 } from "./types.js";
 
 export const DEFAULT_CONFIG: LarkConfig = {
-  specVersion: "1", enabled: false, domain: "lark", allowedSenders: [], bindings: [],
+  specVersion: "1", enabled: false, domain: "lark", groupSenderPolicy: "allowlist", groupPushMode: "reply-only",
+  allowedSenders: [], bindings: [],
 };
 
 export const configSchema = z.looseObject({
@@ -17,12 +18,11 @@ export const configSchema = z.looseObject({
   domain: z.enum(LARK_DOMAINS).default("lark"),
   customBaseUrl: larkCustomBaseUrlSchema.optional(),
   appId: larkAppIdSchema.optional(),
+  groupSenderPolicy: z.enum(LARK_GROUP_SENDER_POLICIES).default(DEFAULT_CONFIG.groupSenderPolicy),
+  groupPushMode: z.enum(LARK_GROUP_PUSH_MODES).default(DEFAULT_CONFIG.groupPushMode),
   allowedSenders: z.array(allowedSenderSchema).default([]).transform((rows) => uniqueById(rows, (row) => row.openId)),
   bindings: bindingSchemas.storedBindingsSchema,
-}).transform(config => ({
-  ...config,
-  bindings: config.bindings.filter(binding => config.allowedSenders.some(sender => sender.privateChatId === binding.externalChatId)),
-}));
+});
 
 export class LarkStore {
   constructor(private readonly vault: ChannelVault) {}

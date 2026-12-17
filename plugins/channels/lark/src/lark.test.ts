@@ -1,10 +1,10 @@
 import { strict as assert } from "node:assert";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setInterval as ticks } from "node:timers/promises";
-import { CHANNEL_MANAGER_METHODS, type ChannelConfigGetResponse, CHANNEL_PROVIDER_METHODS, alreadyExists, failedPrecondition, type PluginContext, type RpcCallContext } from "@hikoo-core/ai-law-contracts";
+import { CHANNEL_MANAGER_METHODS, type ChannelAttachment, type ChannelConfigGetResponse, CHANNEL_PROVIDER_METHODS, alreadyExists, failedPrecondition, type PluginContext, type RpcCallContext } from "@hikoo-core/ai-law-contracts";
 import { APP_SECRET_KEY, MAIN_APP_PLUGIN_ID, PLUGIN_ID } from "./contract.js";
 import { createLarkPlugin, type LarkConnectionOptions, type LarkInboundMessage } from "./index.js";
 import { LarkApi } from "./lark-api.js";
@@ -13,56 +13,84 @@ import type { PairingSessionState } from "./types.js";
 const appId = "cli_0123456789abcdef", appSecret = "fixture-lark-secret";
 const sender = "ou_fixture_user", outsider = "ou_other_user", botId = "ou_fixture_bot";
 const mediaPayloads = { img_key: Buffer.from("89504e470d0a1a0a", "hex"), audio_key: Buffer.from("OggS audio"), file_key: Buffer.from("%PDF- file") };
-const privateChat = "oc_private_chat", group = "oc_fixture_group";
+const privateChat = "oc_private_chat", group = "oc_fixture_group", otherGroup = "oc_another_group";
+const groupBinding = { externalChatId: group, target: { kind: "secretary" } };
+const botMention = { key: "@_user_1", openId: botId, name: "Fixture" };
+const messagesPath = "/open-apis/im/v1/messages";
+const replyPath = (id: string) => messagesPath + "/om_" + id + "/reply";
 const main: RpcCallContext = { callerKind: "plugin", callerId: MAIN_APP_PLUGIN_ID };
 const ui: RpcCallContext = { callerKind: "ui", callerId: PLUGIN_ID };
 const message = (id: string, text: string, chatId = privateChat, senderOpenId = sender): LarkInboundMessage => ({
   eventId: "event-" + id, messageId: "om_" + id, chatId, chatType: chatId === privateChat ? "p2p" : "group",
   senderOpenId, senderType: "user", messageType: "text", text,
 });
+const mentionGroup = (id: string, text: string, chatId = group, senderOpenId = sender): LarkInboundMessage => ({
+  ...message(id, botMention.key + " " + text, chatId, senderOpenId), mentions: [botMention],
+});
 
 async function until(check: () => unknown | Promise<unknown>) {
   for await (const _ of ticks(10, undefined, { signal: AbortSignal.timeout(3000) })) if (await check()) return;
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, {
+  ready = true, chatName = () => "Fixture group", onSend,
+}: {
+  ready?: boolean;
+  chatName?: (chatId: string) => string | undefined | Promise<string | undefined>;
+  onSend?: () => void | Promise<void>;
+} = {}) {
   const home = await mkdtemp(join(tmpdir(), "hikoo-lark-"));
   const sockets: LarkConnectionOptions[] = [], closed: string[] = [];
   const inbound: Array<Record<string, unknown>> = [], sent: string[] = [], grants: string[][] = [];
   let releaseBridge!: () => void;
   const bridgeGate = new Promise<void>((resolve) => { releaseBridge = resolve; });
   const vault = new Map<string, string>(), secret = () => vault.get(`plugins/${PLUGIN_ID}/default:${APP_SECRET_KEY}`);
-  let rejectBot = false, rejectMedia = false, expireMediaOnce = false;
-  const receivedKeys: string[] = [], sentKinds: string[] = [];
+  let rejectBot = false, rejectMedia = false, expireMediaOnce = false, botLookups = 0;
+  const sentKinds: string[] = [], requests: string[] = [], chatLookups: string[] = [];
+  const received: Array<[key: string, type: string | null]> = [], sentTo: Array<[path: string, chatId?: string]> = [];
   t.mock.method(globalThis, "fetch", async (value: string | URL, init: RequestInit) => {
-    const url = String(value);
-    if (url.includes("/resources/")) {
-      const key = new URL(url).pathname.split("/").at(-1)!;
-      receivedKeys.push(key);
+    const { pathname, host, search, searchParams } = new URL(value);
+    requests.push(pathname + search);
+    if (pathname.includes("/resources/")) {
+      const key = pathname.split("/").at(-1)!;
+      received.push([key, searchParams.get("type")]);
       assert.equal(new Headers(init.headers).get("authorization"), "Bearer fixture-lark-token");
       if (expireMediaOnce) { expireMediaOnce = false; return new Response(null, { status: 401 }); }
       return new Response(mediaPayloads[key as keyof typeof mediaPayloads]);
     }
-    if (url.endsWith("/images") || url.endsWith("/files")) {
+    if (pathname.endsWith("/images") || pathname.endsWith("/files")) {
       if (rejectMedia) return Response.json({ code: 99991672 }, { status: 403 });
       const form = await new Response(init.body, { headers: init.headers }).formData();
-      const png = url.endsWith("/images"), file = form.get(png ? "image" : "file");
+      const png = pathname.endsWith("/images"), file = form.get(png ? "image" : "file");
       assert.ok(file && typeof file !== "string");
       const type = png ? "message" : file.name.endsWith(".pdf") ? "pdf" : "stream";
       assert.equal(form.get(png ? "image_type" : "file_type"), type);
       assert.deepEqual(Buffer.from(await file.arrayBuffer()), png ? mediaPayloads.img_key : mediaPayloads.file_key);
       return Response.json({ code: 0, data: png ? { image_key: "uploaded-img" } : { file_key: "uploaded-file" } });
     }
-    if (url.endsWith("/internal")) {
-      grants.push([new URL(url).host, JSON.parse(String(init.body)).app_secret]);
+    if (pathname.endsWith("/internal")) {
+      grants.push([host, JSON.parse(String(init.body)).app_secret]);
       return Response.json({ code: 0, tenant_access_token: "fixture-lark-token", expire: 7200 });
     }
-    if (url.endsWith("/info")) return rejectBot
-      ? Response.json({ code: 10003, msg: `${secret()} fixture-lark-token ${secret()}` })
-      : Response.json({ code: 0, bot: { app_name: "Fixture", open_id: botId } });
+    if (pathname.endsWith("/info")) {
+      botLookups++;
+      return rejectBot
+        ? Response.json({ code: 10003, msg: secret() + " fixture-lark-token " + secret() })
+        : Response.json({ code: 0, bot: { app_name: "Fixture", open_id: botId } });
+    }
+    if (pathname.startsWith("/open-apis/im/v1/chats/")) {
+      assert.equal(init.method, "GET");
+      assert.equal(new Headers(init.headers).get("authorization"), "Bearer fixture-lark-token");
+      const chatId = pathname.split("/").at(-1)!;
+      chatLookups.push(chatId);
+      const name = await chatName(chatId);
+      return name === undefined ? Response.json({ code: 99991672 }, { status: 403 }) : Response.json({ code: 0, data: { name } });
+    }
     const outgoing = JSON.parse(String(init.body));
     if (outgoing.msg_type === "text") sent.push(JSON.parse(outgoing.content).text);
     sentKinds.push(outgoing.msg_type);
+    sentTo.push([pathname + search, outgoing.receive_id]);
+    await onSend?.();
     return Response.json({ code: 0, data: { message_id: "om_delivered" } });
   });
   const host: PluginContext["host"] = {
@@ -84,21 +112,24 @@ async function fixture(t: TestContext) {
     listCapabilityProviders: (name) => name === "channel.bridge" ? [{ pluginId: MAIN_APP_PLUGIN_ID, capability: { name, version: 1 } }] : [],
     listCapabilities: () => [], emitEvent: () => {}, onEvent: () => () => {},
   };
-  const instance = await createLarkPlugin({ transport: { connect(options) {
+  const activate = () => createLarkPlugin({ transport: { connect(options) {
     sockets.push(options);
-    options.onState("connected");
+    if (ready) options.onState("connected");
     return { close() { closed.push(options.baseUrl); } };
   } } }).activate({ pluginId: PLUGIN_ID, homeDir: home, dataDir: home, configDir: home, cacheDir: home, host, logger: console });
+  let instance = await activate();
   t.after(async () => { releaseBridge(); await instance.dispose?.(); await rm(home, { recursive: true, force: true }); });
   const call = async <T = unknown>(method: string, params = {}, caller = main) => await instance.methods![method](params, caller) as T;
   await call("channel.accounts.create", { accountId: "default" });
   await call("channel.config.save", { enabled: true, fields: { appId }, secrets: { appSecret } });
-  await call("channel.auth.action", { action: "test" });
+  if (ready) await call("channel.auth.action", { action: "test" });
   return {
-    call, home, inbound, sent, sentKinds, receivedKeys, grants, closed, releaseBridge,
+    call, home, inbound, sent, sentKinds, received, sentTo, requests, chatLookups, grants, closed, releaseBridge,
     expireMedia: () => { expireMediaOnce = true; }, rejectMedia: () => { rejectMedia = true; }, snapshot: () => call<ChannelConfigGetResponse>("channel.config.get"),
     emit: (msg: LarkInboundMessage) => sockets.at(-1)!.onMessage(msg),
-    rejectBot: () => { rejectBot = true; }, secret,
+    rejectBot: (rejected = true) => { rejectBot = rejected; }, botLookups: () => botLookups, secret,
+    startPairing: () => call<PairingSessionState>("channel.pairing.manage", { action: "start" }),
+    async reload() { await instance.dispose?.(); instance = await activate(); },
   };
 }
 
@@ -125,7 +156,7 @@ test("S-8, S-9 and long-connection rotation on domain and Secret changes", async
   assert.deepEqual([f.secret(), (await f.snapshot()).state], [undefined, "stopped"]);
 });
 
-test("non-blocking private ingress, group rejection, deduplication and revocation", async (t) => {
+test("non-blocking private ingress, unmentioned group rejection, deduplication and revocation", async (t) => {
   const f = await fixture(t);
   t.mock.timers.enable({ apis: ["Date"] });
   const pair = () => f.call<PairingSessionState>("channel.pairing.manage", { action: "start" });
@@ -139,7 +170,6 @@ test("non-blocking private ingress, group rejection, deduplication and revocatio
   f.emit(message("paired", "/pair " + (await pair()).code));
   await until(() => f.sent.length === 1);
   assert.equal((await f.snapshot()).pairing?.allowlist[0]?.privateChatId, privateChat);
-  await assert.rejects(f.call("channel.bindings.upsert", { binding: { externalChatId: group, target: { kind: "secretary" } } }), { code: "INVALID_ARGUMENT" });
   await assert.rejects(f.call("channel.sendTest", { externalChatId: group }), { code: "FAILED_PRECONDITION" });
   await assert.rejects(f.call("channel.deliver", { externalChatId: group, text: "group" }, main), { code: "FAILED_PRECONDITION" });
   f.emit(message("blocked", "stranger", group, outsider));
@@ -188,9 +218,9 @@ test("Lark reads post images, audio and files after pairing, issues typed media 
   f.emit(incoming("voice", "audio", { file_key: "audio_key", duration: 2500 }));
   f.emit(incoming("file", "file", { file_key: "file_key", file_name: "file.pdf" }));
   await until(() => f.inbound.length === 3);
-  assert.deepEqual(f.receivedKeys, ["img_key", "img_key", "audio_key", "file_key"]);
+  assert.deepEqual(f.received, [["img_key", "image"], ["img_key", "image"], ["audio_key", "file"], ["file_key", "file"]]);
   assert.equal(f.grants.length, 2);
-  const media = f.inbound.map(row => (row.attachments as import("@hikoo-core/ai-law-contracts").ChannelAttachment[])[0]);
+  const media = f.inbound.map(row => (row.attachments as ChannelAttachment[])[0]);
   assert.deepEqual(media.map(item => item.dataBase64), Object.values(mediaPayloads).map(data => data.toString("base64")));
   assert.equal(f.inbound[0].text, "Photo\nCaption");
   assert.equal(media[1].durationSec, 2.5);
@@ -206,4 +236,203 @@ test("Lark reads post images, audio and files after pairing, issues typed media 
   assert.match(fallback.warnings[0], /im:resource/);
   assert.equal(f.sent[0], "User caption");
   assert.match(f.sent[1], /file\.pdf/);
+});
+
+test("the first group mention resolves the bot and cleans only matching placeholders", async t => {
+  const f = await fixture(t, { ready: false });
+  await f.call("channel.bindings.upsert", { binding: groupBinding });
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: sender });
+  f.emit({
+    ...mentionGroup("first_group", "hi @_user_10 @_user_2"),
+    mentions: [botMention, { key: "@_user_10", openId: outsider, name: "同事@_user_1" }, { key: "@_user_2" }],
+  });
+  await until(() => f.inbound.length === 1);
+  assert.equal(f.botLookups(), 1);
+  assert.equal(f.inbound[0].text, "hi @同事@_user_1 @_user_2");
+  f.emit(message("unmentioned", "@_user_1 no metadata", group));
+  f.emit({ ...message("all_members", "@_all hello", group), mentions: [{ key: "@_all", openId: "all" }] });
+  f.emit({ ...message("other_member", "@_user_1 hello", group), mentions: [{ key: "@_user_1", openId: outsider, name: "Other" }] });
+  f.emit(mentionGroup("empty_mention", "   "));
+  f.emit(mentionGroup("self_message", "loop", group, botId));
+  f.emit(mentionGroup("last_group", "accepted"));
+  await until(() => f.inbound.some(row => row.externalMessageId === "om_last_group"));
+  assert.deepEqual(f.inbound.map(row => row.externalMessageId), ["om_first_group", "om_last_group"]);
+  assert.deepEqual(f.sent, []);
+});
+
+test("group messages stay silent while bot identity lookup is failing and backs off", async t => {
+  const f = await fixture(t, { ready: false });
+  t.mock.timers.enable({ apis: ["Date"] });
+  f.rejectBot();
+  await f.call("channel.bindings.upsert", { binding: groupBinding });
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: sender });
+  f.emit(mentionGroup("no_bot", "ignored"));
+  f.emit(mentionGroup("cooldown", "ignored"));
+  f.emit(message("private_barrier", "private still works"));
+  await until(() => f.inbound.some(row => row.externalMessageId === "om_private_barrier"));
+  assert.deepEqual(f.inbound.map(row => row.externalMessageId), ["om_private_barrier"]);
+  assert.equal(f.botLookups(), 1);
+  assert.deepEqual(f.sent, []);
+  f.rejectBot(false);
+  t.mock.timers.tick(5000);
+  f.emit(mentionGroup("recovered", "accepted"));
+  await until(() => f.inbound.some(row => row.externalMessageId === "om_recovered"));
+  assert.equal(f.botLookups(), 2);
+});
+
+test("group pairing deduplicates attempts, resolves names and preserves private chat pairing", async t => {
+  const prefix = "群".repeat(109);
+  let duringLookup: (() => Promise<void>) | undefined;
+  const f = await fixture(t, { chatName: async chatId => {
+    await duringLookup?.();
+    return chatId === group ? "  " + prefix + appSecret + "😀 suffix  " : undefined;
+  } });
+  const wrongCode = (code: string) => code === "000000" ? "000001" : "000000";
+  const expired = await f.startPairing();
+  for (const id of ["bad_one", "bad_two", "bad_three"]) f.emit(mentionGroup(id, "/pair " + wrongCode(expired.code)));
+  await until(async () => (await f.snapshot()).pairing?.code === undefined);
+  assert.deepEqual(f.chatLookups, []);
+  const { code } = await f.startPairing();
+  f.emit(message("naked_pair", "/pair " + code, group));
+  const repeated = mentionGroup("retry_wrong", "/pair " + wrongCode(code));
+  f.emit(repeated);
+  f.emit(repeated);
+  f.emit(mentionGroup("other_wrong", "/pair " + wrongCode(code)));
+  f.emit(mentionGroup("group_paired", "/pair " + code));
+  await until(() => f.sentTo.length === 1);
+  let snapshot = await f.snapshot();
+  assert.equal(snapshot.pairing?.code, undefined);
+  assert.equal(snapshot.pairing?.allowlist[0]?.senderId, sender);
+  assert.equal(snapshot.pairing?.allowlist[0]?.privateChatId, undefined);
+  assert.deepEqual(snapshot.bindings, [{ ...groupBinding, label: prefix + "<redacted>" }]);
+  assert.deepEqual(f.sentTo[0], [replyPath("group_paired"), undefined]);
+  assert.equal(f.sent[0], "群聊配对成功，可以 @我 发送消息了。");
+
+  f.emit(message("private_paired", "/pair " + (await f.startPairing()).code));
+  await until(() => f.sentTo.length === 2);
+  assert.deepEqual(f.sentTo[1], [replyPath("private_paired"), undefined]);
+  const stale = await f.startPairing();
+  let replacement: PairingSessionState | undefined;
+  duringLookup = async () => { duringLookup = undefined; replacement = await f.startPairing(); };
+  f.emit(mentionGroup("stale_pair", "/pair " + stale.code, otherGroup));
+  f.emit(message("pairing_barrier", "private chat still works"));
+  await until(() => f.inbound.some(row => row.externalMessageId === "om_pairing_barrier"));
+  snapshot = await f.snapshot();
+  assert.ok(replacement);
+  assert.equal(snapshot.pairing?.code, replacement.code);
+  assert.equal(snapshot.bindings.some(binding => binding.externalChatId === otherGroup), false);
+
+  f.emit({
+    ...message("fallback_pair", "", otherGroup), messageType: "post",
+    content: JSON.stringify({ content: [[{ tag: "at", user_id: botId }, { tag: "text", text: "/pair " + replacement.code }]] }),
+  });
+  await until(() => f.sentTo.length === 3);
+  snapshot = await f.snapshot();
+  assert.equal(snapshot.pairing?.allowlist[0]?.privateChatId, privateChat);
+  assert.equal(snapshot.bindings.find(binding => binding.externalChatId === otherGroup)?.label, "飞书群 " + otherGroup.slice(-6));
+  assert.deepEqual(f.chatLookups, [group, otherGroup, otherGroup]);
+  assert.deepEqual(f.sentTo[2], [replyPath("fallback_pair"), undefined]);
+});
+
+test("manual group bindings survive reload and group membership policy never opens private ingress", async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.call("channel.bindings.upsert", { binding: { ...groupBinding, externalChatId: "oc_short" } }), { code: "INVALID_ARGUMENT" });
+  await f.call("channel.bindings.upsert", { binding: groupBinding });
+  await f.call("channel.bindings.set", { bindings: [{ ...groupBinding, label: "Manual group" }] });
+  const configPath = join(f.home, "channels/lark.json");
+  const stored = JSON.parse(await readFile(configPath, "utf8"));
+  for (const { config } of stored.accounts) {
+    delete config.groupSenderPolicy;
+    delete config.groupPushMode;
+  }
+  await writeFile(configPath, JSON.stringify(stored));
+  await f.reload();
+  const config = await f.snapshot();
+  assert.deepEqual(config.bindings, [{ ...groupBinding, label: "Manual group" }]);
+  assert.deepEqual(config.fields.filter(({ key }) => key === "groupSenderPolicy" || key === "groupPushMode")
+    .map(({ key, kind, value }) => [key, kind, value]),
+  [["groupSenderPolicy", "select", "allowlist"], ["groupPushMode", "select", "reply-only"]]);
+  await f.call("channel.sendTest", { externalChatId: group });
+  assert.deepEqual(f.sentTo[0], [messagesPath + "?receive_id_type=chat_id", group]);
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: sender, label: "Allowed" });
+  f.emit(mentionGroup("stranger_group", "blocked", group, outsider));
+  f.emit(mentionGroup("allowlisted_group", "allowed"));
+  await until(() => f.inbound.some(row => row.externalMessageId === "om_allowlisted_group"));
+  assert.deepEqual(f.inbound.map(row => [row.externalMessageId, row.senderName]), [["om_allowlisted_group", "Allowed"]]);
+  const closes = f.closed.length;
+  await f.call("channel.config.save", { fields: { groupSenderPolicy: "any" } });
+  f.emit(message("stranger_private", "still blocked", privateChat, outsider));
+  f.emit(mentionGroup("public_group", "now allowed", group, outsider));
+  await until(() => f.inbound.some(row => row.externalMessageId === "om_public_group"));
+  assert.deepEqual(f.inbound.map(row => [row.externalMessageId, row.senderId]), [["om_allowlisted_group", sender], ["om_public_group", outsider]]);
+  assert.equal(f.closed.length, closes);
+  await f.call("channel.bindings.remove", { externalChatId: group });
+  await assert.rejects(f.call("channel.sendTest", { externalChatId: group }), { code: "FAILED_PRECONDITION" });
+  await assert.rejects(f.call("channel.deliver", { externalChatId: group, text: "unbound" }), { code: "FAILED_PRECONDITION" });
+});
+
+test("group push mode gates sends and remaining fragments without removing the group on revocation", async t => {
+  let afterSend: (() => Promise<void>) | undefined;
+  const f = await fixture(t, { onSend: () => afterSend?.() });
+  await f.call("channel.bindings.upsert", { binding: groupBinding });
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: sender });
+  f.emit(message("private_input", "private"));
+  f.emit(message("group_without_mention", "ignored", group));
+  f.emit(mentionGroup("group_input", "group"));
+  await until(() => f.inbound.some(row => row.externalMessageId === "om_group_input"));
+  const requests = f.requests.length;
+  for (const replyToExternalId of [undefined, "om_private_input", "om_group_without_mention", "om_unknown"]) {
+    assert.deepEqual(await f.call("channel.deliver", { externalChatId: group, text: "broadcast", replyToExternalId }),
+      { delivered: true, externalMessageIds: [] });
+  }
+  assert.equal(f.requests.length, requests);
+  await f.call("channel.deliver", { externalChatId: group, text: "reply", replyToExternalId: "om_group_input" });
+  assert.deepEqual(f.sentTo[0], [replyPath("group_input"), undefined]);
+  await f.call("channel.config.save", { fields: { groupPushMode: "all" } });
+  await f.call("channel.deliver", { externalChatId: group, text: "push", replyToExternalId: "om_private_input" });
+  assert.deepEqual(f.sentTo[1], [messagesPath + "?receive_id_type=chat_id", group]);
+  afterSend = async () => { afterSend = undefined; await f.call("channel.config.save", { fields: { groupPushMode: "reply-only" } }); };
+  await assert.rejects(f.call("channel.deliver", { externalChatId: group, text: "a".repeat(4001) }), {
+    code: "FAILED_PRECONDITION", details: { deliveredExternalMessageIds: ["om_delivered"] },
+  });
+  assert.deepEqual(f.sent.slice(2).map(text => text.length), [4000]);
+  assert.deepEqual(f.closed, []);
+  await f.call("channel.pairing.manage", { action: "revoke", senderId: sender });
+  assert.deepEqual((await f.snapshot()).bindings, [groupBinding]);
+  await assert.rejects(f.call("channel.deliver", { externalChatId: privateChat, text: "revoked" }), { code: "FAILED_PRECONDITION" });
+});
+
+test("group posts and media use typed downloads, same-chat replies and permission fallback", async t => {
+  const f = await fixture(t);
+  await f.call("channel.bindings.upsert", { binding: groupBinding });
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: sender });
+  const content = JSON.stringify({ zh_cn: { title: null, content: [
+    [{ tag: "at", user_id: botId }, { tag: "at", user_id: "other", user_name: "群友" }, { tag: "text", text: " 看 " },
+      { tag: "a", text: "说明", href: "https://example.test/doc" }, { tag: "a", text: " https://example.test", href: " https://example.test" }],
+    [{ tag: "code_block", language: "js", text: "const answer = 42;" }],
+    [{ tag: "img", image_key: "img_key" }, { tag: "media", file_key: "file_key", image_key: "thumbnail", file_name: "file.pdf" }],
+    [{ tag: "media", image_key: "img_key" }],
+  ] } });
+  f.emit({ ...message("unauthorized_media", "", group, outsider), messageType: "post", content });
+  f.emit({ ...message("rich_group", "", group), messageType: "post", content });
+  f.emit({
+    ...mentionGroup("standalone_media", ""), messageType: "media",
+    content: JSON.stringify({ file_key: "file_key", file_name: "file.pdf" }),
+  });
+  await until(() => f.inbound.some(row => row.externalMessageId === "om_standalone_media"));
+  assert.deepEqual(f.inbound.map(row => row.externalMessageId), ["om_rich_group", "om_standalone_media"]);
+  assert.deepEqual(f.received, [["img_key", "image"], ["file_key", "file"], ["img_key", "image"], ["file_key", "file"]]);
+  assert.equal(f.inbound[0].text, "@群友 看 说明 (https://example.test/doc) https://example.test\nconst answer = 42;");
+  const attachments = f.inbound[0].attachments as ChannelAttachment[];
+  assert.deepEqual(attachments.map(item => item.dataBase64), ["img_key", "file_key", "img_key"]
+    .map(key => mediaPayloads[key as keyof typeof mediaPayloads].toString("base64")));
+  await f.call("channel.deliver", { externalChatId: group, text: "", attachments: attachments.slice(0, 2), replyToExternalId: "om_rich_group" });
+  assert.deepEqual(f.sentKinds, ["image", "file"]);
+  assert.deepEqual(f.sentTo, [[replyPath("rich_group"), undefined], [messagesPath + "?receive_id_type=chat_id", group]]);
+  f.rejectMedia();
+  const result = await f.call<{ warnings: string[] }>("channel.deliver", {
+    externalChatId: group, text: "", attachments: [attachments[1]], replyToExternalId: "om_rich_group",
+  });
+  assert.match(result.warnings[0], /im:resource/);
+  assert.deepEqual(f.sentTo.at(-1), [replyPath("rich_group"), undefined]);
 });

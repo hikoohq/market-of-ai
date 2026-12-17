@@ -7,7 +7,7 @@ import {
 import { SerialQueue } from "@hikoo-core/ai-tide-core";
 import type { PluginEventBus } from "@hikoo-core/ai-tide-core/plugin";
 import { CHANNEL_BRIDGE_CAPABILITY, MAIN_APP_PLUGIN_ID, PLUGIN_ID } from "./contract.js";
-import { LarkApi, type LarkBotInfo, type LarkCredentials } from "./lark-api.js";
+import { LarkApi, parseInboundContent, type LarkBotInfo, type LarkCredentials } from "./lark-api.js";
 import { LarkStore } from "./store.js";
 import type { LarkConnectionHandle, LarkInboundMessage, LarkTransport } from "./transport.js";
 import { LARK_CHAT_ID_RE, LARK_MESSAGE_ID_RE, LARK_OPEN_ID_RE, resolveLarkBaseUrl } from "./types.js";
@@ -19,6 +19,7 @@ import type {
 
 const NODE_ID = "local";
 const PAIRING_TTL_MS = 10 * 60_000;
+const BOT_INFO_RETRY_MS = 5000;
 const PAIR_COMMAND = /^\/pair(?:\s+(.*))?$/s;
 
 function remember(ids: Set<string>, id: string): void {
@@ -46,6 +47,7 @@ export class LarkService {
   private state: ChannelConnectionState = "stopped";
   private lastError?: string;
   private bot?: LarkBotInfo;
+  private botInfoRetryAt = 0;
   private pairing?: { session: PairingSessionState; failures: number };
 
   constructor(
@@ -59,11 +61,6 @@ export class LarkService {
       run: work => this.withConfig(work), changed: () => this.changed(true),
       duplicate: "此 Lark 会话已有绑定。", missing: "正在编辑的 Lark 绑定已不存在。",
       requirePrevious: true,
-      validate: bindings => {
-        if (bindings.some(binding => !this.isPrivateChat(binding.externalChatId))) {
-          throw invalidArgument("只能绑定已配对的 Lark 私聊。");
-        }
-      },
     });
     this.store = new LarkStore(account.vault);
   }
@@ -89,7 +86,7 @@ export class LarkService {
 
   configuration(): Promise<ProviderConfiguration> {
     return this.withConfig(() => {
-      const { enabled, domain, customBaseUrl, appId, bindings, allowedSenders } = this.config;
+      const { enabled, domain, customBaseUrl, appId, bindings, allowedSenders, groupSenderPolicy, groupPushMode } = this.config;
       return {
         pluginId: PLUGIN_ID, displayName: "Lark / 飞书", enabled, state: this.state, accountLabel: this.bot?.botName,
         lastError: this.lastError, nodeId: NODE_ID, bindings, authFlow: { mode: "token" }, actions: ["test"],
@@ -100,6 +97,13 @@ export class LarkService {
           { key: "customBaseUrl", label: "自定义 API 地址", kind: "text", value: customBaseUrl },
           { key: "appId", label: "App ID", kind: "text", required: true, value: appId },
           { key: "appSecret", label: "App Secret", kind: "secret", required: true, configured: Boolean(this.appSecret) },
+          { key: "groupSenderPolicy", label: "群聊发件人", kind: "select", value: groupSenderPolicy, options: [
+            { value: "allowlist", label: "仅白名单成员（推荐）" }, { value: "any", label: "群内任意成员" },
+          ] },
+          { key: "groupPushMode", label: "群聊推送", kind: "select", value: groupPushMode, options: [
+            { value: "reply-only", label: "仅回复群内 @我（推荐，防私聊/巡检串发入群）" },
+            { value: "all", label: "允许主动推送（适合专属群秘书）" },
+          ] },
         ],
         pairing: {
           ...this.activePairing()?.session, allowlist: allowedSenders.map(({ openId, displayName, privateChatId, pairedAt }) =>
@@ -111,8 +115,11 @@ export class LarkService {
 
   saveConfiguration({ enabled, fields, secrets }: ConfigSaveInput): Promise<void> {
     return this.withConfig(async () => {
-      const { domain = this.config.domain, customBaseUrl = this.config.customBaseUrl, appId = this.config.appId } = fields ?? {};
-      const next = { ...this.config, enabled: enabled ?? this.config.enabled, domain,
+      const {
+        domain = this.config.domain, customBaseUrl = this.config.customBaseUrl, appId = this.config.appId,
+        groupSenderPolicy = this.config.groupSenderPolicy, groupPushMode = this.config.groupPushMode,
+      } = fields ?? {};
+      const next = { ...this.config, enabled: enabled ?? this.config.enabled, domain, groupSenderPolicy, groupPushMode,
         customBaseUrl: customBaseUrl || undefined, appId: appId || undefined };
       const secret = secrets?.appSecret;
       if (domain === "custom" && !next.customBaseUrl) throw invalidArgument("请先填写自定义 Lark OpenAPI 域名。");
@@ -143,6 +150,7 @@ export class LarkService {
     const signal = this.activity.signal;
     return this.outbound.run(async () => {
       const auth = await this.withConfig(() => this.requireCredentials(signal));
+      this.botInfoRetryAt = 0;
       return { ok: true, ...await this.identifyBot(auth, signal) };
     });
   }
@@ -184,18 +192,24 @@ export class LarkService {
 
   deliver(input: ChannelDeliverInput, { skipRouteCheck = false } = {}): Promise<ChannelDeliverResponse> {
     const signal = this.activity.signal;
-    const prepare = () => this.withConfig(() => {
-      if (!this.isPrivateChat(input.externalChatId)
-        || (!skipRouteCheck && (!this.config.enabled || !this.bindings.find(input.externalChatId)))) {
-        throw failedPrecondition("发送需要已配对的 Lark 私聊。");
-      }
-      return this.requireCredentials(signal);
-    });
     return this.outbound.run(async () => {
-      const auth = await prepare();
-      const replyTo = input.replyToExternalId;
-      const replyToExternalId = replyTo && this.seenMessages.get(replyTo) === input.externalChatId ? replyTo : undefined;
-      return this.api.sendDelivery({ ...auth, signal }, { ...input, replyToExternalId }, async () => { await prepare(); });
+      const { externalChatId, replyToExternalId: replyTo } = input;
+      const matchedReply = replyTo && this.seenMessages.get(replyTo) === externalChatId ? replyTo : undefined;
+      const prepare = () => this.withConfig(() => {
+        const bound = Boolean(this.bindings.find(externalChatId));
+        const privateChat = this.isPrivateChat(externalChatId);
+        if (skipRouteCheck ? !bound && !privateChat : !this.config.enabled || !bound) {
+          throw failedPrecondition("Lark 会话不可发送，请检查渠道配置与会话绑定。");
+        }
+        const auth = this.requireCredentials(signal);
+        const skip = !skipRouteCheck && !privateChat && this.config.groupPushMode === "reply-only" && !matchedReply;
+        return { auth, skip };
+      });
+      const { auth, skip } = await prepare();
+      if (skip) return { delivered: true as const, externalMessageIds: [] };
+      return this.api.sendDelivery({ ...auth, signal }, { ...input, replyToExternalId: matchedReply }, async () => {
+        if ((await prepare()).skip) throw failedPrecondition("该 Lark 群聊仅允许回复已有消息。");
+      });
     });
   }
 
@@ -236,11 +250,7 @@ export class LarkService {
     const onState = (state: ChannelConnectionState, reason?: string) => {
       if (signal.aborted) return;
       this.setState(state, reason && this.api.redact(reason, auth.appSecret));
-      if (state === "connected" && !this.bot) {
-        void this.outbound.run(async () => {
-          if (!signal.aborted && !this.bot) await this.identifyBot(auth, signal);
-        }).catch(() => undefined);
-      }
+      if (state === "connected" && !this.bot?.botOpenId) void this.ensureBotInfo(signal);
     };
     this.setState("connecting");
     try {
@@ -266,6 +276,7 @@ export class LarkService {
     this.connection = undefined;
     if (resetAccount) {
       this.bot = undefined;
+      this.botInfoRetryAt = 0;
       this.pairing = undefined;
       this.seenEvents.clear();
       this.seenMessages.clear();
@@ -276,6 +287,18 @@ export class LarkService {
     } catch {
       this.context.logger.warn("Lark 长连接关闭失败。");
     }
+  }
+
+  private ensureBotInfo(signal: AbortSignal): Promise<void> {
+    return this.outbound.run(async () => {
+      if (signal.aborted || this.bot?.botOpenId || Date.now() < this.botInfoRetryAt) return;
+      try {
+        await this.identifyBot(this.requireCredentials(signal), signal);
+      } catch {
+        // Automatic lookup can retry after the cooldown.
+      }
+      if (!signal.aborted && !this.bot?.botOpenId) this.botInfoRetryAt = Date.now() + BOT_INFO_RETRY_MS;
+    });
   }
 
   private async identifyBot(auth: LarkCredentials, signal: AbortSignal): Promise<LarkBotInfo> {
@@ -306,6 +329,9 @@ export class LarkService {
 
   private findSender(openId: string) { return this.config.allowedSenders.find((row) => row.openId === openId); }
   private isPrivateChat(chatId: string) { return this.config.allowedSenders.some(sender => sender.privateChatId === chatId); }
+  private isGroupSenderAllowed(openId: string) {
+    return this.config.groupSenderPolicy === "any" || Boolean(this.findSender(openId));
+  }
 
   private activePairing() {
     if (this.pairing && Date.parse(this.pairing.session.expiresAt) <= Date.now()) this.pairing = undefined;
@@ -318,31 +344,59 @@ export class LarkService {
       openId, privateChatId: privateChatId ?? existing?.privateChatId, displayName: existing?.displayName ?? displayName,
       pairedAt: existing?.pairedAt ?? new Date().toISOString(),
     };
-    await this.saveConfig({
-      allowedSenders: existing ? this.config.allowedSenders.map((row) => row.openId === openId ? sender : row)
-        : [...this.config.allowedSenders, sender],
-      bindings: this.bindings.withDefault(privateChatId),
-    });
+    const allowedSenders = existing ? this.config.allowedSenders.map(row => row.openId === openId ? sender : row)
+      : [...this.config.allowedSenders, sender];
+    const bindings = this.bindings.withDefault(privateChatId).filter(binding =>
+      binding.externalChatId !== existing?.privateChatId || allowedSenders.some(row => row.privateChatId === binding.externalChatId));
+    await this.saveConfig({ allowedSenders, bindings });
   }
 
-  private async pair(message: LarkInboundMessage, code: string, signal: AbortSignal): Promise<void> {
+  private checkPairingCode(message: LarkInboundMessage, code: string) {
+    const pairing = this.activePairing();
+    if (!pairing) return;
+    this.remember(message);
+    if (pairing.session.code === code) return pairing;
+    if (++pairing.failures === 3) {
+      this.pairing = undefined;
+      this.changed();
+    }
+  }
+
+  private async pairPrivate(message: LarkInboundMessage, code: string, signal: AbortSignal): Promise<void> {
+    const { senderOpenId, chatId } = message;
     const paired = await this.withConfig(async () => {
-      const pairing = this.activePairing();
-      if (signal.aborted || !pairing || this.findSender(message.senderOpenId)) return false;
-      this.remember(message);
-      if (pairing.session.code !== code) {
-        if (++pairing.failures === 3) {
-          this.pairing = undefined;
-          this.changed();
-        }
-        return false;
-      }
-      await this.saveSender(message.senderOpenId, message.chatId);
+      if (signal.aborted || (this.findSender(senderOpenId)?.privateChatId === chatId && this.bindings.find(chatId))
+        || !this.checkPairingCode(message, code)) return false;
+      await this.saveSender(senderOpenId, chatId);
       this.pairing = undefined;
       this.changed(true);
       return true;
     });
     if (paired) this.notify(message, "配对成功，可以发送消息了。", signal);
+  }
+
+  private async pairGroup(message: LarkInboundMessage, code: string, signal: AbortSignal): Promise<void> {
+    const { chatId, senderOpenId } = message;
+    const request = await this.withConfig(() => {
+      if (signal.aborted || (this.bindings.find(chatId) && this.findSender(senderOpenId))) return;
+      const pairing = this.checkPairingCode(message, code);
+      if (pairing) return { pairing, auth: this.requireCredentials(signal) };
+    });
+    if (!request) return;
+    const label = (await this.outbound.run(() => this.api.getChatName({ ...request.auth, signal }, chatId)))
+      ?? "飞书群 " + chatId.slice(-6);
+    const paired = await this.withConfig(async () => {
+      if (signal.aborted || this.activePairing() !== request.pairing) return false;
+      const { bindings, allowedSenders } = this.config;
+      await this.saveConfig({
+        bindings: this.bindings.find(chatId) ? bindings : [...bindings, { externalChatId: chatId, label, target: { kind: "secretary" } }],
+        allowedSenders: this.findSender(senderOpenId) ? allowedSenders : [...allowedSenders, { openId: senderOpenId, pairedAt: new Date().toISOString() }],
+      });
+      this.pairing = undefined;
+      this.changed(true);
+      return true;
+    });
+    if (paired) this.notify(message, "群聊配对成功，可以 @我 发送消息了。", signal);
   }
 
   private remember({ messageId, eventId, chatId }: LarkInboundMessage): void {
@@ -353,23 +407,37 @@ export class LarkService {
 
   private async receive(message: LarkInboundMessage, signal: AbortSignal): Promise<void> {
     const { senderType, senderOpenId, chatType, chatId, messageId, eventId } = message;
-    if (signal.aborted || chatType !== "p2p" || senderType !== "user" || !LARK_OPEN_ID_RE.test(senderOpenId)
+    const group = chatType === "group";
+    if (signal.aborted || (!group && chatType !== "p2p") || senderType !== "user" || !LARK_OPEN_ID_RE.test(senderOpenId)
       || !LARK_CHAT_ID_RE.test(chatId) || !LARK_MESSAGE_ID_RE.test(messageId)) return;
     if (this.seenMessages.has(messageId) || (eventId && this.seenEvents.has(eventId))) return;
-    const text = message.messageType === "text" ? message.text?.trim() : undefined;
-    const command = text?.match(PAIR_COMMAND);
+    if (group && !this.bot?.botOpenId) await this.ensureBotInfo(signal);
+    const botOpenId = this.bot?.botOpenId;
+    if (signal.aborted || senderOpenId === botOpenId || (group && !botOpenId)) return;
+    const { text, media, mentionsBot } = parseInboundContent(message, group ? botOpenId : undefined);
+    if (group && (!mentionsBot || (!text && !media.length))) return;
+    const canPair = message.messageType === "text" || (group && message.messageType === "post" && !media.length);
+    const command = canPair ? text.match(PAIR_COMMAND) : null;
     if (command) {
       const code = command[1];
-      if (code && /^\d{6}$/.test(code)) await this.pair(message, code, signal);
+      if (code && /^\d{6}$/.test(code)) {
+        if (group) await this.pairGroup(message, code, signal);
+        else await this.pairPrivate(message, code, signal);
+      }
       return;
     }
 
     const route = await this.withConfig(async () => {
+      if (signal.aborted) return;
       const sender = this.findSender(senderOpenId);
-      if (signal.aborted || !sender) return;
-      if (sender.privateChatId !== chatId) {
-        await this.saveSender(senderOpenId, chatId);
-        this.changed(true);
+      if (group) {
+        if (!this.bindings.find(chatId) || !this.isGroupSenderAllowed(senderOpenId)) return;
+      } else {
+        if (!sender) return;
+        if (sender.privateChatId !== chatId) {
+          await this.saveSender(senderOpenId, chatId);
+          this.changed(true);
+        }
       }
       return { sender, binding: this.bindings.find(chatId), secretaryId: this.account.metadata.secretaryId };
     });
@@ -378,17 +446,17 @@ export class LarkService {
     if (!route.binding) return;
     if (!this.hasBridge()) return this.notify(message, "主应用渠道桥接尚未就绪，消息暂未送达。", signal);
     try {
-      const media = message.messageType !== "text"
-        ? await this.api.messageMedia({ ...this.requireCredentials(signal), signal }, message) : undefined;
-      const caption = text ?? media?.text?.trim();
-      if (!caption && !media?.attachments.length && !media?.notices.length) {
+      const downloaded = media.length ? await this.api.messageMedia({ ...this.requireCredentials(signal), signal }, messageId, media) : undefined;
+      if (!text && !downloaded?.attachments.length && !downloaded?.notices.length) {
         return this.notify(message, "此飞书/Lark 消息类型暂不支持转发，请在原渠道查看。", signal);
       }
-      if (signal.aborted || !this.findSender(senderOpenId) || !this.bindings.matchesTarget(chatId, route.binding.target, route.secretaryId)) return;
+      const senderAllowed = group ? this.isGroupSenderAllowed(senderOpenId) : Boolean(this.findSender(senderOpenId));
+      if (signal.aborted || !senderAllowed || !this.bindings.matchesTarget(chatId, route.binding.target, route.secretaryId)) return;
       await this.callBridge("channelBridge.inbound", {
-          accountId: this.account.accountId, externalChatId: chatId, externalMessageId: messageId, senderId: senderOpenId, senderName: route.sender.displayName,
-        text: [caption, ...(media?.notices ?? [])].filter(Boolean).join('\n'),
-        ...(media?.attachments.length && { attachments: media.attachments }), target: route.binding.target,
+        accountId: this.account.accountId, externalChatId: chatId, externalMessageId: messageId,
+        senderId: senderOpenId, senderName: route.sender?.displayName,
+        text: [text, ...(downloaded?.notices ?? [])].filter(Boolean).join("\n"),
+        ...(downloaded?.attachments.length && { attachments: downloaded.attachments }), target: route.binding.target,
       });
     } catch (error) {
       const code = isVortexError(error) ? error.code : "INTERNAL";
@@ -401,7 +469,11 @@ export class LarkService {
   private notify(message: LarkInboundMessage, text: string, signal: AbortSignal): void {
     void this.outbound.run(async () => {
       const auth = await this.withConfig(() => {
-        if (!signal.aborted && this.findSender(message.senderOpenId)) return this.requireCredentials(signal);
+        if (signal.aborted) return;
+        const allowed = message.chatType === "group"
+          ? this.bindings.find(message.chatId) && this.isGroupSenderAllowed(message.senderOpenId)
+          : this.findSender(message.senderOpenId);
+        if (allowed) return this.requireCredentials(signal);
       });
       if (auth) await this.api.sendText({ ...auth, signal }, { externalChatId: message.chatId, replyToExternalId: message.messageId, text });
     }).catch(() => { if (!signal.aborted) this.context.logger.warn("Lark 提示消息暂未送达。"); });

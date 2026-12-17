@@ -13,6 +13,10 @@ export const LARK_MESSAGE_ID_RE = /^[A-Za-z0-9_-]{6,128}$/;
 
 export const LARK_DOMAINS = ["lark", "feishu", "custom"] as const;
 export type LarkDomain = (typeof LARK_DOMAINS)[number];
+export const LARK_GROUP_SENDER_POLICIES = ["allowlist", "any"] as const;
+export type LarkGroupSenderPolicy = (typeof LARK_GROUP_SENDER_POLICIES)[number];
+export const LARK_GROUP_PUSH_MODES = ["reply-only", "all"] as const;
+export type LarkGroupPushMode = (typeof LARK_GROUP_PUSH_MODES)[number];
 
 export const LARK_DOMAIN_BASE_URLS: Record<Exclude<LarkDomain, "custom">, string> = {
   lark: "https://open.larksuite.com",
@@ -81,6 +85,8 @@ export interface LarkConfig extends AccountConfig {
   domain: LarkDomain;
   customBaseUrl?: string;
   appId?: string;
+  groupSenderPolicy: LarkGroupSenderPolicy;
+  groupPushMode: LarkGroupPushMode;
   allowedSenders: LarkAllowedSender[];
 }
 
@@ -104,6 +110,8 @@ export const configSaveInputSchema = z.object({
     domain: z.enum(LARK_DOMAINS).optional(),
     customBaseUrl: z.union([larkCustomBaseUrlSchema, z.literal(""), z.null()]).optional(),
     appId: z.union([larkAppIdSchema, z.literal(""), z.null()]).optional(),
+    groupSenderPolicy: z.enum(LARK_GROUP_SENDER_POLICIES).optional(),
+    groupPushMode: z.enum(LARK_GROUP_PUSH_MODES).optional(),
   }).optional(),
   secrets: z.strictObject({ appSecret: appSecretSchema.nullish() }).optional(),
 });
