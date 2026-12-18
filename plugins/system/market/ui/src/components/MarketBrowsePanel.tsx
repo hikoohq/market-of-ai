@@ -15,6 +15,13 @@ import { MarketCatalogList } from "./MarketCatalogList.js";
 import { MarketInstallPanel } from "./MarketInstallPanel.js";
 import { MarketPublicationPanel, type MarketPublicationMode } from "./MarketPublicationPanel.js";
 import { pt } from "../i18n.js";
+import {
+  formatFallbackPackageName,
+  popBrowseHistory,
+  pushBrowseHistory,
+  type MarketBrowseHistoryEntry,
+  type MarketRelationEntry,
+} from "../market-relations.js";
 
 export type MarketSelection =
   | { sequence: number; pin: MarketPin; source?: "focus" | "user" | "refresh"; returnPageId?: string }
@@ -166,11 +173,14 @@ export function MarketBrowsePanel({
   const [publication, setPublication] = useState<MarketPublicationMode>();
   const [publicationLocalId, setPublicationLocalId] = useState<string>();
   const [runtimeSelection, setRuntimeSelection] = useState<{ pluginId: string; sequence: number } | null>(null);
+  const [browseHistory, setBrowseHistory] = useState<MarketBrowseHistoryEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const request = useRef(0);
   const runtimeSeq = useRef(0);
   const catalogRef = useRef<MarketCatalogView | undefined>(undefined);
+  const browseHistoryRef = useRef(browseHistory);
+  browseHistoryRef.current = browseHistory;
   const loadingRef = useRef(false);
   const busyRef = useRef(false);
   const dirtyRef = useRef(false);
@@ -331,6 +341,10 @@ export function MarketBrowsePanel({
   useEffect(() => {
     if (selection?.source === "focus") {
       followLatestRef.current = false;
+      setBrowseHistory([]);
+    }
+    if (!selection || !("pin" in selection)) {
+      setBrowseHistory([]);
     }
     if (selection && selection.source !== "refresh") {
       setRuntimeSelection(null);
@@ -348,6 +362,7 @@ export function MarketBrowsePanel({
     return item && marketPin(item);
   };
   const handleOpenRow = useCallback((item: DiscoverCatalogRow) => {
+    setBrowseHistory([]);
     if (item.originKind === "runtime" && item.runtimePlugin) {
       followLatestRef.current = false;
       onClear({ source: "user" });
@@ -366,8 +381,59 @@ export function MarketBrowsePanel({
     );
     onSelect(nextPin, { source: "user" });
   }, [onSelect]);
+  const handleJumpPackage = useCallback((target: MarketRelationEntry) => {
+    if (busyRef.current) return;
+    const currentPin = pinRef.current;
+    if (currentPin) {
+      if (
+        currentPin.id === target.pin.id &&
+        currentPin.version === target.pin.version &&
+        currentPin.commit === target.pin.commit
+      ) {
+        return;
+      }
+      const currentItem = catalogRef.current?.items.find((row) => row.id === currentPin.id);
+      const currentLabel =
+        currentItem?.name?.trim() ||
+        formatFallbackPackageName(currentPin.id, currentItem?.type, en);
+      setBrowseHistory((prev) =>
+        pushBrowseHistory(prev, {
+          pin: currentPin,
+          label: currentLabel,
+          type: currentItem?.type,
+        }),
+      );
+    }
+    setRuntimeSelection(null);
+    followLatestRef.current = Boolean(
+      catalogRef.current?.items.some(
+        (item) =>
+          item.id === target.pin.id &&
+          item.version === target.pin.version &&
+          item.commit_sha === target.pin.commit,
+      ),
+    );
+    onSelect(target.pin, { source: "user" });
+  }, [en, onSelect]);
+  const handleHistoryBack = useCallback(() => {
+    if (busyRef.current) return;
+    const { entry, next } = popBrowseHistory(browseHistoryRef.current);
+    if (!entry) return;
+    setBrowseHistory(next);
+    setRuntimeSelection(null);
+    followLatestRef.current = Boolean(
+      catalogRef.current?.items.some(
+        (item) =>
+          item.id === entry.pin.id &&
+          item.version === entry.pin.version &&
+          item.commit_sha === entry.pin.commit,
+      ),
+    );
+    onSelect(entry.pin, { source: "user" });
+  }, [onSelect]);
   const handleClearSelection = useCallback(() => {
     followLatestRef.current = false;
+    setBrowseHistory([]);
     setRuntimeSelection(null);
     onClear();
   }, [onClear]);
@@ -447,12 +513,18 @@ export function MarketBrowsePanel({
       handleClearSelection();
       onReturnToPage(returnPageId);
     } : undefined;
+    const previousEntry = browseHistory[browseHistory.length - 1] ?? null;
     return (
       <MarketInstallPanel
         key={selection.sequence}
         pin={pin}
         subjectMeta={subjectMeta}
         bundledPlugin={mergedRow?.runtimePlugin}
+        catalog={catalog}
+        previousEntry={previousEntry}
+        historyDepth={browseHistory.length}
+        onHistoryBack={previousEntry ? handleHistoryBack : undefined}
+        onJumpPackage={handleJumpPackage}
         active={effectiveActive}
         onSelect={handleSelectVersion}
         versions={catalog?.releases.filter(r => r.id === pin.id) || []}

@@ -11,6 +11,7 @@ import {
 } from "@hikoo-core/ai-weaver-ui/react";
 import type {
   MarketAdoptedType,
+  MarketCatalogView,
   MarketInstallResult,
   MarketPin,
   MarketPreview,
@@ -30,6 +31,13 @@ import { MarketFieldLifecycle, type FieldAction } from "./MarketFieldLifecycle.j
 import type { MarketPublicationMode } from "./MarketPublicationPanel.js";
 import { resolveUpstreamAttribution } from "../upstream-attribution.js";
 import { UpstreamDetailCard } from "./UpstreamAttributionView.js";
+import {
+  resolveMarketPackageDependencies,
+  resolveMarketReferencingTemplates,
+  type MarketBrowseHistoryEntry,
+  type MarketRelationEntry,
+} from "../market-relations.js";
+import { MarketHistoryBackBar, MarketPackageRelations } from "./MarketPackageRelations.js";
 
 interface SubjectOverviewMeta {
   id: string;
@@ -52,6 +60,11 @@ interface Props {
   pin: MarketPin;
   subjectMeta?: SubjectOverviewMeta;
   bundledPlugin?: PluginInventoryItem;
+  catalog?: MarketCatalogView;
+  previousEntry?: MarketBrowseHistoryEntry | null;
+  historyDepth?: number;
+  onHistoryBack?: () => void;
+  onJumpPackage?: (target: MarketRelationEntry) => void;
   versions: MarketRelease[];
   initialLocalId?: string;
   onSelect: (pin: MarketPin) => void;
@@ -71,6 +84,11 @@ export function MarketInstallPanel({
   pin,
   subjectMeta,
   bundledPlugin,
+  catalog,
+  previousEntry,
+  historyDepth,
+  onHistoryBack,
+  onJumpPackage,
   versions,
   initialLocalId,
   onSelect,
@@ -386,6 +404,14 @@ export function MarketInstallPanel({
   const rawReleaseSummary = currentTarget?.summary?.trim();
   const topReleaseSummary =
     rawReleaseSummary && rawReleaseSummary !== heroDescForDedup ? rawReleaseSummary : undefined;
+  const packageDependencies = useMemo(
+    () => (onJumpPackage ? resolveMarketPackageDependencies({ pin, preview: latestPreview, catalog, en }) : []),
+    [catalog, en, latestPreview, onJumpPackage, pin],
+  );
+  const referencingTemplates = useMemo(
+    () => (onJumpPackage ? resolveMarketReferencingTemplates({ targetId: pin.id, catalog, en }) : []),
+    [catalog, en, onJumpPackage, pin.id],
+  );
 
   return (
     <>
@@ -414,6 +440,15 @@ export function MarketInstallPanel({
         />
       )}
       <div hidden={editing} className="market-preview-container">
+        {previousEntry && onHistoryBack && (
+          <MarketHistoryBackBar
+            previousEntry={previousEntry}
+            depth={historyDepth}
+            disabled={anyInstallBusy}
+            en={en}
+            onBack={onHistoryBack}
+          />
+        )}
         {bundledPlugin?.source === "available" && bridge && (
           <div className="market-upstream-banner-wrap">
             <div className="market-bundled-banner" role="region" aria-label={en ? "Bundled plugin quick install" : "随壳内置一键安装"}>
@@ -473,6 +508,15 @@ export function MarketInstallPanel({
                     <h3>{PURPOSE_LABEL}</h3>
                     <p className="market-purpose-text">{p.publishedPurpose}</p>
                   </section>
+                )}
+                {onJumpPackage && (packageDependencies.length > 0 || referencingTemplates.length > 0) && (
+                  <MarketPackageRelations
+                    dependencies={packageDependencies}
+                    referencedBy={referencingTemplates}
+                    disabled={anyInstallBusy}
+                    en={en}
+                    onJump={onJumpPackage}
+                  />
                 )}
                 {evaluationEnabled && p.id === pin.id && assessmentType && (
                   <div className="market-evaluation">

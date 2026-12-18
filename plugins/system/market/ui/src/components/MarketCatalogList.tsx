@@ -289,6 +289,21 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
   }, [selectionKey]);
 
   useEffect(() => {
+    if (!selectedId) return;
+    const root = listWrapRef.current;
+    if (!root) return;
+    const cells = root.querySelectorAll<HTMLElement>(".paper-cardlist-cell[data-card-key]");
+    for (const cell of cells) {
+      if (cell.dataset.cardKey === selectedId) {
+        if (typeof cell.scrollIntoView === "function") {
+          cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+        break;
+      }
+    }
+  }, [selectedId, selectionKey, items.length]);
+
+  useEffect(() => {
     const root = listWrapRef.current;
     if (!root) return;
     const nameByKey = new Map(items.map((item) => [item.id, item.name]));
