@@ -102,6 +102,7 @@
       ],
       "isolatedProfile": true,
       "identityLogin": true,
+      "authMethods": ["browser", "device-code"],
       "subscriptionOAuth": true,
       "steer": true,
       "openDesktop": true,

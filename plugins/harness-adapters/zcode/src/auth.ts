@@ -42,7 +42,7 @@ export class ZcodeAuthController {
       throw invalidArgument("Expected a ZCode installation.");
     }
     const env = zcodeEnv(installation.entryPath, environment);
-    const profileDir = await ensureIsolatedAuthDir(env.HOME, homedir());
+    const profileDir = await ensureIsolatedAuthDir(env.HOME, join(homedir(), ".zcode"));
     const storageDir = join(profileDir, ".zcode");
     await ensureDir(storageDir);
     const { command, args } = zcodeCommandAndArgs(installation.entryPath, ["login", "--no-browser"]);
@@ -66,7 +66,8 @@ export class ZcodeAuthController {
       throw invalidArgument("Expected a ZCode installation.");
     }
     const env = zcodeEnv(installation?.entryPath ?? "zcode", environment);
-    const profileDir = await ensureIsolatedAuthDir(env.HOME, homedir());
+    const nativeDir = join(homedir(), ".zcode");
+    const profileDir = await ensureIsolatedAuthDir(env.HOME, nativeDir);
     const storageDir = join(profileDir, ".zcode");
     if (installation?.entryPath) {
       const { command, args } = zcodeCommandAndArgs(installation.entryPath, ["logout"]);
@@ -75,7 +76,7 @@ export class ZcodeAuthController {
         timeoutMs: 8_000,
       }).catch(() => undefined);
     }
-    await clearIsolatedAuthArtifacts(profileDir, homedir(), ZCODE_LOGOUT_PATHS);
+    await clearIsolatedAuthArtifacts(profileDir, nativeDir, ZCODE_LOGOUT_PATHS);
     return { loggedOut: true };
   }
 }

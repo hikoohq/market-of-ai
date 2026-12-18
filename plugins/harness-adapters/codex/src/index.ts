@@ -98,6 +98,7 @@ const CODEX_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilitie
   permissionModes: ["read-only", "edits", "full-access"],
   isolatedProfile: true,
   identityLogin: true,
+  authMethods: Object.freeze(["browser", "device-code"] as const),
   subscriptionOAuth: true,
   steer: true,
   openDesktop: process.platform === "darwin",
@@ -201,6 +202,7 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
   }
 
   async dispose(): Promise<void> {
+    await this.auth.dispose();
     await this.mcpHost?.close();
   }
 

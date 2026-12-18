@@ -8,7 +8,15 @@ import { ANTIGRAVITY_CLI_TARGET_ID, createAntigravityCliAdapter } from "./index.
 
 test("antigravity-cli supports isolated terminal acp --login flow, detects isolated credentials, and logs out cleanly (without launching real agy)", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "agy-auth-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const fakeHome = join(root, "home");
+  const homeKey = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const previousHome = process.env[homeKey];
+  process.env[homeKey] = fakeHome;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env[homeKey];
+    else process.env[homeKey] = previousHome;
+    await rm(root, { recursive: true, force: true });
+  });
 
   const adapter = createAntigravityCliAdapter();
   assert.equal(adapter.capabilities.identityLogin, true);
@@ -45,17 +53,27 @@ test("antigravity-cli supports isolated terminal acp --login flow, detects isola
   assert.equal(cleanLoc.environment.env?.HOME, cleanDir);
   assert.deepEqual(await adapter.loginStatus({ installation, environment: cleanLoc.environment }), { state: "logged-out" });
 
-  const accountDir = join(root, "account-a");
+  const nativeProfile = join(fakeHome, ".gemini", "existing-profile");
+  await mkdir(nativeProfile, { recursive: true });
+  const native = await adapter.resolveLocation({ installation, identityProfileDir: nativeProfile });
+  await assert.rejects(adapter.authStart({ installation, environment: native.environment }), {
+    code: "FAILED_PRECONDITION", details: { code: "ISOLATED_PROFILE_INVALID" },
+  });
+
+  const accountDir = join(fakeHome, "Library", "Application Support", "Hikoo", "private", "fixture", "harness-accounts", "antigravity-cli", "account-a");
   await mkdir(accountDir, { recursive: true });
   const loc = await adapter.resolveLocation({ installation, identityProfileDir: accountDir });
   assert.deepEqual(await adapter.loginStatus({ installation, environment: loc.environment }), { state: "logged-out" });
 
   const started = await adapter.authStart({ installation, environment: loc.environment });
   assert.equal(started.kind, "terminal");
-  assert.deepEqual(started.terminalArgs, ["acp", "--login", "--gemini-dir", ".gemini", "--app-data-dir", "antigravity-cli"]);
+  assert.deepEqual(started.terminalArgs, ["acp", "--login"]);
 
   // Simulate agy acp --login saving isolated token storage.
   await mkdir(join(accountDir, ".gemini", "antigravity-cli"), { recursive: true });
+  await writeFile(join(accountDir, ".gemini", "antigravity-cli", "session.json"), "{}");
+  await writeFile(join(accountDir, ".gemini", "antigravity-cli", "token_usage.json"), '{"usage":0}');
+  assert.deepEqual(await adapter.loginStatus({ installation, environment: loc.environment }), { state: "logged-out" });
   await writeFile(join(accountDir, ".gemini", "antigravity-cli", "auth_token.json"), '{"token":"ok"}', { mode: 0o600 });
   assert.deepEqual(await adapter.loginStatus({ installation, environment: loc.environment }), { state: "logged-in" });
 

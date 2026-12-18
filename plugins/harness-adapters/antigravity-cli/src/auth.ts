@@ -1,10 +1,9 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   CliAuthManager,
   clearIsolatedAuthArtifacts,
-  ensureIsolatedAuthDir,
 } from "@hikoo-ext/cli-auth-core";
 import {
   invalidArgument,
@@ -15,14 +14,14 @@ import {
   type HarnessAuthStartResult,
 } from "@hikoo-core/ai-law-contracts";
 
-const AGY_LOGIN_ARGS = ["acp", "--login", "--gemini-dir", ".gemini", "--app-data-dir", "antigravity-cli"] as const;
+const AGY_LOGIN_ARGS = ["acp", "--login"] as const;
 const AGY_AUTH_ARTIFACTS = [
   ".gemini/antigravity-cli",
   ".gemini/config",
   ".gemini/oauth_creds.json",
   ".gemini/google_accounts.json",
 ] as const;
-const AUTH_FILE_HINT_RE = /(?:token|auth|cred|account|oauth|session)/i;
+const AUTH_FILE_HINT_RE = /(?:token|auth|cred|account|oauth)/i;
 
 async function hasNonEmptyFile(path: string): Promise<boolean> {
   const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
@@ -37,7 +36,7 @@ async function scanAuthDir(dir: string, depth = 0): Promise<boolean> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
     const full = join(dir, entry.name);
-    if (entry.isFile() && AUTH_FILE_HINT_RE.test(entry.name)) {
+    if (entry.isFile() && AUTH_FILE_HINT_RE.test(entry.name) && !/usage/i.test(entry.name)) {
       if (await hasNonEmptyFile(full)) return true;
     } else if (entry.isDirectory()) {
       if (await scanAuthDir(full, depth + 1)) return true;
@@ -79,10 +78,9 @@ export class AntigravityAuthController {
       throw invalidArgument("Expected an Antigravity CLI installation.");
     }
     const env = this.buildEnv(environment);
-    const dir = await ensureIsolatedAuthDir(env.HOME, homedir());
     return this.manager.startTerminalFlow({
-      dir,
-      nativeDir: homedir(),
+      dir: env.HOME,
+      nativeDir: join(homedir(), ".gemini"),
       terminalArgs: [...AGY_LOGIN_ARGS],
     });
   }
@@ -92,7 +90,7 @@ export class AntigravityAuthController {
       throw invalidArgument("Expected an Antigravity CLI installation.");
     }
     const env = this.buildEnv(environment);
-    await clearIsolatedAuthArtifacts(resolve(env.HOME), homedir(), AGY_AUTH_ARTIFACTS);
+    await clearIsolatedAuthArtifacts(env.HOME, join(homedir(), ".gemini"), AGY_AUTH_ARTIFACTS);
     return { loggedOut: true };
   }
 }

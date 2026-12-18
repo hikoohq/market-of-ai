@@ -113,6 +113,34 @@ test("ZCode discovers supported builds and shares login through an isolated ZCOD
   assert.deepEqual(await adapter.loginStatus({ installation, environment }), { state: "logged-in" });
 });
 
+test("ZCode supplies the managed account directory for credentials linked into a member profile", async t => {
+  const fakeHome = await realpath(await temporary(t));
+  const homeKey = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const previousHome = process.env[homeKey];
+  process.env[homeKey] = fakeHome;
+  t.after(() => {
+    if (previousHome === undefined) delete process.env[homeKey];
+    else process.env[homeKey] = previousHome;
+  });
+  const identityProfileDir = join(fakeHome, "Library", "Application Support", "Hikoo", "private", "fixture", "harness-accounts", ZCODE_TARGET_ID, "work");
+  const harnessDir = join(fakeHome, "workspace", "member");
+  const credentials = join(identityProfileDir, ".zcode", "v2", "credentials.json");
+  await mkdir(dirname(credentials), { recursive: true });
+  await writeFile(credentials, '{"token":"fixture"}');
+  const adapter = createZcodeAdapter();
+  const installation = { targetId: ZCODE_TARGET_ID, displayName: "ZCode", kind: "cli" as const,
+    entryPath: join(fakeHome, "zcode-fixture"), version: "0.16.9", available: true };
+
+  const { nativeDir, environment } = await adapter.resolveLocation({ installation, harnessDir, identityProfileDir });
+  await adapter.shareLogin({ installation, nativeDir, harnessDir, identityProfileDir });
+  assert.equal(environment.accountDir, identityProfileDir);
+  const linkedCredentials = join(harnessDir, ".zcode", "v2", "credentials.json");
+  assert.equal(await realpath(linkedCredentials), credentials);
+  await writeFile(linkedCredentials, '{"token":"refreshed"}');
+  assert.equal(await readFile(credentials, "utf8"), '{"token":"refreshed"}');
+  assert.equal((await adapter.resolveLocation({ installation, identityProfileDir })).environment.accountDir, undefined);
+});
+
 test("ZCode keeps first-turn instructions through rejection and leaves resumed sessions intact", async (t) => {
   const cwd = await temporary(t), entryPath = join(cwd, "zcode.cjs"), promptsFile = join(cwd, "prompts.jsonl");
   await writeFile(entryPath, `

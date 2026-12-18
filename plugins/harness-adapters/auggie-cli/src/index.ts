@@ -104,7 +104,7 @@ export class AuggieCliAdapter implements HarnessAdapter {
 
   private readonly auth = new AuggieAuthController(
     AUGGIE_CLI_TARGET_ID,
-    () => homedir(),
+    nativeAugmentDir,
     (environment) => auggieEnv(environment),
   );
 

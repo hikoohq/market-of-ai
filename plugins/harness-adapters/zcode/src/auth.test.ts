@@ -8,7 +8,15 @@ import { createZcodeAdapter, ZCODE_TARGET_ID } from "./index.js";
 
 test("zcode isolated browser OAuth captures URL, launches isolated browser, hardens credentials, and logs out cleanly", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "zcode-auth-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const fakeHome = join(root, "home");
+  const homeKey = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const previousHome = process.env[homeKey];
+  process.env[homeKey] = fakeHome;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env[homeKey];
+    else process.env[homeKey] = previousHome;
+    await rm(root, { recursive: true, force: true });
+  });
 
   const browserLog = join(root, "opened-url.txt");
   const fakeBrowser = join(root, "fake-browser");
@@ -60,7 +68,14 @@ if (process.argv[2] === "login" && process.argv.includes("--no-browser")) {
     available: true,
   };
 
-  const accountDir = join(root, "account-a");
+  const nativeProfile = join(fakeHome, ".zcode", "existing-profile");
+  await mkdir(nativeProfile, { recursive: true });
+  const native = await adapter.resolveLocation({ installation, identityProfileDir: nativeProfile });
+  await assert.rejects(adapter.authStart({ installation, environment: native.environment }), {
+    code: "FAILED_PRECONDITION", details: { code: "ISOLATED_PROFILE_INVALID" },
+  });
+
+  const accountDir = join(fakeHome, "Library", "Application Support", "Hikoo", "private", "fixture", "harness-accounts", "zcode", "account-a");
   await mkdir(accountDir, { recursive: true });
   const loc = await adapter.resolveLocation({ installation, identityProfileDir: accountDir });
   assert.equal((await adapter.loginStatus({ installation, environment: loc.environment })).state, "logged-out");

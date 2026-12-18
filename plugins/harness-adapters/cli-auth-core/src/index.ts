@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import {
+  DETAIL_CODES,
   failedPrecondition,
   type HarnessAuthCancelOptions,
   type HarnessAuthEvent,
@@ -174,7 +175,7 @@ export async function clearIsolatedAuthArtifacts(
   for (const rel of relPaths) {
     const target = resolve(canonicalRoot, rel);
     if (target === canonicalRoot || !isPathWithin(canonicalRoot, target)) {
-      throw failedPrecondition("Isolated logout path escaped its private profile.");
+      throw failedPrecondition("Isolated logout path escaped its private profile.", { code: DETAIL_CODES.ISOLATED_PROFILE_INVALID });
     }
     await rm(target, { recursive: true, force: true });
   }

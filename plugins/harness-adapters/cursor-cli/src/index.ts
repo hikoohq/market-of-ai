@@ -180,7 +180,7 @@ export class CursorCliAdapter implements HarnessAdapter {
 
   private readonly auth = new CursorCliAuthController(
     CURSOR_CLI_TARGET_ID,
-    () => homedir(),
+    nativeCursorDir,
     (environment) => cursorEnv(environment),
   );
 

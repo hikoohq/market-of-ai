@@ -62,14 +62,23 @@ test("parsers extract device codes, expiry, and browser URLs while stripping ANS
 
 test("ensureIsolatedAuthDir, hardenSecretFiles, and clearIsolatedAuthArtifacts enforce 0700/0600 and block native/escaping paths", async (t) => {
   const root = await tempDir(t);
-  const nativeDir = join(root, "native");
-  const accountDir = join(root, "account");
+  const fakeHome = join(root, "home");
+  const homeKey = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const previousHome = process.env[homeKey];
+  process.env[homeKey] = fakeHome;
+  t.after(() => {
+    if (previousHome === undefined) delete process.env[homeKey];
+    else process.env[homeKey] = previousHome;
+  });
+  const nativeDir = join(fakeHome, ".gemini");
+  const accountDir = join(fakeHome, "Library", "Application Support", "Hikoo", "private", "fixture", "harness-accounts", "agy", "account");
   const outsideFile = join(root, "outside.secret");
   await mkdir(nativeDir, { recursive: true });
   await mkdir(accountDir, { recursive: true });
   await writeFile(outsideFile, "do-not-touch", { mode: 0o644 });
 
-  await assert.rejects(ensureIsolatedAuthDir(nativeDir, nativeDir), /private profile/);
+  const invalid = { code: "FAILED_PRECONDITION", details: { code: "ISOLATED_PROFILE_INVALID" } };
+  await assert.rejects(ensureIsolatedAuthDir(nativeDir, nativeDir), invalid);
 
   const verified = await ensureIsolatedAuthDir(accountDir, nativeDir);
   assert.equal(verified, accountDir);
@@ -90,10 +99,7 @@ test("ensureIsolatedAuthDir, hardenSecretFiles, and clearIsolatedAuthArtifacts e
     assert.equal((await stat(outsideFile)).mode & 0o777, 0o644);
   }
 
-  await assert.rejects(
-    clearIsolatedAuthArtifacts(accountDir, nativeDir, ["../outside.secret"]),
-    /escaped its private profile/,
-  );
+  await assert.rejects(clearIsolatedAuthArtifacts(accountDir, nativeDir, ["../outside.secret"]), invalid);
   await clearIsolatedAuthArtifacts(accountDir, nativeDir, ["auth.json", "sub", "sym.json"]);
   assert.equal(await lstat(join(accountDir, "auth.json")).catch(() => undefined), undefined);
   assert.equal(await lstat(join(accountDir, "sub")).catch(() => undefined), undefined);

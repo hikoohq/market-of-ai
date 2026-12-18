@@ -192,7 +192,7 @@ export class DroidCliAdapter implements HarnessAdapter {
 
   private readonly auth = new DroidAuthController(
     DROID_CLI_TARGET_ID,
-    () => homedir(),
+    nativeFactoryDir,
     (environment) => droidEnv(environment),
   );
 

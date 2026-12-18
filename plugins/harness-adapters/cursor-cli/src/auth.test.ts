@@ -8,7 +8,15 @@ import { createCursorCliAdapter, CURSOR_CLI_TARGET_ID } from "./index.js";
 
 test("cursor-cli isolated browser auth with NO_OPEN_BROWSER, hardening, status, and logout work cleanly", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "cursor-auth-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const fakeHome = join(root, "home");
+  const homeKey = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const previousHome = process.env[homeKey];
+  process.env[homeKey] = fakeHome;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env[homeKey];
+    else process.env[homeKey] = previousHome;
+    await rm(root, { recursive: true, force: true });
+  });
 
   const browserLog = join(root, "browser.txt");
   const fakeBrowser = join(root, "fake-browser");
@@ -59,7 +67,14 @@ if (args[0] === "login") {
     available: true,
   };
 
-  const accountDir = join(root, "account-a");
+  const nativeProfile = join(fakeHome, ".cursor", "existing-profile");
+  await mkdir(nativeProfile, { recursive: true });
+  const native = await adapter.resolveLocation({ installation, identityProfileDir: nativeProfile });
+  await assert.rejects(adapter.authStart({ installation, environment: native.environment }), {
+    code: "FAILED_PRECONDITION", details: { code: "ISOLATED_PROFILE_INVALID" },
+  });
+
+  const accountDir = join(fakeHome, "Library", "Application Support", "Hikoo", "private", "fixture", "harness-accounts", "cursor-cli", "account-a");
   await mkdir(accountDir, { recursive: true });
   const loc = await adapter.resolveLocation({ installation, identityProfileDir: accountDir });
   assert.deepEqual(await adapter.loginStatus({ installation, environment: loc.environment }), { state: "logged-out" });

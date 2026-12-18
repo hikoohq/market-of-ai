@@ -1,6 +1,6 @@
 import { lstat, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import {
   failedPrecondition, invalidArgument,
   type HarnessLocation, type HarnessLocationOptions,
@@ -33,6 +33,7 @@ export async function zcodeLocation({ installation, harnessDir, identityProfileD
       stateDir: harnessDir,
       cacheDir: join(harnessDir, "cache"),
       tempDir,
+      ...(identityProfileDir && resolve(harnessDir) !== resolve(identityProfileDir) && { accountDir: identityProfileDir }),
       env: {
         HOME: harnessDir,
         ...(process.platform === "win32" && { USERPROFILE: harnessDir }),
