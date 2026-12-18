@@ -71,8 +71,9 @@ const previewSchema = pinSchema.extend({
       supply: supply.nullable().optional(),
       modelChoice: modelChoice.nullable().optional(),
       reasoningEffortChoice: nonEmptyStringSchema.nullable().optional(),
-      applyRecommendedPermission: z.boolean().optional(),
-    })).optional(),
+      applyRecommendedPermission: z.unknown().optional(),
+    }).transform(({ applyRecommendedPermission: _legacyPermission, ...options }) => options)).optional(),
+    groups: map(z.strictObject({ applyRecommendedPermissions: z.boolean().optional() })).optional(),
     secretaries: map(z.strictObject({ applyRecommendedGovernance: z.boolean().optional() })).optional(),
     identityBindings: z.record(packageId, identityBinding.nullable()).optional(),
     providers: map(z.strictObject({

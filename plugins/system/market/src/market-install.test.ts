@@ -772,6 +772,7 @@ test('unbound identities keep model recommendations and secretaries keep identit
       fallbackIdentityHints: { saintess: { name: 'Saintess' }, 'whale-max': { name: 'Whale Max' } },
       recommendedGovernance: {
         approvalMode: 'auto-all',
+        permissionMode: 'full-access',
         permissions: { workspaceAndRepos: true, groupOperations: true, channelsAndPlugins: false },
       },
       soul: 'Coordinate calmly.', memory: '',
@@ -803,38 +804,38 @@ test('unbound identities keep model recommendations and secretaries keep identit
   };
   const installer = new MarketInstaller(home, fixtureCatalog(7, [readOnlyRel], [readOnlyUpdate], [elevatedRel], [readOnlyRel, secRel]), host);
 
-  // 1. read-only identity auto-applies without opt-in.
+  // Historical identity packs retain their non-permission recommendations.
   const readOnly = pin(readOnlyRel);
   const elevated = pin(elevatedRel);
   const roPreview = await installer.preview(readOnly);
   assert.equal(roPreview.ready, true, JSON.stringify(roPreview.issues));
   assert.deepEqual(roPreview.reviews, []);
-  assert.equal(roPreview.target.identity?.recommendedPermissionMode, 'read-only');
+  assert.ok(!Object.hasOwn(roPreview.target.identity!, 'recommendedPermissionMode'));
   assert.equal((await installer.install({ ...readOnly, previewId: roPreview.previewId })).ok, true);
   const roWritten = JSON.parse(await readFile(join(home, 'identities', 'auditor.json'), 'utf8'));
-  assert.equal(roWritten.permissionMode, 'read-only');
+  assert.equal(roWritten.permissionMode, undefined);
   assert.deepEqual([roWritten.model, roWritten.reasoningEffort], ['sealed-model', 'high']);
   assert.ok(['harness', 'gateway', 'accountId', 'accountPool', 'login'].every(field => !Object.hasOwn(roWritten, field)));
   assert.deepEqual(roWritten.marketRecommendations, { harness: 'codex-cli', gateway: 'source-gateway', gatewayProtocol: 'openai-responses',
-    model: 'sealed-model', reasoningEffort: 'high', permissionMode: 'read-only' });
+    model: 'sealed-model', reasoningEffort: 'high' });
   const installed = await installer.preview(readOnly);
   assert.deepEqual(installed.target.identityInstances?.map(row => row.localId), ['auditor']);
-  assert.deepEqual([installed.target.identity?.model, installed.target.identity?.reasoningEffort, installed.target.identity?.recommendedPermissionMode,
-    installed.target.identity?.protocol], ['sealed-model', 'high', 'read-only', 'openai-responses']);
+  assert.deepEqual([installed.target.identity?.model, installed.target.identity?.reasoningEffort,
+    installed.target.identity?.protocol], ['sealed-model', 'high', 'openai-responses']);
   const next = await installer.preview(pin(readOnlyUpdate));
   assert.equal(next.ready, true, JSON.stringify(next.issues));
   assert.equal((await installer.install({ ...pin(readOnlyUpdate), previewId: next.previewId })).ok, true);
   const updated = JSON.parse(await readFile(join(home, 'identities', 'auditor.json'), 'utf8'));
   assert.deepEqual(updated, { ...roWritten, marketRecommendations: { ...roWritten.marketRecommendations, harness: 'next-cli' } });
 
-  // 2. Elevated identity (full-access) is NOT written unless explicitly opted in.
+  // Older callers can still submit the retired identity option.
   const elDefaultPreview = await installer.preview(elevated);
   assert.equal(elDefaultPreview.ready, true, JSON.stringify(elDefaultPreview.issues));
-  assert.equal(elDefaultPreview.target.identity?.recommendedPermissionMode, 'full-access');
+  assert.ok(!Object.hasOwn(elDefaultPreview.target.identity!, 'recommendedPermissionMode'));
   assert.equal((await installer.install({ ...elevated, previewId: elDefaultPreview.previewId })).ok, true);
   const elDefaultWritten = JSON.parse(await readFile(join(home, 'identities', 'builder.json'), 'utf8'));
   assert.equal(elDefaultWritten.permissionMode, undefined);
-  assert.equal(elDefaultWritten.marketRecommendations.permissionMode, 'full-access');
+  assert.equal(elDefaultWritten.marketRecommendations.permissionMode, undefined);
   assert.equal(harnessReads, 0);
 
   const bound = identityOptions(elevatedRel.id);
@@ -846,7 +847,7 @@ test('unbound identities keep model recommendations and secretaries keep identit
   assert.equal(elOptInPreview.ready, true, JSON.stringify(elOptInPreview.issues));
   assert.equal((await installer.install({ ...pin(elevatedRel), options: elOptInOpts, previewId: elOptInPreview.previewId })).ok, true);
   const elOptInWritten = JSON.parse(await readFile(join(home, 'identities', 'builder-optin.json'), 'utf8'));
-  assert.equal(elOptInWritten.permissionMode, 'full-access');
+  assert.equal(elOptInWritten.permissionMode, undefined);
   assert.equal(gatewayReads, 0);
 
   // 3. Secretary dispatchOnly & patrolIntervalMinutes apply directly; elevated recommendedGovernance requires opt-in.
@@ -854,6 +855,7 @@ test('unbound identities keep model recommendations and secretaries keep identit
   const secDefaultPreview = await installer.preview(sec);
   assert.equal(secDefaultPreview.ready, true, JSON.stringify(secDefaultPreview.issues));
   assert.equal(secDefaultPreview.target.secretarySource?.recommendedGovernance?.approvalMode, 'auto-all');
+  assert.equal(secDefaultPreview.target.secretarySource?.recommendedGovernance?.permissionMode, 'full-access');
   assert.equal(secDefaultPreview.packages.find(pkg => pkg.id === readOnlyRel.id)?.identity?.model, 'sealed-model');
   assert.equal((await installer.install({ ...sec, previewId: secDefaultPreview.previewId })).ok, true);
   assert.deepEqual(createdSecretaries['ops-chief']?.identityHint, { name: 'Auditor' });
@@ -863,6 +865,8 @@ test('unbound identities keep model recommendations and secretaries keep identit
   assert.equal(createdSecretaries['ops-chief']?.patrolIntervalMinutes, 15);
   assert.equal(createdSecretaries['ops-chief']?.approvalMode, undefined);
   assert.equal(createdSecretaries['ops-chief']?.permissions, undefined);
+  const savedSecretaryMode = async (id: string) => JSON.parse(await readFile(join(home, 'secretaries', id + '.json'), 'utf8')).permissionMode;
+  assert.equal(await savedSecretaryMode('ops-chief'), 'inherit');
 
   const secOptInOpts = {
     localIds: { [secRel.id]: 'ops-chief-optin' },
@@ -870,13 +874,58 @@ test('unbound identities keep model recommendations and secretaries keep identit
   };
   const secOptInPreview = await installer.preview({ ...pin(secRel), options: secOptInOpts });
   assert.equal(secOptInPreview.ready, true, JSON.stringify(secOptInPreview.issues));
+  assert.equal(secOptInPreview.target.secretarySource?.applyRecommendedGovernance, true);
   assert.equal((await installer.install({ ...pin(secRel), options: secOptInOpts, previewId: secOptInPreview.previewId })).ok, true);
   assert.equal(createdSecretaries['ops-chief-optin']?.dispatchOnly, true);
   assert.equal(createdSecretaries['ops-chief-optin']?.patrolIntervalMinutes, 15);
   assert.equal(createdSecretaries['ops-chief-optin']?.approvalMode, 'auto-all');
+  assert.equal(await savedSecretaryMode('ops-chief-optin'), 'full-access');
   assert.deepEqual(createdSecretaries['ops-chief-optin']?.permissions, {
     workspaceAndRepos: true, groupOperations: true, channelsAndPlugins: false,
   });
+});
+
+test('group install previews show recommended permissions and apply elevated values only after confirmation', async t => {
+  const home = await temporaryHome(t);
+  const identity = fixtureRelease(commit, { id: 'identity-templates/auditor', name: 'Auditor', type: 'identity_template',
+    market_group: 'people', entrypoints: { identity: 'identity.json' } }, { 'identity.json': JSON.stringify({ name: 'Auditor', specVersion: '1' }) });
+  const member = (id: string, permissionMode: string) => ({ id, name: id, role: 'Review', identity: 'auditor', permissionMode });
+  const make = (version: string, sha: string, members: Document[]) => {
+    const release = fixtureRelease(sha, { id: 'group-templates/review-team', name: 'Review team', version, type: 'group_template',
+      market_group: 'people', entrypoints: { group: 'group.json' } },
+    { 'group.json': JSON.stringify({ specVersion: '1', name: 'Review team', leadMemberId: 'lead', rules: '', members }) });
+    release.manifest.dependencies.identity_templates = [identity.id];
+    release.dependency_lock = [lockedPin(identity)];
+    return release;
+  };
+  const first = make('1.0.0', commit, [member('lead', 'read-only'), member('build', 'full-access')]);
+  const next = make('1.1.0', 'b'.repeat(40), [member('lead', 'full-access'), member('build', 'read-only'), member('new', 'edits')]);
+  const calls: Document[] = [];
+  const host = { async callCapability(_: string, method: string, params: Document) {
+    if (method === 'harnesses.list') return { harnesses: [] };
+    if (method === 'gateways.list') return { gateways: [] };
+    if (method === 'market.templates.apply') calls.push(params);
+    return ownerRpc(home, method, params);
+  } } as PluginHostBridge;
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [identity, first], [identity, next]), host);
+  const permissions = (call: Document) => ((call.document as Document).members as Document[]).map(row => [row.id, row.permissionMode]);
+  const initial = await installer.preview(pin(first));
+  assert.equal(initial.ready, true, JSON.stringify(initial.issues));
+  assert.deepEqual(initial.target.groupSource?.members.map(row => row.permissionMode), ['read-only', 'full-access']);
+  const confirmation = { groups: { [first.id]: { applyRecommendedPermissions: true } } };
+  const changed = await installer.install({ ...pin(first), options: confirmation, previewId: initial.previewId });
+  assert.equal(!changed.ok && changed.error.code, 'PREVIEW_CHANGED');
+  assert.equal((await installer.install({ ...pin(first), previewId: initial.previewId })).ok, true);
+  assert.equal(calls[0]?.applyRecommendedPermissions, false);
+  assert.deepEqual(permissions(calls[0]), [['lead', 'read-only'], ['build', undefined]]);
+
+  const upgraded = { ...pin(next), options: confirmation };
+  const reviewed = await installer.preview(upgraded);
+  assert.equal(reviewed.ready, true, JSON.stringify(reviewed.issues));
+  assert.equal(reviewed.target.groupSource?.applyRecommendedPermissions, true);
+  assert.equal((await installer.install({ ...upgraded, previewId: reviewed.previewId })).ok, true);
+  assert.equal(calls[1]?.applyRecommendedPermissions, true);
+  assert.deepEqual(permissions(calls[1]), [['lead', 'read-only'], ['build', undefined], ['new', 'edits']]);
 });
 
 test('a provider preset uses the sole matching subscription or saves an API-key configuration without a key', async t => {

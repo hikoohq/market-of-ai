@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { MarketPreviewPackage } from '@hikoo-plugins/system-shared';
 import { describePackage } from './market-package-view.js';
+import { templatePublicationForm } from './market-template-publication.js';
 
 function makePkg(partial: Partial<MarketPreviewPackage> & Pick<MarketPreviewPackage, 'id' | 'type' | 'name'>): MarketPreviewPackage {
   return {
@@ -52,4 +53,24 @@ test('describePackage resolves {identity} placeholders for group_template member
     {},
   );
   assert.equal(secPkg.secretarySource?.resolvedName, '秘书猫猫');
+});
+
+test('publication forms withhold execution permissions while market previews retain released recommendations', () => {
+  const metadata = { slug: 'review-team', name: 'Review team', summary: 'Reviews changes', license: 'MIT', categories: [] };
+  const lead = { id: 'lead', name: 'Lead', role: 'Review', identity: 'auditor' };
+  const group = { ...metadata, type: 'group_template', fields: { tags: [], leadMemberId: lead.id, rules: '', members: [lead] } };
+  const secretary = { ...metadata, type: 'secretary_template', fields: { tags: [], identity: 'auditor', bio: '', soul: '', memory: '',
+    recommendedGovernance: { approvalMode: 'manual' } } };
+  assert.equal(templatePublicationForm.safeParse(group).success, true);
+  assert.equal(templatePublicationForm.safeParse(secretary).success, true);
+  const groupFields = { ...group.fields, members: [{ ...lead, permissionMode: 'read-only' }] };
+  const secretaryFields = { ...secretary.fields, recommendedGovernance: { ...secretary.fields.recommendedGovernance, permissionMode: 'edits' } };
+  assert.equal(templatePublicationForm.safeParse({ ...group, fields: groupFields }).success, false);
+  assert.equal(templatePublicationForm.safeParse({ ...secretary, fields: secretaryFields }).success, false);
+  const groupPkg = makePkg({ id: 'group-templates/review-team', type: 'group_template', name: group.name });
+  const secretaryPkg = makePkg({ id: 'secretary-templates/reviewer', type: 'secretary_template', name: secretary.name });
+  describePackage(groupPkg, groupFields, [], {});
+  describePackage(secretaryPkg, secretaryFields, [], {});
+  assert.equal(groupPkg.groupSource?.members[0].permissionMode, 'read-only');
+  assert.equal(secretaryPkg.secretarySource?.recommendedGovernance?.permissionMode, 'edits');
 });

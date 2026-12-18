@@ -438,11 +438,7 @@ export class MarketInstallPlan {
     const direct = choice?.mode === 'new-bind' ? choice : undefined;
     const requireReady = Boolean(direct && !target?.legacy);
     const harness = choice && !direct ? undefined : await this.selectedHarness(pkg, 'identity:' + pkg.id + ':harness', direct?.harnessId);
-    const recommendedPermissionMode = identity.recommendedPermissionMode;
-    if (!harness) {
-      if (recommendedPermissionMode === 'read-only') document.permissionMode = recommendedPermissionMode;
-      return;
-    }
+    if (!harness) return;
     const selected = !requireReady ? this.options.identities?.[pkg.id] : undefined;
     const supply = direct ? direct.supply : selected?.supply;
     const gatewayId = supply?.mode === 'gateway' ? supply.gatewayId : undefined;
@@ -474,9 +470,8 @@ export class MarketInstallPlan {
       else document.reasoningEffort = effort;
     }
     const model = text(document.model), reasoningEffort = text(document.reasoningEffort);
-    const applyRecommendedPermission = Boolean(selected?.applyRecommendedPermission);
     Object.assign(identity, { model, reasoningEffort, gatewayId, canOverrideModel: caps?.modelOverride ?? true,
-      reasoningEfforts: supportedEfforts, applyRecommendedPermission });
+      reasoningEfforts: supportedEfforts });
     if (gatewayId && !gateway) this.issue(pkg, 'GATEWAY_NOT_FOUND', '所选网关不存在。', 'gatewayId');
     if (gateway && (protocols?.length === 0 || requireReady && !protocols))
       this.issue(pkg, 'GATEWAY_PROTOCOL_MISMATCH', '网关协议与所选引擎不兼容。', 'gatewayId');
@@ -493,8 +488,7 @@ export class MarketInstallPlan {
         this.issue(pkg, 'HARNESS_ACCOUNT_NOT_READY', '所选账号当前无法用于此引擎。', 'accountId');
     }
     this.checkTools(pkg, document, caps);
-    const bindings = { harness: harness.id, gateway: gatewayId, accountId,
-      permissionMode: recommendedPermissionMode === 'read-only' || applyRecommendedPermission ? recommendedPermissionMode : undefined };
+    const bindings = { harness: harness.id, gateway: gatewayId, accountId };
     return { bindings, targetId: harness.targetId, protocols, requireReady, route, effectiveModel };
   }
 
@@ -844,12 +838,17 @@ export class MarketInstallPlan {
         if (selected) initialMemberHarnesses[id] = selected.id;
       }
       return { ...(Object.keys(recommendedMemberHarnesses).length && { recommendedMemberHarnesses }),
-        ...(Object.keys(initialMemberHarnesses).length && { initialMemberHarnesses }) };
+        ...(Object.keys(initialMemberHarnesses).length && { initialMemberHarnesses }),
+        applyRecommendedPermissions: this.options.groups?.[pkg.id]?.applyRecommendedPermissions === true };
     }
-    if (type === 'secretary_template' && !previous) return { initialLocalOptions: {
-      memory: typeof source.memory === 'string' ? source.memory : undefined,
-      ...(this.options.secretaries?.[pkg.id]?.applyRecommendedGovernance ? pkg.secretarySource?.recommendedGovernance : {}),
-    } };
+    if (type === 'secretary_template' && !previous) {
+      const applyRecommendedGovernance = this.options.secretaries?.[pkg.id]?.applyRecommendedGovernance === true;
+      const { permissionMode: _recommendedPermission, ...governance } = pkg.secretarySource?.recommendedGovernance ?? {};
+      return { applyRecommendedGovernance, initialLocalOptions: {
+        memory: typeof source.memory === 'string' ? source.memory : undefined,
+        ...(applyRecommendedGovernance && governance),
+      } };
+    }
     return type === 'skill' && !previous ? { metadata: { targetId: localSlug(pkg.id) } } : {};
   }
 
@@ -876,8 +875,7 @@ export class MarketInstallPlan {
     const recommendations = type === 'identity_template' ? identityRecommendations(release, source, bindings) : undefined;
     const identity: IdentityPreview | undefined = recommendations && {
       model: recommendations.model, reasoningEffort: recommendations.reasoningEffort, protocol: recommendations.gatewayProtocol,
-      recommendedPermissionMode: recommendations.permissionMode, login: 'harness', loginModes: ['harness'], canOverrideModel: true,
-      applyRecommendedPermission: false,
+      login: 'harness', loginModes: ['harness'], canOverrideModel: true,
     };
     if (identity) pkg.identity = identity;
     const rows = resourceReceiptRows(this.state, type), target = this.identityTargets.get(pkg.id);
@@ -950,11 +948,26 @@ export class MarketInstallPlan {
     const prior = baseReceipt?.baseDocument ?? (baseReceipt && packageResourceDocument(historical ?? release, type));
     const oldBindings = baseReceipt?.bindings ?? this.historicalBindings(before, bindings);
     const omitted = new Set(dependenciesOf(release).filter(dep => this.omitted.has(dep.id)).map(dep => dep.id));
-    const remote = boundDocument(type, ref.id, source, bindings, true, omitted);
-    const base = prior ? boundDocument(type, ref.id, prior, oldBindings, false, oldOmitted) : null;
+    let remote = boundDocument(type, ref.id, source, bindings, true, omitted);
+    let base = prior ? boundDocument(type, ref.id, prior, oldBindings, false, oldOmitted) : null;
     let current = local.document;
     const savedWorkspace = type === 'mcp' ? this.state.mcpInstances[id]?.resolvedWorkspace : undefined;
     if (type === 'mcp' && current && base) current = normalizeMcpForMarket(base, current, localSlug(pkg.id), ref.id, savedWorkspace);
+    if (type === 'group_template') {
+      const localMembers = new Map((Array.isArray(current?.members) ? current.members.map(fields) : []).map(row => [row.id, row]));
+      const confirmed = this.options.groups?.[pkg.id]?.applyRecommendedPermissions === true;
+      const withEffectivePermissions = (document: Document): Document => ({
+        ...document, members: Array.isArray(document.members) ? document.members.map(value => {
+          const { permissionMode, ...member } = fields(value);
+          const existing = localMembers.get(member.id);
+          const elevated = permissionMode === 'edits' || permissionMode === 'full-access';
+          const effective = existing ? existing.permissionMode : elevated && !confirmed ? undefined : permissionMode;
+          return effective === undefined ? member : { ...member, permissionMode: effective };
+        }) : document.members,
+      });
+      remote = withEffectivePermissions(remote);
+      if (base) base = withEffectivePermissions(base);
+    }
 
     const install = !local.exists;
     const merge = threeWayMerge({ base, local: current, remote, excludedFields: local.excludedFields,

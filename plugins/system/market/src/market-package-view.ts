@@ -1,4 +1,4 @@
-import { resolveIdentityNameTemplate } from '@hikoo-core/ai-law-contracts';
+import { isExecutionPermissionMode, resolveIdentityNameTemplate } from '@hikoo-core/ai-law-contracts';
 import type { Document } from '@hikoo-core/ai-scroll-spec';
 import { fields, text, type MarketFallbackPolicy, type MarketIdentityHintView, type MarketInstallOptions, type MarketPreviewPackage, type MarketSecretaryGovernance,
   type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
@@ -78,11 +78,13 @@ export function describePackage(pkg: MarketPreviewPackage, source: Document, pac
         ? [{ id: lane.id, name: text(lane.name), memberIds: strings(lane.memberIds) }] : []);
       pkg.groupSource = { description, leadMemberId: text(source.leadMemberId), rules: text(source.rules), sharedTools: references(source.sharedTools),
         fallback: describeFallback(source.fallback),
+        applyRecommendedPermissions: options.groups?.[pkg.id]?.applyRecommendedPermissions === true,
         members: list(source.members).map(fields).flatMap(member => {
           if (typeof member.id !== 'string' || typeof member.name !== 'string') return [];
           const overrideName = text(member.overrideName);
           const identity = text(member.identity);
           const harness = text(member.harness);
+          const { permissionMode } = member;
           const identityPkg = findIdentityPackage(identity);
           const identityHintName = text(fields(member.identityHint).name);
           const resolvedName = resolveIdentityNameTemplate(
@@ -99,6 +101,7 @@ export function describePackage(pkg: MarketPreviewPackage, source: Document, pac
             identity,
             ...describeIdentityChain(member),
             harness,
+            ...(isExecutionPermissionMode(permissionMode) && permissionMode !== 'inherit' && { permissionMode }),
             instructions: text(member.instructions),
             tools: references(member.tools),
           }];
@@ -115,12 +118,16 @@ export function describePackage(pkg: MarketPreviewPackage, source: Document, pac
       const resolvedName = name
         ? resolveIdentityNameTemplate(name, identity?.name ?? describeIdentityHint(source.identityHint)?.name, [id, text(source.harness)])
         : undefined;
+      const { permissionMode, ...governance } = fields(source.recommendedGovernance);
+      const recommendedGovernance: MarketSecretaryGovernance = {
+        ...governance, ...(isExecutionPermissionMode(permissionMode) && permissionMode !== 'inherit' && { permissionMode }),
+      };
       pkg.secretarySource = { name, resolvedName, description: description ?? text(source.bio),
         identity: id, ...describeIdentityChain(source), fallback: describeFallback(source.fallback),
         avatar: text(source.avatar) ?? identity?.identitySource?.avatar, soul: text(source.soul), memory: text(source.memory),
         dispatchOnly: typeof source.dispatchOnly === 'boolean' ? source.dispatchOnly : undefined,
         patrolIntervalMinutes: typeof source.patrolIntervalMinutes === 'number' ? source.patrolIntervalMinutes : undefined,
-        recommendedGovernance: source.recommendedGovernance as MarketSecretaryGovernance | undefined,
+        ...(Object.keys(recommendedGovernance).length > 0 && { recommendedGovernance }),
         applyRecommendedGovernance: Boolean(options.secretaries?.[pkg.id]?.applyRecommendedGovernance) };
       break;
     }

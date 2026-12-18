@@ -234,7 +234,8 @@ test('identity upgrades check the precise copy and current receipt, and export o
   assert.equal(writes, writesBeforeRetry);
   assert.equal(JSON.parse(await readFile(receipts, 'utf8')).identityInstances['local-arch'].base.version, second.version);
   const merged = JSON.parse(await readFile(path('local-arch'), 'utf8'));
-  assert.deepEqual(merged, { ...edited, tags: ['Design'] });
+  const { permissionMode: _legacyPermission, ...editedWithoutPermission } = edited;
+  assert.deepEqual(merged, { ...editedWithoutPermission, tags: ['Design'] });
   assert.deepEqual(await readFile(path('other-arch')), sibling);
   assert.deepEqual((await updates()).map(copy => copy.localId), ['other-arch']);
   const after = { ...merged, systemPrompt: 'Private note in /Users/qa/private-input' };

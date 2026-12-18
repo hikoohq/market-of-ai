@@ -556,7 +556,6 @@ const PATH_MESSAGES = {
   "path.publish.stripTags": { "zh-CN": "我的标签（userTags）", en: "Private local tags (userTags)" },
   "path.publish.stripMarket": { "zh-CN": "本地 Fork 追踪头（x-hikoo-market）", en: "Local fork provenance header (x-hikoo-market)" },
   "path.publish.stripGateway": { "zh-CN": "本机模型网关绑定（gateway）与托管官方账号引用（accountId）", en: "Local gateway binding (gateway) & managed account reference (accountId)" },
-  "path.publish.stripPermissionMode": { "zh-CN": "本机执行权限（permissionMode，防止模板向下载者暗带高权限）", en: "Local execution permission (permissionMode — prevents privilege escalation on download)" },
   "path.publish.stripAvatar": { "zh-CN": "本机私有头像（avatar://），零触碰账号凭据与浏览器目录", en: "Local private avatar (avatar://); never touches account credentials or browser data" },
 
   "path.guide.title": { "zh-CN": "命途 · 速查指引", en: "Path of AI · Quick Guide" },

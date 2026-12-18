@@ -1,3 +1,4 @@
+import type { ExecutionPermissionMode } from '@hikoo-core/ai-law-contracts';
 import type { MarketCardProfile } from './market-card-profile.js';
 import type { SkillFork, SkillInstanceReceipt, SkillUpstream } from './market-skill-types.js';
 import type { McpInstanceReceipt, McpUpstream } from './market-mcp-types.js';
@@ -104,7 +105,6 @@ export interface MarketIdentityOptions {
   reasoningEffort?: string;
   login?: 'harness' | 'identity';
   gatewayId?: string | null;
-  applyRecommendedPermission?: boolean;
   supply?: MarketIdentitySupplyChoice | null;
   modelChoice?: MarketIdentityModelChoice | null;
   reasoningEffortChoice?: string | null;
@@ -220,6 +220,7 @@ export interface MarketIdentitySelectionPlan {
 
 export interface MarketSecretaryGovernance {
   approvalMode?: 'manual' | 'auto-routine' | 'auto-all';
+  permissionMode?: Exclude<ExecutionPermissionMode, 'inherit'>;
   permissions?: {
     workspaceAndRepos?: boolean;
     groupOperations?: boolean;
@@ -247,6 +248,7 @@ export interface MarketInstallOptions {
   harnesses?: Record<string, string>;
   localIds?: Record<string, string>;
   identities?: Record<string, MarketIdentityOptions>;
+  groups?: Record<string, { applyRecommendedPermissions?: boolean }>;
   secretaries?: Record<string, MarketSecretaryInstallOptions>;
   workspace?: string;
   providers?: Record<string, MarketProviderOptions>;
@@ -318,6 +320,7 @@ export interface MarketBrowserProfileNotice {
 
 export interface MarketGroupTemplateSource {
   description?: string;
+  applyRecommendedPermissions?: boolean;
   leadMemberId?: string;
   rules?: string;
   sharedTools?: Array<{ kind: string; id: string }>;
@@ -336,6 +339,7 @@ export interface MarketGroupTemplateSource {
     fallbackIdentities?: string[];
     fallbackIdentityHints?: Record<string, MarketIdentityHintView>;
     harness?: string;
+    permissionMode?: Exclude<ExecutionPermissionMode, 'inherit'>;
     instructions?: string;
     tools?: Array<{ kind: string; id: string }>;
   }>;
@@ -418,8 +422,6 @@ export interface MarketPreviewPackage extends MarketPin {
     loginModes: Array<'harness' | 'identity'>;
     canOverrideModel: boolean;
     reasoningEfforts?: string[];
-    recommendedPermissionMode?: 'read-only' | 'edits' | 'full-access';
-    applyRecommendedPermission?: boolean;
   };
   requiresWorkspace?: boolean;
   defaultGatewayId?: string;

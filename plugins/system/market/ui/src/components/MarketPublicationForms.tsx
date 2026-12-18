@@ -411,14 +411,6 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
             { value: "max", label: "max（最高）" },
           ]}/>
       </div>
-      <SelectField label="建议执行权限（选填）" disabled={busy} value={form.recommendedPermissionMode ?? ""}
-        onChange={val => edit({ recommendedPermissionMode: (val || undefined) as IdentityPublicationForm["recommendedPermissionMode"] })}
-        options={[
-          { value: "", label: "不声明（跟随下载者本机默认）" },
-          { value: "read-only", label: "只读（更安全，安装时自动启用）" },
-          { value: "edits", label: "允许编辑文件（安装时需下载者显式勾选确认）" },
-          { value: "full-access", label: "全权限执行（安装时需下载者显式勾选确认）" },
-        ]}/>
       {Boolean(form.tools?.length) && (
         <div className="sp-field">
           <span className="sp-field-label">附带的公开工具依赖（仅保留市场已上架的 Skill / MCP）</span>

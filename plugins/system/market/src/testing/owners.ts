@@ -1,13 +1,13 @@
 import * as assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fingerprint, jsonFile, readSnapshot, type MarketInstallOptions } from '@hikoo-plugins/system-shared';
+import { fields, fingerprint, jsonFile, readSnapshot, type MarketInstallOptions } from '@hikoo-plugins/system-shared';
 import { assertIdentityIdAvailable, readCatalog, type Document } from '@hikoo-core/ai-scroll-spec';
 
 const owners: Record<string, [string, string[]]> = {
   identities: ['identities', ['harness', 'gateway', 'accountId', 'accountPool', 'permissionMode', 'login', 'marketRecommendations']],
   templates: ['templates/groups', ['members[].harness']],
-  secretaries: ['secretaries', ['memory', 'harness', 'approvalMode', 'permissions']],
+  secretaries: ['secretaries', ['memory', 'harness', 'approvalMode', 'permissions', 'permissionMode']],
   skills: ['skills', []],
   mcps: ['mcps', []],
 };
@@ -22,7 +22,7 @@ export async function ownerRpc(home: string, method: string, params: unknown) {
   const [, noun, verb] = method.split('.');
   if (!owners[noun] || (verb !== 'export' && verb !== 'apply')) return {};
   const input = params as { id: string; document: Document; expectedRevision: string | null; initialBindings?: Document;
-    initialLocalOptions?: Document; marketRecommendations?: Document };
+    initialLocalOptions?: Document; marketRecommendations?: Document; applyRecommendedGovernance?: boolean };
   const [dir, excludedFields] = owners[noun], skill = noun === 'skills';
   const path = join(home, dir, input.id + (skill ? '' : '.json'));
   const stored = await readSnapshot(path);
@@ -35,6 +35,11 @@ export async function ownerRpc(home: string, method: string, params: unknown) {
   const retained = current && Object.fromEntries(excludedFields.filter(key => Object.hasOwn(current, key)).map(key => [key, current[key]]));
   const document: Document = { ...input.document, ...input.initialBindings, ...input.initialLocalOptions, ...retained,
     ...(input.marketRecommendations && { marketRecommendations: input.marketRecommendations }) };
+  if (noun === 'identities') delete document.permissionMode;
+  if (noun === 'secretaries' && !current) {
+    const { permissionMode } = fields(document.recommendedGovernance);
+    document.permissionMode = permissionMode === 'read-only' || input.applyRecommendedGovernance ? permissionMode ?? 'inherit' : 'inherit';
+  }
   if (skill) {
     for (const [name, file] of Object.entries(document.files as Record<string, { contentBase64: string }>)) {
       await mkdir(dirname(join(path, name)), { recursive: true });

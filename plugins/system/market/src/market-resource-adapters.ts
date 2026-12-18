@@ -1,6 +1,5 @@
 import { posix } from 'node:path';
-import { isIdentityPermissionMode, type IdentityMarketRecommendations, type IdentityPermissionMode,
-  type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
+import { isExecutionPermissionMode, type IdentityMarketRecommendations, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { checkId, GATEWAY_PROTOCOL_ORDER, type Document } from '@hikoo-core/ai-scroll-spec';
 import {
   error, fields, identityMarketId, localOnly, packageDocument, qualify, templateSource, text,
@@ -16,7 +15,7 @@ const owners = {
 } as const;
 export type ResourceType = keyof typeof owners;
 export const marketResourceKind = (type: ResourceType) => owners[type][2];
-export type IdentityBindings = { harness?: string; targetId?: string; gateway?: string; accountId?: string; permissionMode?: string };
+export type IdentityBindings = { harness?: string; targetId?: string; gateway?: string; accountId?: string };
 
 export interface MarketResourceExportResult {
   exists: boolean;
@@ -29,11 +28,13 @@ export interface MarketResourceExportResult {
 }
 export interface MarketResourceApplyResult { revision: string; warning?: string; secretKeys?: string[] }
 export type ResourceApplyOptions = {
-  initialBindings?: { harness: string; gateway?: string; accountId?: string; permissionMode?: IdentityPermissionMode };
+  initialBindings?: { harness: string; gateway?: string; accountId?: string };
   marketRecommendations?: IdentityMarketRecommendations;
   initialMemberHarnesses?: Record<string, string>;
   recommendedMemberHarnesses?: Record<string, string>;
-  initialLocalOptions?: MarketSecretaryGovernance & { memory?: string };
+  initialLocalOptions?: Omit<MarketSecretaryGovernance, 'permissionMode'> & { memory?: string };
+  applyRecommendedPermissions?: boolean;
+  applyRecommendedGovernance?: boolean;
   metadata?: { name?: string; description?: string; targetId?: string };
   workspace?: string;
 };
@@ -78,7 +79,6 @@ export type ResourceBindings = Readonly<Record<string, string>>;
 
 export function identityRecommendations(release: VerifiedMarketPackage, source: Document, bindings: ResourceBindings): IdentityMarketRecommendations {
   const protocol = fields(release.manifest.gateway_requirements).protocol ?? source.gatewayProtocol;
-  const permission = source.recommendedPermissionMode;
   const preset = text(fields(release.manifest.model_tier_binding).recommended_config);
   return {
     harness: text(release.manifest.compat.target_id) ?? text(source.harness),
@@ -86,7 +86,6 @@ export function identityRecommendations(release: VerifiedMarketPackage, source: 
     reasoningEffort: text(source.reasoningEffort),
     gateway: (preset && Object.hasOwn(bindings, preset) ? bindings[preset] : undefined) ?? text(source.gateway),
     gatewayProtocol: GATEWAY_PROTOCOL_ORDER.find(value => value === protocol),
-    permissionMode: isIdentityPermissionMode(permission) && permission !== 'inherit' ? permission : undefined,
   };
 }
 
@@ -167,8 +166,16 @@ export function boundDocument(type: ResourceType, id: string, source: Document, 
   if (type === 'mcp') return { ...source, id };
   const { id: _sourceId, updatedAt: _timestamp, ...mapped } = applyBindings(source, bindings, strict, omitted);
   if (type === 'identity_template') {
-    const { recommendedPermissionMode: _permission, ...identity } = mapped;
+    const { recommendedPermissionMode: _recommendation, permissionMode: _legacyPermission, marketRecommendations: _local, ...identity } = mapped;
     return { ...identity, id };
+  }
+  if (type === 'group_template' && Array.isArray(mapped.members)) {
+    mapped.members = mapped.members.map(value => {
+      const { permissionMode, ...member } = fields(value);
+      if (permissionMode === undefined || permissionMode === 'inherit') return member;
+      if (!isExecutionPermissionMode(permissionMode)) throw error('INVALID_PACKAGE_ENTRY', '项目组模板成员执行权限无效。');
+      return { ...member, permissionMode };
+    });
   }
   return mapped;
 }

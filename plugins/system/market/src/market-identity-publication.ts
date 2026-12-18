@@ -13,16 +13,19 @@ import { resolveOrUploadPublicAvatar, resolvePublishableAvatar } from './market-
 
 const toolRefSchema = z.strictObject({ kind: z.enum(['skill', 'mcp']), id: z.string() });
 
-export const identityPublicationForm = z.strictObject({
+export const identityPublicationForm = z.preprocess(value => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const { recommendedPermissionMode: _legacyPermission, ...form } = value as Record<string, unknown>;
+  return form;
+}, z.strictObject({
   slug: z.string(), name: z.string(), summary: z.string(), license: z.string(), categories: z.array(z.string()),
   harness: z.string(), systemPrompt: z.string(), tags: z.array(z.string()),
   avatar: z.string().optional(),
   includeAvatar: z.boolean().optional(),
   model: z.string().optional(),
   reasoningEffort: z.string().optional(),
-  recommendedPermissionMode: z.enum(['read-only', 'edits', 'full-access']).optional(),
   tools: z.array(toolRefSchema).optional(),
-});
+}));
 export type IdentityPublicationForm = z.infer<typeof identityPublicationForm>;
 export interface IdentityPublicationDraft extends PublicationDraft {
   localId?: string;
@@ -66,8 +69,6 @@ export class MarketIdentityPublication extends MarketPublication<IdentityPublica
       const model = publicText(identity.model);
       const reasoningEffort = typeof identity.reasoningEffort === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(identity.reasoningEffort.trim())
         ? identity.reasoningEffort.trim() : '';
-      const perm = identity.permissionMode === 'read-only' || identity.permissionMode === 'edits' || identity.permissionMode === 'full-access'
-        ? identity.permissionMode : undefined;
       const publishedTools = await this.intakeData('market.submissions.templateIdentities').catch(() => undefined) as { skills?: string[]; mcps?: string[] } | undefined;
       const publishedSkills = new Set((publishedTools?.skills ?? []).map(s => s.replace(/^skills\//, '')));
       const publishedMcps = new Set((publishedTools?.mcps ?? []).map(m => m.replace(/^mcps\//, '')));
@@ -86,7 +87,6 @@ export class MarketIdentityPublication extends MarketPublication<IdentityPublica
         ...(avatar ? { avatar, includeAvatar: true } : {}),
         ...(model ? { model } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
-        ...(perm ? { recommendedPermissionMode: perm } : {}),
         ...(tools.length ? { tools } : {}),
       } });
     });
@@ -103,7 +103,7 @@ export class MarketIdentityPublication extends MarketPublication<IdentityPublica
       if (draft.remote) throw invalid('请先返回草稿再修改。');
       const before = await this.save(slot, { ...draft, form });
       const slug = form.slug.trim(), name = form.name.trim(), summary = publicationPurpose(form.summary);
-      const { categories, license, harness, systemPrompt, tags, recommendedPermissionMode, tools } = form;
+      const { categories, license, harness, systemPrompt, tags, tools } = form;
       const model = form.model?.trim() || undefined;
       const reasoningEffort = form.reasoningEffort?.trim() || undefined;
       const rawAvatar = form.includeAvatar === false ? undefined : (form.avatar?.trim() || undefined);
@@ -136,7 +136,6 @@ export class MarketIdentityPublication extends MarketPublication<IdentityPublica
           ...(avatar ? { avatar } : {}),
           ...(model ? { model } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {}),
-          ...(recommendedPermissionMode ? { recommendedPermissionMode } : {}),
           ...(cleanTools.length ? { tools: cleanTools } : {}),
         } },
       'identity-templates/' + slug);
