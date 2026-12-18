@@ -85,8 +85,20 @@ test("agy usage refresh runs only on explicit request and projects independent s
   assert.deepEqual(JSON.parse(await readFile(stamp, "utf8")), { args: ["usage", "--json"], home: root });
 });
 
-function fakeScript(argvFile: string, stateFile: string,
-  options: { acpHelp?: boolean; modelsOutput?: string; modelsExit?: number; antigravitySystemPrompt?: boolean } = {}) {
+type PermissionRequest = {
+  toolCall: Record<string, unknown>;
+  updates?: { sessionId?: string; update: Record<string, unknown> }[];
+};
+
+type FakeAgyOptions = {
+  acpHelp?: boolean;
+  modelsOutput?: string;
+  modelsExit?: number;
+  antigravitySystemPrompt?: boolean;
+  permissions?: PermissionRequest[];
+};
+
+function fakeScript(argvFile: string, stateFile: string, options: FakeAgyOptions = {}) {
   const acpHelp = options.acpHelp !== false;
   const agySystemPrompt = options.antigravitySystemPrompt === true;
   return `#!${process.execPath}
@@ -152,10 +164,17 @@ peer.onRequest("session/set_config_option", ({ configId, value }) => {
 peer.onRequest("session/prompt", async () => {
   const outcomes = [];
   const firstServer = state.opened?.mcpServers?.[0]?.name || "team";
-  for (const name of ["mcp__" + firstServer + "__echo", "shell"]) {
+  const requests = ${JSON.stringify(options.permissions ?? null)} ?? [
+    { toolCall: { name: "mcp__" + firstServer + "__echo" } }, { toolCall: { name: "shell" } },
+  ];
+  for (const [index, request] of requests.entries()) {
+    const toolCallId = request.toolCall.toolCallId ?? "call-" + index;
+    for (const notification of request.updates ?? []) {
+      peer.notify("session/update", { sessionId: notification.sessionId ?? sessionId, update: { ...notification.update, toolCallId } });
+    }
     const options = ["allow_always", "allow_once", "reject_always", "reject_once"].map(kind => ({ kind, optionId: kind }));
     const outcome = await peer.call("session/request_permission", {
-      sessionId, toolCall: { toolCallId: name, name }, options,
+      sessionId, toolCall: { ...request.toolCall, toolCallId }, options,
     });
     outcomes.push(outcome.outcome.optionId);
   }
@@ -167,8 +186,7 @@ peer.onRequest("session/prompt", async () => {
 `;
 }
 
-async function fakeAgy(t: { after(callback: () => unknown): void },
-  options: { acpHelp?: boolean; modelsOutput?: string; modelsExit?: number; antigravitySystemPrompt?: boolean } = {}) {
+async function fakeAgy(t: { after(callback: () => unknown): void }, options: FakeAgyOptions = {}) {
   const root = await mkdtemp(join(tmpdir(), "hikoo-agy-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const argvFile = join(root, "argv.txt");
@@ -333,6 +351,75 @@ test("antigravity-cli resolves ACP permissions with one-time decisions", async t
       }
       if (name === "default") assert.equal(await session.fileSize?.(), null);
     });
+  }
+});
+
+test("antigravity-cli read-only permissions recognize configured lazy MCP calls by structured tool and server names", async t => {
+  const groupInput = { ServerName: "hikoo-group-chat-session-2", ToolName: "send_message", Arguments: {} };
+  const secretary = "hikoo-secretary-session", relay = "hikoo-relay";
+  const lazy = (rawInput: unknown) => ({ name: "call_mcp_tool", rawInput });
+  const groupUpdate = { sessionUpdate: "tool_call_update", rawInput: groupInput };
+  const requests: Array<[string, "allow_once" | "reject_once", PermissionRequest]> = [
+    ["object input", "allow_once", { toolCall: lazy(groupInput) }],
+    ["JSON string input", "allow_once", { toolCall: lazy(JSON.stringify({ ServerName: secretary, ToolName: "list_groups" })) }],
+    ["update name and input", "allow_once", { toolCall: {}, updates: [
+      { update: { sessionUpdate: "tool_call", _meta: { toolName: "call_mcp_tool" } } }, { update: groupUpdate },
+    ] }],
+    ["list resources", "allow_once", { toolCall: { name: "list_resources", rawInput: { ServerName: relay } } }],
+    ["read resource", "allow_once", { toolCall: { _meta: { toolName: "read_resource" }, rawInput: { ServerName: relay } } }],
+    ["unbound global name", "reject_once", { toolCall: lazy({ ...groupInput, ServerName: "hikoo-group-chat" }) }],
+    ["unconfigured server", "reject_once", { toolCall: lazy({ ...groupInput, ServerName: "evil-mcp" }), updates: [{ update: groupUpdate }] }],
+    ["missing tool name", "reject_once", { toolCall: lazy({ ServerName: groupInput.ServerName }) }],
+    ["input from a different session", "reject_once", {
+      toolCall: { name: "call_mcp_tool" }, updates: [{ sessionId: "another-session", update: groupUpdate }],
+    }],
+    ["shell", "reject_once", { toolCall: { name: "shell" } }],
+    ["write_file with an MCP title and input", "reject_once", {
+      toolCall: { name: "write_file", title: `mcp__${groupInput.ServerName}__send_message`, rawInput: groupInput },
+    }],
+    ["update title resembles a lazy MCP name", "reject_once", {
+      toolCall: {}, updates: [{ update: { ...groupUpdate, title: "call_mcp_tool" } }],
+    }],
+    ["wire metadata and direct names conflict", "reject_once", {
+      toolCall: { ...lazy(groupInput), _meta: { toolName: "list_resources" } },
+    }],
+    ["wire and update names conflict", "reject_once", {
+      toolCall: { name: "call_mcp_tool" }, updates: [{ update: { ...groupUpdate, name: "list_resources" } }],
+    }],
+    ["successive update names conflict", "reject_once", {
+      toolCall: {}, updates: [{ update: { ...groupUpdate, name: "list_resources" } }, { update: { ...groupUpdate, name: "call_mcp_tool" } }],
+    }],
+    ["malformed wire input with a valid cached input", "reject_once", {
+      toolCall: lazy("{"), updates: [{ update: groupUpdate }],
+    }],
+    ["cached input before completion", "allow_once", {
+      toolCall: { toolCallId: "completed-call", name: "call_mcp_tool" }, updates: [{ update: groupUpdate }],
+    }],
+    ["completed call ID reused without a new tool call", "reject_once", {
+      toolCall: { toolCallId: "completed-call", name: "call_mcp_tool" },
+      updates: [{ update: { sessionUpdate: "tool_call_update", status: "completed" } }],
+    }],
+  ];
+
+  const fixture = await fakeAgy(t, { permissions: requests.map(([, , request]) => request) });
+  const globalDir = join(fixture.root, ".gemini", "config");
+  await mkdir(globalDir, { recursive: true });
+  await writeFile(join(globalDir, "mcp_config.json"), JSON.stringify({ mcpServers: {
+    "hikoo-group-chat": {}, "hikoo-group-chat-session": {}, "hikoo-secretary": {},
+  } }));
+  const session = await createAntigravityCliAdapter().openSession({
+    entryPath: fixture.script, cwd: fixture.root, action: "new", permissionMode: "read-only",
+    environment: { homeDir: fixture.root },
+    mcpServers: ["hikoo-group-chat", "hikoo-secretary", relay].map(name => ({ name, transport: "stdio", command: process.execPath })),
+  });
+  try {
+    const result = await session.send("Check lazy MCP permissions");
+    assert.equal(result.complete, true);
+    const outcomes = JSON.parse(result.text ?? "") as string[];
+    assert.deepEqual(outcomes.map((outcome, index) => [requests[index]?.[0], outcome]),
+      requests.map(([name, expected]) => [name, expected]));
+  } finally {
+    await session.close();
   }
 });
 

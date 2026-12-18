@@ -44,6 +44,8 @@ const NATIVE_DIR = join(homedir(), ".gemini", "antigravity-cli");
 const BINARIES = ["agy"];
 const CLI_VERSION_RANGE = ">=1.5.0";
 const ACP_ARGS = ["acp"];
+const ANTIGRAVITY_LAZY_MCP_TOOLS = new Set(["call_mcp_tool", "list_resources", "read_resource"]);
+const TERMINAL_TOOL_CALL_STATUSES = new Set(["completed", "failed", "error", "cancelled"]);
 const MODEL_ARGS = ["--output-format", "json", "models"];
 // Google CLI 档位规范序；parseAntigravityModels 按模型 ID 后缀聚合逐模型真实档位。
 const DOCUMENTED_REASONING_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -81,6 +83,49 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+// An undefined name is absent. A null name records conflicting claims for the same call.
+type AcpToolName = string | null | undefined;
+
+function mergeAcpToolNames(first: AcpToolName, second: AcpToolName): AcpToolName {
+  if (first === null || second === null || (first && second && first !== second)) return null;
+  return first ?? second;
+}
+
+function acpToolName(toolCall: Record<string, unknown> | null): AcpToolName {
+  const metaName = asString(asRecord(toolCall?._meta)?.toolName) ?? undefined;
+  const directName = asString(toolCall?.name) ?? undefined;
+  return mergeAcpToolNames(metaName, directName);
+}
+
+function parseAgyMcpRawInput(rawInput: unknown): Record<string, unknown> | null {
+  if (typeof rawInput !== "string") return asRecord(rawInput);
+  try { return asRecord(JSON.parse(rawInput)); } catch { return null; }
+}
+
+export function isConfiguredAntigravityMcpPermission(
+  params: Record<string, unknown>,
+  configuredServers: ReadonlySet<string>,
+  fallbackRawInput?: unknown,
+): boolean {
+  if (configuredServers.size === 0) return false;
+  const toolCall = asRecord(params.toolCall);
+  const toolName = acpToolName(toolCall);
+  if (!toolName) return false;
+  if (isConfiguredAcpMcpPermission({ toolCall: { name: toolName } }, configuredServers)) return true;
+  if (!ANTIGRAVITY_LAZY_MCP_TOOLS.has(toolName)) return false;
+
+  const rawInput = toolCall?.rawInput;
+  const input = parseAgyMcpRawInput(rawInput === undefined ? fallbackRawInput : rawInput);
+  const serverName = asString(input?.ServerName);
+  if (!serverName || !configuredServers.has(serverName)) return false;
+  return toolName !== "call_mcp_tool" || Boolean(asString(input?.ToolName));
+}
+
+function acpToolCallKey(sessionId: unknown, toolCall: Record<string, unknown> | null): string | undefined {
+  const toolCallId = asString(toolCall?.toolCallId);
+  return typeof sessionId === "string" && toolCallId ? JSON.stringify([sessionId, toolCallId]) : undefined;
 }
 
 function agyEnv(environment?: HarnessListModelsOptions["environment"]) {
@@ -515,6 +560,37 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
       const configured = new Set((mcpServers ?? []).map((server) => server.name).filter(Boolean));
       const restricted = options.assessmentWorkspace || options.omitTools;
       const permissionPolicy = restricted || options.permissionMode === "read-only" ? "reject" : "allow-once";
+      const { peer } = connection;
+      const trackedInputs = new Map<string, { toolName: AcpToolName; rawInput: unknown }>();
+      const dispose = peer.onNotification("session/update", (params) => {
+        const update = asRecord(params.update);
+        if (update?.sessionUpdate !== "tool_call" && update?.sessionUpdate !== "tool_call_update") return;
+        const key = acpToolCallKey(params.sessionId, update);
+        if (!key) return;
+        const isUpdate = update.sessionUpdate === "tool_call_update";
+        if (isUpdate && typeof update.status === "string" && TERMINAL_TOOL_CALL_STATUSES.has(update.status)) {
+          trackedInputs.delete(key);
+          return;
+        }
+        const previous = isUpdate ? trackedInputs.get(key) : undefined;
+        const toolName = mergeAcpToolNames(previous?.toolName, acpToolName(update));
+        const rawInput = update.rawInput === undefined ? previous?.rawInput : update.rawInput;
+        trackedInputs.delete(key);
+        if (toolName === undefined && rawInput === undefined) return;
+        trackedInputs.set(key, { toolName, rawInput });
+        if (trackedInputs.size > 256) trackedInputs.delete(trackedInputs.keys().next().value!);
+      });
+      peer.onClose(() => {
+        dispose();
+        trackedInputs.clear();
+      });
+
+      // Shared ACP can fill a missing name from a display title. Use the wire request for authorization.
+      const originalRequest = Symbol();
+      const onRequest = peer.onRequest;
+      peer.onRequest = (method, handler) => onRequest.call(peer, method, method === "session/request_permission"
+        ? (params, context) => handler({ ...params, [originalRequest]: params }, context)
+        : handler);
       const session = await openAcpSession(connection, {
         label: this.displayName,
         targetId: this.targetId,
@@ -531,8 +607,18 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
         reasoningEffortConfigId: "thought_level",
         usingGateway: false,
         permissionPolicy,
-        approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
-      }).catch(async error => { await cleanup(); throw error; });
+        approvePermissionOnce: (params: Record<string, unknown> & { [originalRequest]?: Record<string, unknown> }) => {
+          const request = params[originalRequest];
+          const toolCall = asRecord(request?.toolCall);
+          const key = acpToolCallKey(request?.sessionId, toolCall);
+          const tracked = key ? trackedInputs.get(key) : undefined;
+          const toolName = mergeAcpToolNames(acpToolName(toolCall), tracked?.toolName);
+          if (!toolName) return false;
+          return isConfiguredAntigravityMcpPermission({
+            toolCall: { name: toolName, rawInput: toolCall?.rawInput },
+          }, configured, tracked?.rawInput);
+        },
+      }).finally(() => { peer.onRequest = onRequest; }).catch(async error => { await cleanup(); throw error; });
       return wrapAntigravityCliSession(session, { dataDir: join(plan.env.HOME, ".gemini", "antigravity-cli") });
     } catch (error) {
       await connection.stop();
