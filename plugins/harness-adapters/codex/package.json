@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-codex",
-  "version": "0.2.33",
+  "version": "0.2.34",
   "description": "AI的密径 · AI Passage — Codex CLI harness adapter plugin (stdio JSON-RPC app-server).",
   "license": "Apache-2.0",
   "type": "module",

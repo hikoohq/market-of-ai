@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-claude-code",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "description": "AI的密径 · AI Passage — Claude (Desktop / CLI) harness adapter plugin (stream-json).",
   "license": "Apache-2.0",
   "type": "module",

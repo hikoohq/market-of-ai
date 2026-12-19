@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-opencode",
-  "version": "0.2.23",
+  "version": "0.2.24",
   "description": "AI的密径 · AI Passage — OpenCode CLI harness adapter plugin (loopback HTTP session server).",
   "license": "Apache-2.0",
   "type": "module",

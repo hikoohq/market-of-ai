@@ -10,7 +10,7 @@ export const PLUGIN_MANIFEST = {
   protocolMajor: PLUGIN_PROTOCOL_MAJOR,
   id: "hikoo.channel-dingtalk",
   name: "钉钉 · DingTalk 渠道",
-  version: "0.1.1",
+  version: "0.1.2",
   kind: "capability",
   description: "DingTalk Stream channel with session replies and enterprise robot OpenAPI delivery.",
   platforms: ["any"],

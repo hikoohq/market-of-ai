@@ -12,7 +12,7 @@ export const PLUGIN_MANIFEST = {
   protocolMajor: PLUGIN_PROTOCOL_MAJOR,
   id: "hikoo.channel-slack",
   name: "Slack 渠道",
-  version: "0.1.1",
+  version: "0.1.2",
   kind: "capability",
   description: "Slack Socket Mode and Web API channel with private pairing and scoped app and bot credentials.",
   platforms: ["any"],
