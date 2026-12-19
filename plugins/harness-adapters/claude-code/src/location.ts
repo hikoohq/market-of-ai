@@ -17,14 +17,34 @@ import { commonCliExtraDirs, linkLoginFile, syncNativeExtensionLinks } from "@hi
 
 export const CLAUDE_TARGET_ID = "claude-code-cli" as const;
 
-function compareSemverDesc(a: string, b: string): number {
-  const pa = a.split(".").map((n) => Number.parseInt(n, 10) || 0);
-  const pb = b.split(".").map((n) => Number.parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pb[i] ?? 0) - (pa[i] ?? 0);
-    if (diff !== 0) return diff;
+const versionDirectory = /^v?(\d+\.\d+\.\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+function compareVersionPartsDesc(a: string[], b: string[]): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const left = a[i], right = b[i];
+    if (left === right) continue;
+    const leftNumeric = /^\d+$/.test(left), rightNumeric = /^\d+$/.test(right);
+    if (leftNumeric !== rightNumeric) return leftNumeric ? 1 : -1;
+    if (leftNumeric) {
+      const leftNumber = BigInt(left), rightNumber = BigInt(right);
+      if (leftNumber !== rightNumber) return leftNumber < rightNumber ? 1 : -1;
+    } else {
+      return left < right ? 1 : -1;
+    }
   }
-  return b.localeCompare(a);
+  return b.length - a.length;
+}
+
+export function compareSemverDesc(a: string, b: string): number {
+  const left = versionDirectory.exec(a), right = versionDirectory.exec(b);
+  if (!left || !right)
+    return Number(Boolean(right)) - Number(Boolean(left)) || b.localeCompare(a);
+  const core = compareVersionPartsDesc(left[1].split("."), right[1].split("."));
+  if (core !== 0) return core;
+  const leftPrerelease = left[2], rightPrerelease = right[2];
+  if (!leftPrerelease || !rightPrerelease)
+    return Number(Boolean(leftPrerelease)) - Number(Boolean(rightPrerelease));
+  return compareVersionPartsDesc(leftPrerelease.split("."), rightPrerelease.split("."));
 }
 
 /** Find standalone `claude` CLI plus binaries bundled inside Claude Desktop on macOS. */
@@ -39,26 +59,29 @@ export async function discoverClaudeExecutables(): Promise<string[]> {
     join(home, ".claude", "local", "claude"),
   ];
 
+  const desktopCandidates = new Set<string>();
   if (process.platform === "darwin") {
     const desktopRoot = join(home, "Library", "Application Support", "Claude", "claude-code");
     const versions = await readdir(desktopRoot).catch(() => []);
     for (const ver of versions.sort(compareSemverDesc)) {
       const verDir = join(desktopRoot, ver);
-      candidates.push(join(verDir, "claude.app", "Contents", "MacOS", "claude"));
-      candidates.push(join(verDir, "claude"));
+      desktopCandidates.add(join(verDir, "claude.app", "Contents", "MacOS", "claude"));
+      desktopCandidates.add(join(verDir, "claude"));
       const subdirs = await readdir(verDir).catch(() => []);
       for (const sub of subdirs) {
-        candidates.push(join(verDir, sub, "claude.app", "Contents", "MacOS", "claude"));
-        candidates.push(join(verDir, sub, "claude"));
+        desktopCandidates.add(join(verDir, sub, "claude.app", "Contents", "MacOS", "claude"));
+        desktopCandidates.add(join(verDir, sub, "claude"));
       }
     }
   }
 
   const versioned = (path: string) => /(?:^|[\\/])v?\d+\.\d+\.\d+(?:[-+][^\\/]+)?(?:[\\/]|$)/.test(path);
-  candidates.sort((a, b) => Number(versioned(a)) - Number(versioned(b)));
+  // A Desktop binary can also be on PATH. Keep it in the version-ordered scan.
+  const ordered = [...candidates.filter(candidate => !desktopCandidates.has(candidate)), ...desktopCandidates];
+  ordered.sort((a, b) => Number(versioned(a)) - Number(versioned(b)));
   const seen = new Set<string>();
   const unique: string[] = [];
-  for (const candidate of candidates) {
+  for (const candidate of ordered) {
     if (!(await isExecutableFile(candidate))) continue;
     const canonical = await realpath(candidate).catch(() => resolve(candidate));
     if (seen.has(canonical)) continue;

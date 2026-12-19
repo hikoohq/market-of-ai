@@ -50,6 +50,33 @@ registerErrorRefs(PLUGIN_ERROR_REGISTRY);
 
 export { CLAUDE_TARGET_ID };
 
+export const CLAUDE_DISALLOWED_SCHEDULE_TOOLS = Object.freeze([
+  "CronCreate",
+  "CronList",
+  "CronDelete",
+  "ScheduleWakeup",
+] as const);
+
+export function mergeDisallowedToolsArgs(args: string[], tools: readonly string[]): void {
+  const flag = "--disallowedTools";
+  const merged = new Set<string>();
+  const first = args.indexOf(flag);
+  for (let index = first; index !== -1; index = args.indexOf(flag, index)) {
+    let end = index + 1;
+    while (end < args.length && !args[end].startsWith("-")) {
+      for (const name of args[end].split(",")) {
+        const tool = name.trim();
+        if (tool) merged.add(tool);
+      }
+      end++;
+    }
+    args.splice(index, end - index);
+  }
+  for (const tool of tools) merged.add(tool);
+  if (merged.size > 0)
+    args.splice(first === -1 ? args.length : first, 0, flag, [...merged].join(","));
+}
+
 const CLAUDE_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   openTui: true,
   tuiResume: true,
@@ -306,6 +333,7 @@ export class ClaudeCodeAdapter extends BaseHarnessAdapter implements HarnessAdap
         : await resolveClaudePermissionModeFlag(configDir, options.cwd);
       if (permissionMode) args.push("--permission-mode", permissionMode);
       if (options.mcpServers?.length === 0) args.push("--strict-mcp-config");
+      mergeDisallowedToolsArgs(args, CLAUDE_DISALLOWED_SCHEDULE_TOOLS);
     }
     args.push(options.action === "resume" ? "--resume" : "--session-id", nativeSessionId);
     const { model } = claudeLaunchContext(options);
