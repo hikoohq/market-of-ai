@@ -1,18 +1,22 @@
 import { constants, type Stats } from "node:fs";
-import { lstat, open, readdir, type FileHandle } from "node:fs/promises";
+import { lstat, open, readdir, realpath, stat, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { canUsePaidQuotaFallback, classifyQuotaState, primaryQuotaWindowKey, type HarnessQuotaUpdate, type HarnessReadQuotaOptions,
-  type QuotaWindow } from "@hikoo-core/ai-law-contracts";
+import { canUsePaidQuotaFallback, classifyQuotaState, primaryQuotaWindowKey, type HarnessLaunchPlan, type HarnessQuotaUpdate,
+  type HarnessReadQuotaOptions, type QuotaWindow } from "@hikoo-core/ai-law-contracts";
+import { isExecutableFile, stopOwned } from "@hikoo-core/ai-tide-core";
 import { checkNativeSessionId } from "@hikoo-core/ai-tide-core/adapter";
-import { asRecord } from "./app-server.js";
+import { asRecord, asString, spawnCodexAppServer } from "./app-server.js";
 import { codexAuthFingerprint } from "./auth-fingerprint.js";
 import { codexHistoryHome } from "./history.js";
+import { buildCodexEnv } from "./launch.js";
+import { FILE_AUTH, resolveCodexEntryPath } from "./location.js";
 
 const BLOCK_BYTES = 256 * 1024;
 const TAIL_BYTES = 1024 * 1024;
 const MAX_LINE_BYTES = 64 * 1024;
 const MAX_ROLLOUTS = 5;
 const CREDITS_FALLBACK_MESSAGE = "订阅窗口已满，当前消耗付费积分";
+const onlineQuotaReads = new Map<string, Promise<HarnessQuotaUpdate | null>>();
 
 function isBlockingRateLimitReached(row: Record<string, unknown>, outer: Record<string, unknown>): boolean {
   const raw = row.rate_limit_reached_type ?? row.rateLimitReachedType
@@ -190,7 +194,54 @@ async function readTail(file: FileHandle, nowMs: number, switchedAtMs: number): 
   return first && Date.parse(first.checkedAt) >= switchedAtMs ? first : null;
 }
 
-export async function readCodexOfflineQuota({ environment, nativeSessionId, extraDirs, expectedFingerprint }: HarnessReadQuotaOptions = {}): Promise<HarnessQuotaUpdate | null> {
+function quotaReadRejection(error: unknown): HarnessQuotaUpdate | null {
+  const response = asRecord(error);
+  const hasStatus = [response, asRecord(response?.details)].some(row => row?.status === 429 || row?.statusCode === 429);
+  const message = asString(response?.message) ?? "";
+  const rateLimited = /^429(?=$|\s*[:{])|^rate limit$|\b(?:too many requests|rate[ _-]limit(?:ed|[ _-](?:exceeded|reached|error))|(?:HTTP(?:\/[\d.]+)?|status(?: code)?|(?:API )?error)[: ]+429)\b/i;
+  if (!hasStatus && !rateLimited.test(message)) return null;
+  return { state: "exhausted", source: "runtime-error", checkedAt: new Date().toISOString(), message: "Rate limited" };
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  return (await stat(path).catch(() => undefined))?.isDirectory() === true;
+}
+
+function isAbsolutePath(path: unknown): path is string {
+  return typeof path === "string" && isAbsolute(path);
+}
+
+async function readAppServerQuota(launch: HarnessLaunchPlan, timeoutMs: number): Promise<HarnessQuotaUpdate | null> {
+  if (timeoutMs <= 0) return null;
+  const deadline = Date.now() + timeoutMs;
+  const connection = await spawnCodexAppServer({ launch, configuredMcpServers: new Set(), timeoutMs }).catch(() => null);
+  if (!connection) return null;
+  const { child, peer } = connection;
+  try {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return null;
+    return await peer.call("account/rateLimits/read", {}, remaining).then(
+      raw => parseCodexRateLimits(raw, undefined, "adapter-query"), quotaReadRejection,
+    );
+  } catch {
+    return null;
+  } finally {
+    peer.close();
+    await stopOwned(child).catch(() => undefined);
+  }
+}
+
+export async function readCodexOfflineQuota(
+  options: HarnessReadQuotaOptions = {}, internal?: { timeoutMs?: number },
+): Promise<HarnessQuotaUpdate | null> {
+  const { nativeSessionId, extraDirs, expectedFingerprint, entryPath } = options;
+  const canQueryOnline = options.manual === true && nativeSessionId === undefined && isAbsolutePath(entryPath);
+  let { environment } = options;
+  if (canQueryOnline && environment) {
+    const { configDir, homeDir, env } = environment;
+    if ([configDir, homeDir, env?.CODEX_HOME].some(dir => dir !== undefined && !isAbsolutePath(dir))) return null;
+    if (![homeDir, configDir, env?.CODEX_HOME, env?.HOME].some(isAbsolutePath)) environment = undefined;
+  }
   const defaultDir = environment ? codexHistoryHome(environment) : process.env.CODEX_HOME || codexHistoryHome();
   const auth = environment || extraDirs === undefined || expectedFingerprint !== undefined
     ? await codexAuthFingerprint(defaultDir) : null;
@@ -220,5 +271,43 @@ export async function readCodexOfflineQuota({ environment, nativeSessionId, extr
       return { ...quota, accountFingerprint: live.fingerprint };
     } finally { await file.close(); }
   }
-  return null;
+
+  if (!canQueryOnline || (!environment && extraDirs !== undefined) || !isAbsolutePath(defaultDir)) return null;
+  const command = resolveCodexEntryPath(entryPath);
+  if (!(await isExecutableFile(command))) return null;
+  const profile = resolve(defaultDir);
+  if (!(await isDirectory(profile))) return null;
+
+  const canonicalProfile = await realpath(profile).catch(() => profile);
+  const key = JSON.stringify([canonicalProfile, options.generation ?? 0]);
+  let query = onlineQuotaReads.get(key);
+  if (!query) {
+    query = (async () => {
+      let cwd = profile;
+      for (const dir of [environment?.homeDir, environment?.configDir, environment?.env?.HOME]) {
+        if (dir && await isDirectory(dir)) {
+          cwd = dir;
+          break;
+        }
+      }
+      const env = { ...buildCodexEnv({ entryPath, cwd, environment, action: "new" }), CODEX_HOME: profile };
+      const args = ["app-server"];
+      const explicitHome = environment?.configDir ?? environment?.homeDir;
+      if (explicitHome) {
+        args.push("-c", FILE_AUTH, "-c", "sqlite_home=" + JSON.stringify(resolve(environment?.dataDir ?? profile)),
+          "-c", "log_dir=" + JSON.stringify(join(profile, "log")));
+      }
+
+      return readAppServerQuota({ command, args, cwd, env }, internal?.timeoutMs ?? 10_000);
+    })().finally(() => { onlineQuotaReads.delete(key); });
+    onlineQuotaReads.set(key, query);
+  }
+  const quota = await query;
+  if (!quota) return null;
+  const liveProfile = await realpath(profile).catch(() => profile);
+  if (liveProfile !== canonicalProfile) return null;
+  const live = await codexAuthFingerprint(profile);
+  if (!auth) return live === null ? quota : null;
+  return live?.fingerprint === auth.fingerprint && live.switchedAtMs === auth.switchedAtMs
+    ? { ...quota, accountFingerprint: live.fingerprint } : null;
 }

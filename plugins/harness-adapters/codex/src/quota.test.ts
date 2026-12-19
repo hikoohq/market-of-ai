@@ -1,9 +1,10 @@
 import * as assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { classifyQuotaState, projectQuotaForBuckets, type HarnessQuotaUpdate, type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
+import { classifyQuotaState, projectQuotaForBuckets, type HarnessQuotaUpdate, type HarnessReadQuotaOptions,
+  type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
 import { CodexAdapter } from "./index.js";
 import { parseCodexRateLimits, readCodexOfflineQuota } from "./quota.js";
 import { appServer, temporary } from "./test/fixture.js";
@@ -99,6 +100,240 @@ test("Codex tail reads only matching ordinary rollouts and skips oversized token
     await utimes(path, 0, 0);
   }
   assert.equal((await readCodexOfflineQuota({ extraDirs: [dir] }))?.windows?.[0].usedPercent, 72);
+});
+
+type QuotaServerEvent = { pid: number; cwd: string; args: string[]; codexHome?: string; sqliteHome?: string }
+  | { method: string; params: unknown };
+
+const quotaAuth = JSON.stringify({ account_id: "quota-fixture-account" });
+
+async function quotaServer(root: string, onRead = `reply(request, ${JSON.stringify({ rateLimits })});`) {
+  const log = join(root, "quota-server.jsonl");
+  await writeFile(log, "");
+  const entryPath = await appServer(root, `
+const record = (event) => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(event) + "\\n");
+record({ pid: process.pid, cwd: process.cwd(), args: process.argv.slice(2),
+  codexHome: process.env.CODEX_HOME, sqliteHome: process.env.CODEX_SQLITE_HOME });
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const request = JSON.parse(line);
+  record({ method: request.method, params: request.params });
+  if (request.method === "initialize") return reply(request);
+  if (request.method === "account/rateLimits/read") { ${onRead} }
+});`);
+  const events = async (): Promise<QuotaServerEvent[]> =>
+    (await readFile(log, "utf8")).split("\n").filter(Boolean).map(line => JSON.parse(line));
+  return { entryPath, events };
+}
+
+test("Codex manual quota refresh queries account limits with no native session", async t => {
+  const root = await temporary(t);
+  const { entryPath, events } = await quotaServer(root);
+  await writeFile(join(root, "auth.json"), quotaAuth);
+  const environment = { configDir: root };
+  const adapter = new CodexAdapter();
+  const fingerprint = await adapter.readAccountFingerprint({ environment });
+  assert.ok(fingerprint);
+
+  const quota = await adapter.readQuotaOffline({ manual: true, entryPath, environment });
+  assert.equal(quota?.source, "adapter-query");
+  assert.equal(quota?.accountFingerprint, fingerprint);
+  assert.equal(quota?.windows?.[0].usedPercent, 40);
+  const requests = (await events()).filter(event => "method" in event);
+  assert.deepEqual(requests.map(event => event.method), ["initialize", "initialized", "account/rateLimits/read"]);
+  assert.deepEqual(requests[2].params, {});
+});
+
+test("Codex manual quota refresh prefers a valid local rollout", async t => {
+  const root = await temporary(t);
+  const { entryPath, events } = await quotaServer(root);
+  const environment = { configDir: root };
+  const auth = join(root, "auth.json");
+  await writeFile(auth, quotaAuth);
+  await utimes(auth, 0, 0);
+  const sessions = join(root, "sessions");
+  await mkdir(sessions);
+  await writeFile(join(sessions, "rollout-fixture.jsonl"), JSON.stringify({
+    payload: { type: "token_count", rate_limits: { primary: { used_percent: 63 } } },
+  }));
+
+  const quota = await readCodexOfflineQuota({ manual: true, entryPath, environment });
+  assert.equal(quota?.source, "harness-event");
+  assert.equal(quota?.windows?.[0].usedPercent, 63);
+  assert.deepEqual(await events(), []);
+});
+
+test("Codex passive quota reads never launch an app-server", async t => {
+  const root = await temporary(t);
+  const { entryPath, events } = await quotaServer(root);
+  const environment = { configDir: root };
+  for (const manual of [false, undefined]) {
+    assert.equal(await readCodexOfflineQuota({ manual, entryPath, environment }), null);
+  }
+  assert.deepEqual(await events(), []);
+});
+
+test("Codex manual online quota requires an executable and an existing eligible profile", async t => {
+  const root = await temporary(t);
+  const { entryPath, events } = await quotaServer(root);
+  const options = { manual: true, entryPath, environment: { configDir: root } };
+  const nonExecutable = join(root, "plain-file");
+  const missing = join(root, "missing");
+  await writeFile(nonExecutable, "", { mode: 0o644 });
+  const cases: Array<[string, HarnessReadQuotaOptions]> = [
+    ["missing entry", { entryPath: undefined }],
+    ["relative entry", { entryPath: "codex.cjs" }],
+    ["non-executable entry", { entryPath: nonExecutable }],
+    ["missing profile", { environment: { configDir: missing } }],
+    ["profile is a regular file", { environment: { configDir: nonExecutable } }],
+    ["empty explicit config directory", { environment: { configDir: "" } }],
+    ["empty explicit CODEX_HOME", { environment: { env: { CODEX_HOME: "" } } }],
+    ["wrong fingerprint", { expectedFingerprint: "different-account" }],
+    ["extra directories without environment", { environment: undefined, extraDirs: [root] }],
+    ["extra directories with empty environment", { environment: {}, extraDirs: [root] }],
+    ["extra directories with only dataDir", { environment: { dataDir: root }, extraDirs: [root] }],
+    ["native session specified", { nativeSessionId: "fixture-session" }],
+  ];
+  for (const [label, gated] of cases) assert.equal(await readCodexOfflineQuota({ ...options, ...gated }), null, label);
+  await assert.rejects(stat(missing), { code: "ENOENT" });
+  assert.deepEqual(await events(), []);
+});
+
+test("Codex manual quota uses the profile supplied solely by CODEX_HOME", async t => {
+  const root = await temporary(t);
+  const isolatedDir = join(root, "profile");
+  await mkdir(isolatedDir);
+  await writeFile(join(isolatedDir, "auth.json"), quotaAuth);
+  const { entryPath, events } = await quotaServer(root);
+  const environment = { env: { CODEX_HOME: isolatedDir } };
+  const fingerprint = await new CodexAdapter().readAccountFingerprint({ environment });
+  assert.ok(fingerprint);
+
+  const quota = await readCodexOfflineQuota({ manual: true, entryPath, environment });
+  assert.equal(quota?.source, "adapter-query");
+  assert.equal(quota?.accountFingerprint, fingerprint);
+  const starts = (await events()).filter(event => "pid" in event);
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].codexHome, isolatedDir);
+  assert.equal(starts[0].cwd, await realpath(isolatedDir));
+});
+
+test("Codex discards a manual quota result after the account changes during the RPC", async t => {
+  const root = await temporary(t), auth = join(root, "auth.json");
+  await writeFile(auth, quotaAuth);
+  const { entryPath, events } = await quotaServer(root, `
+fs.writeFileSync(${JSON.stringify(auth)}, JSON.stringify({ account_id: "other-quota-fixture" }));
+reply(request, ${JSON.stringify({ rateLimits })});`);
+  assert.equal(await readCodexOfflineQuota({ manual: true, entryPath, environment: { configDir: root } }), null);
+  assert.ok((await events()).some(event => "method" in event && event.method === "account/rateLimits/read"));
+});
+
+test("Codex manual quota times out and reaps its app-server process", async t => {
+  const root = await temporary(t);
+  const { entryPath, events } = await quotaServer(root, "");
+  const quota = await readCodexOfflineQuota({ manual: true, entryPath, environment: { configDir: root } }, { timeoutMs: 1_500 });
+  assert.equal(quota, null);
+  const trace = await events();
+  const start = trace.find(event => "pid" in event);
+  assert.ok(start);
+  assert.ok(trace.some(event => "method" in event && event.method === "account/rateLimits/read"));
+  assert.throws(() => process.kill(start.pid, 0), { code: "ESRCH" });
+});
+
+test("Codex returns fingerprinted exhaustion for a rate-limited manual query", async t => {
+  const root = await temporary(t);
+  await writeFile(join(root, "auth.json"), quotaAuth);
+  const environment = { configDir: root };
+  const fingerprint = await new CodexAdapter().readAccountFingerprint({ environment });
+  assert.ok(fingerprint);
+  const { entryPath } = await quotaServer(root, `
+send({ id: request.id, error: { code: -32000, message: "Too Many Requests", data: { status: 429 } } });`);
+
+  const quota = await readCodexOfflineQuota({ manual: true, entryPath, environment });
+  assert.ok(quota);
+  assert.deepEqual(quota, { state: "exhausted", source: "runtime-error", checkedAt: quota.checkedAt,
+    message: "Rate limited", accountFingerprint: fingerprint });
+  assert.ok(Number.isFinite(Date.parse(quota.checkedAt)));
+});
+
+test("Codex shares concurrent manual queries for the same canonical profile and generation", async t => {
+  const root = await temporary(t);
+  const { entryPath, events } = await quotaServer(root);
+  const profile = join(root, "profile"), alias = join(root, "alias");
+  await mkdir(profile);
+  await symlink(profile, alias, "dir");
+  const options = { manual: true, entryPath, generation: 2 };
+  const [first, second] = await Promise.all([
+    readCodexOfflineQuota({ ...options, environment: { configDir: profile } }),
+    readCodexOfflineQuota({ ...options, environment: { configDir: alias } }),
+  ]);
+  assert.equal(first?.source, "adapter-query");
+  assert.equal(first?.accountFingerprint, undefined);
+  assert.deepEqual(second, first);
+  assert.equal((await events()).filter(event => "pid" in event).length, 1);
+
+  assert.equal((await readCodexOfflineQuota({ ...options, environment: { configDir: profile } }))?.source, "adapter-query");
+  assert.equal((await events()).filter(event => "pid" in event).length, 2);
+});
+
+test("Codex discards a shared quota result for a caller whose profile alias was retargeted", async t => {
+  const root = await temporary(t);
+  const profileA = join(root, "profile-a"), profileB = join(root, "profile-b");
+  const aliases = [join(root, "alias-a"), join(root, "alias-b")];
+  await Promise.all([mkdir(profileA), mkdir(profileB)]);
+  await writeFile(join(profileA, "auth.json"), quotaAuth);
+  await Promise.all(aliases.map(alias => symlink(profileA, alias, "dir")));
+  const fingerprint = await new CodexAdapter().readAccountFingerprint({ environment: { configDir: profileA } });
+  assert.ok(fingerprint);
+
+  const { entryPath, events } = await quotaServer(root, `
+const aliases = ${JSON.stringify(aliases)};
+const waiter = aliases.find(alias => alias !== process.env.CODEX_HOME);
+fs.writeFileSync(${JSON.stringify(join(profileB, "auth.json"))}, JSON.stringify({ account_id: "other-quota-fixture" }));
+fs.symlinkSync(${JSON.stringify(profileB)}, waiter + ".next", "dir");
+fs.renameSync(waiter + ".next", waiter);
+reply(request, ${JSON.stringify({ rateLimits })});`);
+  const options = { manual: true, entryPath, generation: 2 };
+  const results = await Promise.all(aliases.map(configDir => readCodexOfflineQuota({ ...options, environment: { configDir } })));
+  const trace = await events();
+  const starts = trace.filter(event => "pid" in event);
+  assert.equal(starts.length, 1);
+  assert.equal(trace.filter(event => "method" in event && event.method === "account/rateLimits/read").length, 1);
+  const owner = aliases.indexOf(starts[0].codexHome ?? "");
+  assert.ok(owner >= 0);
+  const waiter = 1 - owner;
+  assert.equal(results[owner]?.source, "adapter-query");
+  assert.equal(results[owner]?.accountFingerprint, fingerprint);
+  assert.equal(results[owner]?.windows?.[0].usedPercent, 40);
+  assert.equal(results[waiter], null);
+  assert.equal(await realpath(aliases[waiter]), await realpath(profileB));
+});
+
+test("Codex uses the isolated account with a bundled entry and linked native auth", async t => {
+  const root = await temporary(t);
+  const home = join(root, "Users", "alice"), native = join(home, ".codex");
+  const configDir = join(home, ".hikoo", "private", "harness-accounts", "codex-cli", "acc-1");
+  const bundle = join(home, "Applications", "Codex.app"), resources = join(bundle, "Contents", "Resources");
+  await Promise.all([native, configDir, resources].map(dir => mkdir(dir, { recursive: true })));
+  const nativeAuth = join(native, "auth.json");
+  await writeFile(nativeAuth, quotaAuth);
+  await symlink(nativeAuth, join(configDir, "auth.json"));
+  const { entryPath, events } = await quotaServer(root);
+  await rename(entryPath, join(resources, "codex"));
+
+  const environment = { configDir, dataDir: configDir, env: { HOME: home } };
+  const fingerprint = await new CodexAdapter().readAccountFingerprint({ environment });
+  assert.ok(fingerprint);
+  const quota = await readCodexOfflineQuota({ manual: true, entryPath: bundle, environment, expectedFingerprint: fingerprint });
+  assert.equal(quota?.source, "adapter-query");
+  assert.equal(quota?.windows?.[0].usedPercent, 40);
+  assert.equal(quota?.accountFingerprint, fingerprint);
+  const start = (await events()).find(event => "pid" in event);
+  assert.ok(start);
+  assert.equal(start.cwd, await realpath(configDir));
+  assert.equal(start.codexHome, configDir);
+  assert.equal(start.sqliteHome, configDir);
+  assert.deepEqual(start.args, ["app-server", "-c", 'cli_auth_credentials_store="file"',
+    "-c", "sqlite_home=" + JSON.stringify(configDir), "-c", "log_dir=" + JSON.stringify(join(configDir, "log"))]);
 });
 
 test("Codex lists model-specific efforts across pages without opening a thread", async t => {
