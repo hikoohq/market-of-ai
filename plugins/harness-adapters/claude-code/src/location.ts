@@ -17,34 +17,16 @@ import { commonCliExtraDirs, linkLoginFile, syncNativeExtensionLinks } from "@hi
 
 export const CLAUDE_TARGET_ID = "claude-code-cli" as const;
 
-const versionDirectory = /^v?(\d+\.\d+\.\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-
-function compareVersionPartsDesc(a: string[], b: string[]): number {
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    const left = a[i], right = b[i];
-    if (left === right) continue;
-    const leftNumeric = /^\d+$/.test(left), rightNumeric = /^\d+$/.test(right);
-    if (leftNumeric !== rightNumeric) return leftNumeric ? 1 : -1;
-    if (leftNumeric) {
-      const leftNumber = BigInt(left), rightNumber = BigInt(right);
-      if (leftNumber !== rightNumber) return leftNumber < rightNumber ? 1 : -1;
-    } else {
-      return left < right ? 1 : -1;
-    }
-  }
-  return b.length - a.length;
-}
+const versionDirectory = /^(\d+)\.(\d+)\.(\d+)$/;
 
 export function compareSemverDesc(a: string, b: string): number {
   const left = versionDirectory.exec(a), right = versionDirectory.exec(b);
-  if (!left || !right)
-    return Number(Boolean(right)) - Number(Boolean(left)) || b.localeCompare(a);
-  const core = compareVersionPartsDesc(left[1].split("."), right[1].split("."));
-  if (core !== 0) return core;
-  const leftPrerelease = left[2], rightPrerelease = right[2];
-  if (!leftPrerelease || !rightPrerelease)
-    return Number(Boolean(leftPrerelease)) - Number(Boolean(rightPrerelease));
-  return compareVersionPartsDesc(leftPrerelease.split("."), rightPrerelease.split("."));
+  if (!left || !right) return Number(Boolean(right)) - Number(Boolean(left));
+  for (let i = 1; i <= 3; i++) {
+    const leftPart = BigInt(left[i]), rightPart = BigInt(right[i]);
+    if (leftPart !== rightPart) return leftPart < rightPart ? 1 : -1;
+  }
+  return 0;
 }
 
 /** Find standalone `claude` CLI plus binaries bundled inside Claude Desktop on macOS. */

@@ -5,10 +5,9 @@ import { dirname, join, sep } from "node:path";
 import { test } from "node:test";
 import { compareSemverDesc, discoverClaudeExecutables } from "./location.js";
 
-test("Claude version folders use SemVer precedence", () => {
-  const versions = ["2.9.9", "2.10.0-rc.2", "v2.10.0", "2.10.0-rc.10", "2.10.0-1"];
-  assert.deepEqual(versions.sort(compareSemverDesc), ["v2.10.0", "2.10.0-rc.10", "2.10.0-rc.2", "2.10.0-1", "2.9.9"]);
-  assert.equal(compareSemverDesc("2.1.353+one", "2.1.353+two"), 0);
+test("Claude orders numeric version folders newest first and unmatched names last", () => {
+  const versions = ["current", "2.9.12", "2.10.3-rc.1", "2.10.1", "v2.11.0", "10.0.0", "2.10.2"];
+  assert.deepEqual(versions.sort(compareSemverDesc).slice(0, 4), ["10.0.0", "2.10.2", "2.10.1", "2.9.12"]);
 });
 
 test("Claude discovers Desktop binaries newest first and ignores the removed version", { skip: process.platform !== "darwin" }, async t => {
