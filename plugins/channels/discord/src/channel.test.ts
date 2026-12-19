@@ -15,7 +15,8 @@ test("Discord Gateway identifies, heartbeats and resumes, routes bound DM and Th
     http: request => {
       const path = request.url.pathname;
       if (path === "/api/v10/interactions/600/callback-token/callback" ||
-        path === "/api/v10/interactions/601/other-callback-token/callback") return { status: 204 };
+        path === "/api/v10/interactions/601/other-callback-token/callback" ||
+        path === "/api/v10/interactions/602/unpaired-callback-token/callback") return { status: 204 };
       if (path.startsWith("/media/")) {
         assert.equal(request.headers.authorization, undefined);
         return { body: blobs[Number(path.slice(7))] ?? Buffer.from("unexpected") };
@@ -106,12 +107,17 @@ test("Discord Gateway identifies, heartbeats and resumes, routes bound DM and Th
     id, type: 3, token, channel_id: thread, guild_id: "101", member: { user: { id: user } },
     message: { author: { id: bot } }, data: { component_type: 2, custom_id: "hikoo:approve:review-1" },
   }, 12);
+  const callback = (id: string) => f.requests.find(row => row.url.pathname.startsWith("/api/v10/interactions/" + id + "/"));
   click("601", "other-callback-token", "303");
-  click("600", "callback-token", "302");
-  await until(() => f.inbound.length === 3 && f.requests.filter(row => row.url.pathname.endsWith("/callback")).length === 2);
-  assert.equal(f.inbound[2].text, "/approve review-1");
-  assert.equal(f.requests.find(row => row.url.pathname.includes("/601/"))?.json.type, 4);
-  assert.equal(f.requests.find(row => row.url.pathname.includes("/600/"))?.json.type, 6);
+  click("602", "unpaired-callback-token", "302");
+  await until(() => callback("601") && callback("602"));
+  click("600", "callback-token", "301");
+  await until(() => f.inbound.some(row => row.externalMessageId === "600"));
+  assert.deepEqual(f.inbound.slice(2).map(({ externalMessageId, senderId, text }) => [externalMessageId, senderId, text]),
+    [["600", "301", "/approve review-1"]]);
+  assert.equal(callback("601")?.json.type, 4);
+  assert.equal(callback("602")?.json.type, 6);
+  assert.equal(callback("600")?.json.type, 6);
 
   missHeartbeat = true;
   await until(() => resumes.length === 1);

@@ -69,7 +69,9 @@ export async function codexLocation({ installation, harnessDir, isolatedConfig, 
         configDir: harnessDir,
         dataDir: harnessDir,
         tempDir: join(harnessDir, "tmp"),
-        ...(identityProfileDir && resolve(harnessDir) !== resolve(identityProfileDir) && { accountDir: identityProfileDir }),
+        ...(identityProfileDir && resolve(harnessDir) !== resolve(identityProfileDir) && {
+          accountDir: identityProfileDir, accountWritableFiles: ["auth.json", "auth.lock"],
+        }),
         env: { HOME: home, CODEX_HOME: harnessDir, TMPDIR: join(harnessDir, "tmp") },
       },
     };

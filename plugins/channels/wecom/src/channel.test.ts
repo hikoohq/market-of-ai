@@ -45,6 +45,7 @@ test("WeCom acks subscription, backs off the HTTP upgrade, reconnects and sends 
   await f.call("channel.auth.action", { action: "test" });
   await f.bind(dm);
   await f.bind(group);
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: "employee01", privateChatId: dm });
   const message = (msgid: string, fields: object = {}) => frame(f.current(), {
     cmd: "aibot_msg_callback", headers: { req_id: "callback-" + msgid },
     body: { msgid, aibotid: botId, chattype: "single", from: { userid: "employee01" },

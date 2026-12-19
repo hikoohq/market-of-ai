@@ -49,6 +49,8 @@ test("Codex isolates member paths, preserves login sources and rebinds managed l
   const isolated = await adapter.resolveLocation({ installation, harnessDir, nativeExtensions: false });
   assert.deepEqual([isolated.environment.configDir, isolated.environment.env?.CODEX_HOME], [harnessDir, harnessDir]);
   const nativeDir = join(root, "native"), independent = join(root, "independent");
+  const managed = await adapter.resolveLocation({ installation, harnessDir, identityProfileDir: independent });
+  assert.deepEqual([managed.environment.accountDir, managed.environment.accountWritableFiles], [independent, ["auth.json", "auth.lock"]]);
   const ownLogin = join(independent, "auth.json"), auth = join(harnessDir, "auth.json"), lock = join(harnessDir, "auth.lock");
   await mkdir(independent);
   await writeFile(ownLogin, "member-login");

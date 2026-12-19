@@ -1,4 +1,6 @@
 import { strict as assert } from "node:assert";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
 import { frame, mockChannel, until } from "@hikoo-ext/channel-shared/testing";
 import { createSlackPlugin } from "./index.js";
@@ -66,6 +68,7 @@ test("Slack Socket Mode acks envelopes, renews tickets and posts split replies t
   await f.call("channel.auth.action", { action: "test" });
   await f.bind(dm);
   await f.bind(channel);
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: "UHUMAN", privateChatId: dm });
   const event = (envelope_id: string, content: object, team_id = "TOWNER") => frame(f.current(), {
     type: "events_api", envelope_id, payload: { type: "event_callback", team_id, event: { user: "UHUMAN", ...content } },
   });
@@ -114,7 +117,8 @@ test("Slack Socket Mode acks envelopes, renews tickets and posts split replies t
   await rejected;
   assert.equal(revoked(), 1);
   await f.call("channel.accounts.create", { accountId: "isolated" });
-  assert.ok((await f.config("isolated")).fields.every(field => field.configured === false));
+  const credentialFields = (await f.config("isolated")).fields.filter(field => field.kind === "secret");
+  assert.deepEqual(Object.fromEntries(credentialFields.map(({ key, configured }) => [key, configured])), { appToken: false, botToken: false });
   await f.privateState([botToken, appToken, "slack-ws-ticket-1", "slack-ws-ticket-2"]);
   frame(f.current(), { type: "disconnect", reason: "refresh_requested" });
   await until(async () => (await f.config()).state === "reconnecting");
@@ -140,6 +144,62 @@ test("Slack rejects a Socket Mode endpoint outside the allowlist and holds app c
   assert.equal(f.upgrades.length, 0);
   await f.privateState([appToken, botToken], failure);
   await f.free();
+});
+
+test("Slack defaults existing accounts to paired group senders and supports opting in to any sender", async t => {
+  const f: Awaited<ReturnType<typeof mockChannel>> = await mockChannel(t, {
+    http: ({ url }) => {
+      if (url.pathname === "/api/auth.test") return { body: { ok: true, user_id: bot, team_id: "TOWNER" } };
+      if (url.pathname === "/api/apps.connections.open") return { body: { ok: true, url: f.gatewayUrl + "?ticket=fixture" } };
+      return { status: 404 };
+    },
+    connect: socket => frame(socket, { type: "hello" }),
+  });
+  const accountId = "legacy";
+  const plugin = createSlackPlugin({ apiBaseUrl: f.apiBaseUrl, gatewayUrl: f.gatewayUrl });
+  await f.activate({
+    ...plugin,
+    async activate(context) {
+      assert.ok(context.homeDir);
+      const channels = join(context.homeDir, "channels");
+      await mkdir(channels, { recursive: true });
+      await writeFile(join(channels, "slack.json"), JSON.stringify({
+        specVersion: "1", accounts: [{ accountId, secretaryId: "legacy-secretary", config: {
+          specVersion: "1", enabled: false, allowedSenders: [],
+          bindings: [channel, dm].map(externalChatId => ({ externalChatId, target: { kind: "secretary" } })),
+        } }],
+      }));
+      return plugin.activate(context);
+    },
+  }, {}, false);
+  const policyField = async () => (await f.config(accountId)).fields.find(field => field.key === "groupSenderPolicy");
+  assert.equal((await policyField())?.value, "allowlist");
+  await f.call("channel.config.save", { accountId, enabled: true, secrets: { appToken, botToken } });
+  await f.call("channel.auth.action", { accountId, action: "test" });
+  await f.call("channel.pairing.manage", { accountId, action: "addSender", senderId: "UPAIRED" });
+
+  const event = (id: number, user: string, text: string, fields: object = {}) => frame(f.current(), {
+    type: "events_api", envelope_id: "policy-" + id, payload: { type: "event_callback", team_id: "TOWNER",
+      event: { type: "app_mention", channel, ts: "1700000000.00000" + id, user, text, ...fields } },
+  });
+  event(1, "UOUTSIDE", "<@UBOT> blocked", { files: [{ name: "blocked.png", url_private_download: f.apiBaseUrl + "/blocked-media" }] });
+  event(2, "UPAIRED", "<@UBOT> paired group");
+  await until(() => f.inbound.some(row => row.text === "paired group"));
+  assert.deepEqual(f.inbound.map(({ senderId, text }) => [senderId, text]), [["UPAIRED", "paired group"]]);
+  assert.ok(!f.requests.some(({ url }) => url.pathname === "/blocked-media"));
+
+  event(3, "UOUTSIDE", "bound DM", { type: "message", channel: dm });
+  await until(() => f.inbound.some(row => row.externalChatId === dm && row.text === "bound DM"));
+  await assert.rejects(f.call("channel.config.save", { accountId, fields: { unknownField: true } }), { code: "INVALID_ARGUMENT" });
+  await f.call("channel.config.save", { accountId, fields: { groupSenderPolicy: "any" } });
+  const field = await policyField();
+  assert.deepEqual([field?.kind, field?.value], ["select", "any"]);
+  event(4, "UOUTSIDE", "<@UBOT> open group");
+  await until(() => f.inbound.some(row => row.text === "open group"));
+  assert.deepEqual(f.inbound.map(({ senderId, text }) => [senderId, text]), [
+    ["UPAIRED", "paired group"], ["UOUTSIDE", "bound DM"], ["UOUTSIDE", "open group"],
+  ]);
+  assert.equal(f.upgrades.length, 1);
 });
 
 test("Slack preserves arrival order during a slow download without blocking a different chat", async t => {

@@ -10,6 +10,8 @@ import { ensureDir, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
 import { linkLoginFile } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord, asString, ZCODE_TARGET_ID, zcodeEnv } from "./shared.js";
 
+const sharedLoginFiles = ["provider_config.json", "credentials.json", "config.json"];
+
 export async function zcodeLocation({ installation, harnessDir, identityProfileDir }: HarnessLocationOptions): Promise<HarnessLocation> {
   if (!installation || installation.targetId !== ZCODE_TARGET_ID) {
     throw invalidArgument("Expected a ZCode installation.");
@@ -33,7 +35,9 @@ export async function zcodeLocation({ installation, harnessDir, identityProfileD
       stateDir: harnessDir,
       cacheDir: join(harnessDir, "cache"),
       tempDir,
-      ...(identityProfileDir && resolve(harnessDir) !== resolve(identityProfileDir) && { accountDir: identityProfileDir }),
+      ...(identityProfileDir && resolve(harnessDir) !== resolve(identityProfileDir) && {
+        accountDir: identityProfileDir, accountWritableFiles: sharedLoginFiles.map(name => ".zcode/v2/" + name),
+      }),
       env: {
         HOME: harnessDir,
         ...(process.platform === "win32" && { USERPROFILE: harnessDir }),
@@ -83,7 +87,7 @@ export async function shareZcodeLogin({ nativeDir, harnessDir, identityProfileDi
   const targetBase = join(harnessDir, ".zcode");
   await prepareZcodeProfile(targetBase);
   await ensureProfileDirectory(join(targetBase, "v2"));
-  for (const name of ["provider_config.json", "credentials.json", "config.json"]) {
+  for (const name of sharedLoginFiles) {
     const source = join(sourceBase, "v2", name);
     const target = join(targetBase, "v2", name);
     if (source !== target && (await optionalStat(source, true))?.isFile()) {

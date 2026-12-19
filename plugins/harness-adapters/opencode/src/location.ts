@@ -25,7 +25,9 @@ export async function openCodeLocation({ installation, harnessDir, identityProfi
   const configDir = join(harnessDir, "config"), dataDir = join(harnessDir, "data"), stateDir = join(harnessDir, "state"),
     cacheDir = join(harnessDir, "cache"), tempDir = join(harnessDir, "tmp");
   return { nativeDir, environment: { configDir, dataDir, stateDir, cacheDir, tempDir,
-    ...(identityProfileDir && resolve(harnessDir) !== resolve(identityProfileDir) && { accountDir: identityProfileDir }),
+    ...(identityProfileDir && resolve(harnessDir) !== resolve(identityProfileDir) && {
+      accountDir: identityProfileDir, accountWritableFiles: ["data/opencode/auth.json"],
+    }),
     env: { HOME: home, XDG_CONFIG_HOME: configDir, XDG_DATA_HOME: dataDir,
       XDG_STATE_HOME: stateDir, XDG_CACHE_HOME: cacheDir, TMPDIR: tempDir } } };
 }

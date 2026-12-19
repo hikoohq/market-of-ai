@@ -18,6 +18,7 @@ const mainApp = "hikoo.as-ai-has-written";
 const id = z.string().trim().min(1).max(300);
 const label = z.string().trim().max(120).optional();
 const pairedSender = z.object({ senderId: id, label, privateChatId: id.optional() });
+const groupSenderPolicy = z.enum(["allowlist", "any"]);
 
 export interface SocketInbound {
   chatId: string;
@@ -68,12 +69,17 @@ function socketSchemas(chatId: z.ZodType<string>) {
   const configSchema = z.object({
     specVersion: z.literal("1"), enabled: z.boolean(),
     bindings: bindingSchemas.storedBindingsSchema, allowedSenders: z.array(pairedSender).default([]),
+    groupSenderPolicy: groupSenderPolicy.default("allowlist"),
   });
   return { bindingSchemas, configSchema };
 }
 
 type SocketConfig = z.infer<ReturnType<typeof socketSchemas>["configSchema"]>;
-type SaveCredentials = { enabled?: boolean; secrets?: Record<string, string | null> };
+type SaveCredentials = {
+  enabled?: boolean;
+  fields?: { groupSenderPolicy?: z.infer<typeof groupSenderPolicy> };
+  secrets?: Record<string, string | null>;
+};
 
 export function socketDeliverySchema(chatId: z.ZodType<string>) {
   return z.object({ externalChatId: chatId, text: z.string(), replyToExternalId: id.optional(), attachments: channelAttachmentsSchema.optional() });
@@ -85,12 +91,15 @@ export function createSocketChannel<C extends Credentials, D extends ChannelDeli
   const keys = Object.keys(credentials);
   const secrets = z.strictObject(Object.fromEntries(keys.map(key =>
     [key, (credentials[key].schema ?? z.string().trim().min(1).max(4096)).nullable().optional()])));
-  const configSave = z.object({ enabled: z.boolean().optional(), fields: z.strictObject({}).optional(), secrets: secrets.optional() });
+  const configSave = z.object({
+    enabled: z.boolean().optional(), fields: z.strictObject({ groupSenderPolicy: groupSenderPolicy.optional() }).optional(),
+    secrets: secrets.optional(),
+  });
   const pairing = channelPairingInputSchema({ senderId: id, label, privateChatId: chatId.optional() });
   return definePlugin(manifest, async (context, kit) => {
     const provider = await channelProvider(context, kit, {
       name: adapter.name, displayName, credentials: keys, bindingSchemas, schema: configSchema,
-      config: { specVersion: "1", enabled: false, bindings: [], allowedSenders: [] },
+      config: { specVersion: "1", enabled: false, bindings: [], allowedSenders: [], groupSenderPolicy: "allowlist" },
       create: account => new SocketAccountService(context, kit.events, account, adapter),
     });
     return { methods: kit.rpc({
@@ -157,15 +166,21 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
 
   async configuration(): Promise<ProviderConfiguration> {
     const { account, adapter } = this;
+    const { config } = account;
     return {
       pluginId: adapter.manifest.id, displayName: adapter.displayName, nodeId: "local",
-      ...this.connection, enabled: account.config.enabled, bindings: account.config.bindings,
-      fields: await Promise.all(Object.entries(adapter.credentials).map(async ([key, field]) => ({
-        key, kind: "secret" as const, label: field.label, required: field.required !== false,
-        description: field.description, configured: await this.vault(() => account.vault.configured(key)),
-      }))),
+      ...this.connection, enabled: config.enabled, bindings: config.bindings,
+      fields: [
+        ...await Promise.all(Object.entries(adapter.credentials).map(async ([key, field]) => ({
+          key, kind: "secret" as const, label: field.label, required: field.required !== false,
+          description: field.description, configured: await this.vault(() => account.vault.configured(key)),
+        }))),
+        { key: "groupSenderPolicy", label: "群聊发件人", kind: "select", value: config.groupSenderPolicy, options: [
+          { value: "allowlist", label: "仅白名单成员（推荐）" }, { value: "any", label: "群内任意成员" },
+        ] },
+      ],
       authFlow: { mode: "token", status: this.connection.state }, actions: ["test"],
-      pairing: { ...this.pairing.current, allowlist: account.config.allowedSenders },
+      pairing: { ...this.pairing.current, allowlist: config.allowedSenders },
     };
   }
 
@@ -238,7 +253,7 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
     return this.changes.run(async () => { await this.stop(); await this.start(); });
   }
 
-  save({ enabled, secrets }: SaveCredentials) {
+  save({ enabled, fields, secrets }: SaveCredentials) {
     return this.changes.run(async () => {
       const config = this.account.config;
       const updates = Object.entries(secrets ?? {});
@@ -247,6 +262,7 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
       const configured = this.checkCredentials(next);
       if (enabled === true && !configured) throw failedPrecondition("启用渠道前须配置 Vault 凭据。");
       const on = (enabled ?? config.enabled) && configured;
+      const policy = fields?.groupSenderPolicy ?? config.groupSenderPolicy;
       const rotate = updates.length > 0 || on !== config.enabled;
       if (rotate) await this.stop();
       const applied: string[] = [];
@@ -255,7 +271,9 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
           await this.writeSecret(key, value);
           applied.push(key);
         }
-        if (on !== config.enabled) await this.account.saveConfig({ ...config, enabled: on });
+        if (on !== config.enabled || policy !== config.groupSenderPolicy) {
+          await this.account.saveConfig({ ...config, enabled: on, groupSenderPolicy: policy });
+        }
       } catch (error) {
         await Promise.all(applied.map(key => this.writeSecret(key, previous[key as keyof C & string] ?? null)));
         throw error;
@@ -397,6 +415,8 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
         });
       }
       if (command) return;
+      const { groupSenderPolicy, allowedSenders } = this.account.config;
+      if (!privateChat && groupSenderPolicy !== "any" && !allowedSenders.some(row => row.senderId === senderId)) return;
       if (signal.aborted || !this.bindings.find(chatId) || !this.context.host.listCapabilityProviders(CHANNEL_BRIDGE_CAPABILITY)
         .some(({ pluginId }) => pluginId === mainApp)) return;
       const media = await loadMedia?.();

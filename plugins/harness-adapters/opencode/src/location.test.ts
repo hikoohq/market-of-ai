@@ -163,6 +163,7 @@ createServer(async (req, res) => {
   await mkdir(join(account, "data", "opencode"), { recursive: true });
   await writeFile(shared, '{"seed":true}');
   const { environment } = await adapter.resolveLocation({ installation, harnessDir, identityProfileDir: account });
+  assert.deepEqual([environment.accountDir, environment.accountWritableFiles], [account, ["data/opencode/auth.json"]]);
   const session = await adapter.openSession({
     entryPath, cwd: root, action: "new", model: "prov/m1", systemPrompt: "sys", reasoningEffort: "high", environment,
   });

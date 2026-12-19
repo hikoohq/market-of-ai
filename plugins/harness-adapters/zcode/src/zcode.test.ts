@@ -134,6 +134,7 @@ test("ZCode supplies the managed account directory for credentials linked into a
   const { nativeDir, environment } = await adapter.resolveLocation({ installation, harnessDir, identityProfileDir });
   await adapter.shareLogin({ installation, nativeDir, harnessDir, identityProfileDir });
   assert.equal(environment.accountDir, identityProfileDir);
+  assert.deepEqual(environment.accountWritableFiles, [".zcode/v2/provider_config.json", ".zcode/v2/credentials.json", ".zcode/v2/config.json"]);
   const linkedCredentials = join(harnessDir, ".zcode", "v2", "credentials.json");
   assert.equal(await realpath(linkedCredentials), credentials);
   await writeFile(linkedCredentials, '{"token":"refreshed"}');

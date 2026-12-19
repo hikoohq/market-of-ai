@@ -47,6 +47,7 @@ test("DingTalk Stream renews tickets, ACKs robot messages and uses session repli
   await f.call("channel.auth.action", { action: "test" });
   await f.bind(group);
   await f.bind(dm);
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: "staff01", privateChatId: dm });
   const down = (type: string, topic: string, messageId: string, body: object) => frame(f.current(),
     { specVersion: "1.0", type, headers: { messageId, topic, contentType: "application/json" }, data: JSON.stringify(body) });
   const robot = (id: string, fields: object = {}) => down("CALLBACK", topic, "envelope-" + id, {
@@ -135,6 +136,7 @@ test("DingTalk downloads rich images, voice and files, sends media via OpenAPI a
   await f.activate(createDingtalkPlugin({ apiBaseUrl: f.apiBaseUrl, gatewayUrl: f.gatewayUrl, webhookBaseUrl: f.apiBaseUrl }), { clientId, clientSecret });
   await f.call("channel.auth.action", { action: "test" });
   await f.bind(group);
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: "staff01" });
   const inbound = (msgtype: string, content: object, id = msgtype, from = group.slice(6)) => frame(f.current(), {
     specVersion: "1.0", type: "CALLBACK", headers: { messageId: id, topic },
     data: JSON.stringify({ msgId: id, conversationType: "2", conversationId: from, senderStaffId: "staff01", robotCode: clientId, msgtype, content,
