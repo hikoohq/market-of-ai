@@ -31,7 +31,7 @@ import {
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, isPathWithin, quitMacApp, runProcess, SerialQueue } from "@hikoo-core/ai-tide-core";
-import { BaseHarnessAdapter, adapterMethods, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
+import { BaseHarnessAdapter, adapterMethods, effectiveSessionPermissionMode, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import {
   ANTIGRAVITY_BUNDLE_ID,
   ANTIGRAVITY_TARGET_ID,
@@ -61,7 +61,8 @@ const ANTIGRAVITY_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapab
   detect: true,
   launch: true,
   resume: true,
-  interrupt: false,
+  interrupt: true,
+  permissionModes: ["read-only", "edits", "full-access"],
   history: true,
   mcp: false,
   skills: true,
@@ -307,6 +308,8 @@ export class AntigravityDesktopAdapter extends BaseHarnessAdapter implements Har
       options.environment?.env?.ANTIGRAVITY_APP_DATA_DIR?.trim() || isolatedAntigravityDataDir(this.homeDir),
       undefined,
       this.steerConfirmationMs,
+      undefined,
+      effectiveSessionPermissionMode(options),
     );
   }
 

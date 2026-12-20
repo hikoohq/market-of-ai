@@ -9,7 +9,8 @@ import {
 import { JsonRpcPeer, LineTransport, spawnOwned, stopOwned } from "@hikoo-core/ai-tide-core";
 import {
   acpCommandsUpdate, buildSessionMetrics, extractAcpPromptUsage, extractAcpUsageUpdate, extractServedModel,
-  cachedFileSize, mergeSessionMetrics, pageHistory, type AcpUsageUpdate,
+  cachedFileSize, createActivityWatchdog, DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS, mergeSessionMetrics, pageHistory, readAcpPermissionOptions,
+  type AcpSessionOpenOptions, type AcpUsageUpdate, type ActivityWatchdog,
 } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord, asString, KIMI_TARGET_ID } from "./shared.js";
 
@@ -94,7 +95,9 @@ export class KimiAcpSession implements HarnessSession {
     messageId: string;
     text: string[];
     tools: Map<string, ToolPart>;
+    toolCallNames: Map<string, string>;
     response: Promise<unknown>;
+    watchdog: ActivityWatchdog;
     cancellation?: Promise<void>;
     firstDeltaAt?: number;
     lastDeltaAt?: number;
@@ -110,6 +113,7 @@ export class KimiAcpSession implements HarnessSession {
   private metricsPendingMessageId?: string;
   private commands?: readonly HarnessNativeCommand[];
   private readonly approvePermissionOnce?: (params: Record<string, unknown>) => boolean;
+  private readonly idleTimeoutMs: number;
   private readonly cleanup?: () => Promise<void>;
   private cleanupOnce?: Promise<void>;
   private readonly readFileSize: () => Promise<number | null>;
@@ -124,12 +128,15 @@ export class KimiAcpSession implements HarnessSession {
       configOptions?: unknown;
       initialUsage?: AcpUsageUpdate;
       initialCommands?: readonly HarnessNativeCommand[];
+      idleTimeoutMs?: number;
+      permissionPolicy?: AcpSessionOpenOptions["permissionPolicy"];
       approvePermissionOnce?: (params: Record<string, unknown>) => boolean;
       cleanup?: () => Promise<void>;
       locateFile?: () => Promise<string | undefined>;
     },
   ) {
     this.approvePermissionOnce = options?.approvePermissionOnce;
+    this.idleTimeoutMs = options?.idleTimeoutMs ?? DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS;
     this.cleanup = options?.cleanup;
     this.readFileSize = cachedFileSize(() => options?.locateFile?.() ?? Promise.resolve(undefined));
     this.servedModel = options?.model;
@@ -143,14 +150,15 @@ export class KimiAcpSession implements HarnessSession {
     connection.peer.onNotification("session/update", (params) => {
       if (params.sessionId !== this.nativeSessionId) return;
       const update = asRecord(params.update);
-      if (!update) return;
+      const type = asString(update?.sessionUpdate);
+      if (!update || !type) return;
+      if (!this.activeTurn?.cancellation && !this.closing) this.activeTurn?.watchdog.touch();
       const commands = acpCommandsUpdate(update);
       if (commands) {
         this.commands = commands;
         this.emit({ type: "commands", commands });
         return;
       }
-      const type = update.sessionUpdate;
       if (type === "config_option_update") {
         this.updateModel(update.configOptions);
         return;
@@ -187,6 +195,9 @@ export class KimiAcpSession implements HarnessSession {
       } else if (type === "tool_call" || type === "tool_call_update") {
         const callId = asString(update.toolCallId);
         if (!callId) return;
+        const name = asString(update.name) ?? asString(asRecord(update._meta)?.toolName) ??
+          this.activeTurn.toolCallNames.get(callId) ?? asString(update.title);
+        if (name) this.activeTurn.toolCallNames.set(callId, name);
         const prev = this.activeTurn.tools.get(callId);
         const tool: ToolPart = {
           type: "tool",
@@ -203,13 +214,23 @@ export class KimiAcpSession implements HarnessSession {
       }
     });
     connection.peer.onRequest("session/request_permission", (params) => {
-      const options = Array.isArray(params.options) ? params.options : [];
-      const allow = Boolean(this.activeTurn) && this.approvePermissionOnce?.(params) === true;
-      const choice = options.map(asRecord).find((opt) => opt?.kind === (allow ? "allow_once" : "reject_once"));
-      const optionId = asString(choice?.optionId);
+      const turn = this.activeTurn;
+      if (!turn || turn.cancellation || this.closing || (params.sessionId != null && params.sessionId !== this.nativeSessionId)) {
+        return { outcome: { outcome: "cancelled" } };
+      }
+      const choices = readAcpPermissionOptions(params.options);
+      if (!choices.length) return { outcome: { outcome: "cancelled" } };
+      if (params.sessionId === this.nativeSessionId) turn.watchdog.touch();
+      const call = asRecord(params.toolCall);
+      const callId = asString(call?.toolCallId);
+      const trackedName = callId ? turn.toolCallNames.get(callId) : undefined;
+      const enriched = call && trackedName && !asString(call.name) ? { ...params, toolCall: { ...call, name: trackedName } } : params;
+      const allow = options?.permissionPolicy === "allow-once" || this.approvePermissionOnce?.(enriched) === true;
+      const optionId = choices.find(choice => choice.kind === (allow ? "allow_once" : "reject_once"))?.optionId;
       return { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } };
     });
     connection.peer.onClose((error) => {
+      this.activeTurn?.watchdog.clear();
       this.flushMetrics();
       void this.runCleanup();
       this.emit({ type: "session-closed", reason: this.closing ? undefined : error?.message ?? "Kimi ACP disconnected." });
@@ -299,14 +320,22 @@ export class KimiAcpSession implements HarnessSession {
     const messageId = options.messageId ?? randomUUID();
     const prompt = this.firstTurnSystemPrompt ? `[System Instructions]\n${this.firstTurnSystemPrompt}\n\n${userText}` : userText;
     this.transcript.push({ id: `user-${messageId}`, role: "user", createdAt: new Date().toISOString(), parts: [{ type: "text", text: userText }] });
+    const request = this.connection.peer.call("session/prompt", {
+      sessionId: this.nativeSessionId,
+      prompt: [{ type: "text", text: prompt }],
+    }, 0);
+    let rejectIdle!: (error: Error) => void;
+    const idle = new Promise<never>((_, reject) => { rejectIdle = reject; });
+    const watchdog = createActivityWatchdog(this.idleTimeoutMs, () => rejectIdle(timeoutError(
+      `Kimi ACP prompt timed out after ${this.idleTimeoutMs} ms without session activity.`, { method: "session/prompt" },
+    )));
     const turn: NonNullable<KimiAcpSession["activeTurn"]> = {
       messageId,
       text: [],
       tools: new Map<string, ToolPart>(),
-      response: this.connection.peer.call("session/prompt", {
-        sessionId: this.nativeSessionId,
-        prompt: [{ type: "text", text: prompt }],
-      }, 900_000),
+      toolCallNames: new Map(),
+      watchdog,
+      response: Promise.race([request, idle]).finally(watchdog.clear),
     };
     this.activeTurn = turn;
     const onAbort = () => { void this.interrupt().catch(() => {}); };
@@ -373,16 +402,20 @@ export class KimiAcpSession implements HarnessSession {
       this.emit(error ? { type: "turn-failed", messageId, error } : { type: "turn-completed", result });
       return result;
     } catch (error) {
-      if (this.firstTurnSystemPrompt && isVortexError(error) && error.code === "TIMEOUT") {
-        await this.close().catch(() => undefined);
-      } else if (turn.firstDeltaAt !== undefined || turn.tools.size > 0) {
+      const timedOut = isVortexError(error) && error.code === "TIMEOUT";
+      if (!timedOut && (turn.firstDeltaAt !== undefined || turn.tools.size > 0)) {
         // Agent output confirms that the prompt reached the session even if the RPC later failed.
         this.firstTurnSystemPrompt = undefined;
       }
       this.flushMetrics();
       this.emit({ type: "turn-failed", messageId, error: error instanceof Error ? error.message : String(error) });
+      if (timedOut) {
+        await this.connection.stop();
+        await this.runCleanup();
+      }
       throw error;
     } finally {
+      watchdog.clear();
       options.signal?.removeEventListener("abort", onAbort);
       this.activeTurn = undefined;
     }
@@ -402,6 +435,7 @@ export class KimiAcpSession implements HarnessSession {
     const turn = this.activeTurn;
     if (!turn || this.closing || this.connection.peer.isClosed) return;
     return turn.cancellation ??= (async () => {
+      turn.watchdog.clear();
       this.connection.peer.notify("session/cancel", { sessionId: this.nativeSessionId });
       let timer: NodeJS.Timeout | undefined;
       try {
@@ -412,6 +446,9 @@ export class KimiAcpSession implements HarnessSession {
             timer.unref();
           }),
         ]);
+      } catch (error) {
+        await this.connection.stop();
+        throw error;
       } finally {
         clearTimeout(timer);
       }
@@ -432,6 +469,7 @@ export class KimiAcpSession implements HarnessSession {
   }
 
   close() {
+    this.activeTurn?.watchdog.clear();
     return this.closing ??= (async () => {
       try {
         if (!this.connection.peer.isClosed && this.connection.closeSession) {

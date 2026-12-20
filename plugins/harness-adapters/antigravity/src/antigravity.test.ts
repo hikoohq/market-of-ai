@@ -441,6 +441,8 @@ test("Antigravity attributes a scoped quota error to the latest model and preser
       connected: true,
       async start() {},
       async ensureDesktopSetup() { return { conflictedChannels: new Set() }; },
+      registerManagedSession() {},
+      unregisterManagedSession() {},
       unregisterMcp() {},
       async callBridge(method: string, params: { prompt?: string; text?: string; offset?: number; statOnly?: boolean;
         turnInput?: AntigravityTurnInput; turnPayload: string; turnInputSeen: boolean }) {
@@ -579,6 +581,123 @@ test("Antigravity warns once when ask_question stalls and cleans up on completio
     { id: "r1", type: "PLANNER_RESPONSE", status: "DONE", content: "done" }]);
   t.mock.timers.tick(1_000);
   runState = "RUN_STATE_IDLE"; await turn; await delay(50); assert.equal(notices.length, 1);
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+for (const action of ["new", "resume"]) {
+  test(`Antigravity interrupts a pending ${action} submission without binding its late response`, { timeout: 5_000 }, async t => {
+    const original = deferred<{ conversationId: string; submitted: boolean }>();
+    const posted = deferred<void>(), polling = deferred<void>();
+    const calls: string[] = [];
+    const host = { connected: true, registerManagedSession() {}, unregisterManagedSession() {},
+      async callBridge(method: string, params: { prompt?: string; text?: string; statOnly?: boolean }) {
+        if (method === "conversation.create" || method === "conversation.send") {
+          calls.push(method);
+          if ((params.prompt ?? params.text) === "first") {
+            posted.resolve();
+            return original.promise;
+          }
+          return { conversationId: "next", submitted: true };
+        }
+        if (method === "conversation.get") return { state: { runState: "RUN_STATE_RUNNING" } };
+        if (method === "conversation.transcript" && !params.statOnly) polling.resolve();
+        return { size: 0 };
+      },
+    } as unknown as AntigravityBridgeHost;
+    const session = new AntigravityDesktopSession(host, action === "resume" ? "resumed" : null, undefined,
+      undefined, 1, undefined, undefined, undefined, undefined, undefined, "read-only");
+    t.after(() => session.close());
+    const bound: string[] = [];
+    session.onNativeSession(id => bound.push(id));
+    const first = assert.rejects(session.send("first"), {
+      code: "UNAVAILABLE", details: { code: "DELIVERY_UNCONFIRMED", deliveryUncertain: true },
+    });
+    await posted.promise;
+    await session.interrupt();
+    await first;
+    const next = session.send("next");
+    await polling.promise;
+    if (action === "new") original.resolve({ conversationId: "late", submitted: true });
+    else original.reject(new Error("old bridge reply"));
+    await session.interrupt();
+    assert.equal((await next).accepted, true);
+    assert.equal(session.nativeSessionId, action === "new" ? "next" : "resumed");
+    assert.deepEqual(bound, action === "new" ? ["next"] : []);
+    assert.deepEqual(calls, new Array(2).fill(action === "new" ? "conversation.create" : "conversation.send"));
+  });
+}
+
+test("Antigravity preserves NOT_SENT before submission and on explicit refusal", { timeout: 5_000 }, async t => {
+  const cursor = deferred<{ size: number }>(), reading = deferred<void>();
+  const submit = t.mock.fn(() => ({ submitted: false }));
+  let hold = true;
+  const host = { connected: true, unregisterMcp() {},
+    async callBridge(method: string) {
+      if (method === "conversation.send") return submit();
+      if (method === "conversation.transcript" && hold) {
+        hold = false;
+        reading.resolve();
+        return cursor.promise;
+      }
+      return { size: 0 };
+    },
+  } as unknown as AntigravityBridgeHost;
+  const session = new AntigravityDesktopSession(host, "resumed", undefined, undefined, 60_000);
+  t.after(() => session.close());
+  const notSent = { code: "UNAVAILABLE", details: { code: "NOT_SENT" } };
+  const first = assert.rejects(session.send("first"), notSent);
+  await reading.promise;
+  await session.interrupt();
+  await first;
+  assert.equal(submit.mock.callCount(), 0);
+  cursor.resolve({ size: 0 });
+  await assert.rejects(session.send("next"), notSent);
+  assert.equal(submit.mock.callCount(), 1);
+});
+
+test("Antigravity drops a steer whose turn ended while its transcript cursor was pending", { timeout: 5_000 }, async t => {
+  const cursor = deferred<{ size: number }>(), steering = deferred<void>();
+  const firstPoll = deferred<void>(), nextPoll = deferred<void>();
+  let statCalls = 0;
+  const submitted: string[] = [];
+  const host = { connected: true, unregisterMcp() {},
+    async callBridge(method: string, params: { text: string; statOnly?: boolean }) {
+      if (method === "conversation.get") return { state: { runState: "RUN_STATE_RUNNING" } };
+      if (method === "conversation.send") {
+        submitted.push(params.text);
+        return { submitted: true };
+      }
+      if (method === "conversation.transcript") {
+        if (params.statOnly && ++statCalls === 2) {
+          steering.resolve();
+          return cursor.promise;
+        }
+        if (!params.statOnly) (submitted.length === 1 ? firstPoll : nextPoll).resolve();
+      }
+      return { size: 0 };
+    },
+  } as unknown as AntigravityBridgeHost;
+  const session = new AntigravityDesktopSession(host, "resumed", undefined, undefined, 1);
+  t.after(() => session.close());
+  const first = session.send("first");
+  await firstPoll.promise;
+  const stale = session.steer("old steer");
+  await steering.promise;
+  await session.interrupt();
+  assert.equal((await first).accepted, true);
+  const next = session.send("next");
+  await nextPoll.promise;
+  cursor.resolve({ size: 0 });
+  assert.deepEqual(await stale, { accepted: false, outcome: "not-sent", reason: "STEER_TURN_ENDED" });
+  assert.deepEqual(submitted, ["first", "next"]);
+  await session.interrupt();
+  assert.equal((await next).accepted, true);
 });
 
 test("a native steer can take over a live send before its final reply", { timeout: 5_000 }, async t => {

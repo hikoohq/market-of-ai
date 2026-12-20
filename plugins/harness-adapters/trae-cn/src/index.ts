@@ -30,6 +30,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions, effectiveSessionPermissionMode,
   discoverStandardNativeAssets, gatewayBaseUrl, mountHarnessSkills, adapterMethods, connectAcpStdio, isConfiguredAcpMcpPermission, linkLoginFile, listAcpNativeSessions,
   mergeNativeSessionLists, openAcpSession, readAcpHistory, serveHarnessAdapter,
   prepareStandardCliTuiLaunch,
@@ -54,6 +55,7 @@ const TRAE_WIRE_APIS: Record<GatewayProtocol, string> = {
 };
 
 const TRAE_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "edits", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "ga",
@@ -251,6 +253,9 @@ export class TraeAdapter implements HarnessAdapter {
     const targetModel = resolveTargetModel(options);
     const endpoint = options.modelEndpoint;
     const args = interactive ? [] : ["acp", "serve"];
+    const permission = effectiveSessionPermissionMode(options);
+    const sandbox = { inherit: undefined, "read-only": "read-only", edits: "workspace-write", "full-access": "danger-full-access" }[permission];
+    if (sandbox) args.push("--sandbox", sandbox);
 
     if (endpoint) {
       const protocol: GatewayProtocol = endpoint.protocol ?? "openai-chat";
@@ -319,9 +324,6 @@ export class TraeAdapter implements HarnessAdapter {
         { code: "TUI_MCP_UNSUPPORTED" });
     const { plan: { env, args } } = await this.prepareLaunchInternal(options, true);
     if (options.nativeSessionId) args.push("--resume=" + options.nativeSessionId);
-    const permission = options.permissionMode ?? "inherit";
-    const sandbox = { inherit: undefined, "read-only": "read-only", edits: "workspace-write", "full-access": "danger-full-access" }[permission];
-    if (sandbox) args.push("--sandbox", sandbox);
     for (const dir of options.extraDirs ?? []) args.push("--add-dir", resolve(options.cwd, dir));
     return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.TRAE_HOME ?? nativeTraeHome(), "skills") });
   }
@@ -351,7 +353,7 @@ export class TraeAdapter implements HarnessAdapter {
       model: resolveTargetModel(options),
       reasoningEffort: options.reasoningEffort,
       usingGateway: Boolean(options.modelEndpoint),
-      approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configuredMcpServers),
+      ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configuredMcpServers)),
       locateFile: async nativeId => {
         if (knownRollout && nativeId === options.nativeSessionId) {
           if ((await lstat(knownRollout).catch(() => undefined))?.isFile()) return knownRollout;

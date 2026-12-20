@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { failedPrecondition, unavailable, type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
-import { captureAcpCommands } from "@hikoo-core/ai-tide-core/adapter";
+import { acpSessionPermissions, captureAcpCommands, effectiveSessionPermissionMode, isConfiguredAcpMcpPermission } from "@hikoo-core/ai-tide-core/adapter";
+import { openCodeHostMcpNames } from "../launch.js";
 import { asRecord, asString, openCodeEnv } from "../shared.js";
 import { connectOpenCodeAcp } from "./connection.js";
 import { isMissingOpenCodeSession, listOpenCodeV2Sessions, openCodeSessionId, readOpenCodeV2History, waitForOpenCodeMigration } from "./history.js";
@@ -62,9 +63,17 @@ export class OpenCodeV2 {
         }
         throw error;
       }
+      const mode = effectiveSessionPermissionMode(options);
+      const hostMcpNames = new Set(openCodeHostMcpNames(options));
+      const approveHostMcp = mode === "read-only" || mode === "edits" ? (request: Record<string, unknown>) => {
+        if (isConfiguredAcpMcpPermission(request, hostMcpNames)) return true;
+        const call = asRecord(request.toolCall);
+        const name = asString(call?.name) ?? asString(asRecord(call?._meta)?.toolName) ?? asString(call?.title);
+        return Boolean(name && [...hostMcpNames].some(server => name.startsWith(`${server}_`) && name.length > server.length + 1));
+      } : undefined;
       return new OpenCodeAcpSession(connection, nativeSessionId, {
         entryPath: plan.command, cwd: plan.cwd, environment: options.environment, nativeSessionId,
-      }, configOptions, plan.env, commands.read(nativeSessionId, attached));
+      }, configOptions, plan.env, commands.read(nativeSessionId, attached), acpSessionPermissions(options, approveHostMcp));
     } catch (error) {
       await connection.stop();
       throw error;

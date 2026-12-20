@@ -33,6 +33,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions,
   discoverStandardNativeAssets, gatewayBaseUrl, manualQuotaReader, mountHarnessSkills, reserveGatewayProfile, adapterMethods, commonCliExtraDirs, connectAcpStdio, isConfiguredAcpMcpPermission, listAcpNativeSessions,
   openAcpSession, readAcpHistory, serveHarnessAdapter, BaseHarnessAdapter,
   composeTuiCleanups, prepareStandardCliTuiLaunch,
@@ -53,6 +54,7 @@ const AUTH_METHODS: string[] = ["xai.api_key", "cached_token"];
 const AUTH_ENV = "XAI_API_KEY";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "ga",
@@ -375,7 +377,7 @@ export class GrokAdapter extends BaseHarnessAdapter implements HarnessAdapter {
         model: options.model && !options.modelEndpoint ? { model: options.model } : undefined,
         reasoningEffort: options.reasoningEffort,
         usingGateway: Boolean(options.modelEndpoint),
-        approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
+        ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configured)),
       });
     } catch (error) {
       await connection.stop();

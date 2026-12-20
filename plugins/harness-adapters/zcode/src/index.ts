@@ -35,7 +35,8 @@ import {
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, findPathExecutables, isExecutableFile, isPathWithin, quitMacApp, runProcess } from "@hikoo-core/ai-tide-core";
-import { adapterMethods, checkNativeSessionId, composeTuiCleanups, discoverStandardNativeAssets, mountHarnessSkills, pageHistory, serveHarnessAdapter, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
+import { adapterMethods, checkNativeSessionId, composeTuiCleanups, discoverStandardNativeAssets, effectiveSessionPermissionMode,
+  mountHarnessSkills, pageHistory, serveHarnessAdapter, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
 import { ZcodeAuthController } from "./auth.js";
 import { prepareZcodeProfile, shareZcodeLogin, zcodeLocation, zcodeLoginStatus } from "./location.js";
 import { connectZcodeAppServer } from "./protocol.js";
@@ -79,6 +80,7 @@ async function findZcodeDesktopApp(home: string, entryPath: string): Promise<str
 }
 
 const ZCODE_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "full-access"],
   openTui: true,
   tuiResume: false,
   openDesktop: process.platform === "darwin",
@@ -315,7 +317,9 @@ export class ZcodeAdapter implements HarnessAdapter {
           cleanups.push(restore);
         }
       }
-      return await prepareStandardCliTuiLaunch({ prepareOptions, env, skillMountDir: join(storage, "skills"), cleanups });
+      const mode = zcodePermissionMode(options);
+      return await prepareStandardCliTuiLaunch({ prepareOptions, env, args: mode ? ["--mode", mode] : [],
+        skillMountDir: join(storage, "skills"), cleanups });
     } catch (error) {
       await composeTuiCleanups(cleanups)?.().catch(() => undefined);
       throw error;
@@ -357,10 +361,11 @@ export class ZcodeAdapter implements HarnessAdapter {
       const workspace = { workspacePath: plan.cwd, workspaceKey: plan.cwd };
       const mcpServers = zcodeProtocolMcpServers(options.mcpServers);
       const resume = options.action === "resume" && Boolean(options.nativeSessionId?.trim());
+      const mode = zcodePermissionMode(options);
       const res = asRecord(
         resume
           ? await client.call("session/resume", { sessionId: options.nativeSessionId!.trim(), workspace, ...(mcpServers.length && { mcpServers }) })
-          : await client.call("session/create", { workspace, mode: "yolo", ...(mcpServers.length && { mcpServers }) }),
+          : await client.call("session/create", { workspace, mode: mode ?? "yolo", ...(mcpServers.length && { mcpServers }) }),
       );
       const sessionObj = asRecord(res?.session);
       const nativeSessionId = resume
@@ -368,6 +373,9 @@ export class ZcodeAdapter implements HarnessAdapter {
         : (asString(sessionObj?.sessionId) ?? asString(res?.sessionId));
       if (!nativeSessionId) {
         throw unavailable("ZCode did not return a sessionId.");
+      }
+      if (resume && mode && sessionObj?.mode !== mode) {
+        await client.call("session/setMode", { sessionId: nativeSessionId, mode });
       }
       await client.call("session/subscribe", {
         sessionId: nativeSessionId,
@@ -435,6 +443,11 @@ export class ZcodeAdapter implements HarnessAdapter {
 
 export function createZcodeAdapter(): ZcodeAdapter {
   return new ZcodeAdapter();
+}
+
+function zcodePermissionMode(options: HarnessSessionOptions) {
+  const mode = effectiveSessionPermissionMode(options);
+  return { inherit: undefined, "read-only": "plan", edits: undefined, "full-access": "yolo" }[mode];
 }
 
 export const zcodeAdapterPlugin: PluginModule = {

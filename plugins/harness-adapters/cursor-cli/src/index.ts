@@ -27,6 +27,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions, effectiveSessionPermissionMode,
   adapterMethods,
   commonCliExtraDirs,
   connectAcpStdio,
@@ -48,6 +49,7 @@ const BINARIES = ["cursor-agent", "agent"];
 const CLI_VERSION_RANGE = ">=2025.0.0";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "edits", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "ga",
@@ -305,6 +307,9 @@ export class CursorCliAdapter implements HarnessAdapter {
     }
     const env = cursorEnv(options.environment);
     const args = ["acp"];
+    const permission = effectiveSessionPermissionMode(options);
+    if (permission === "read-only") args.push("--mode", "plan");
+    if (permission === "full-access") args.push("--yolo");
     return { command: resolve(options.entryPath), args, cwd: resolve(options.cwd), env };
   }
 
@@ -315,8 +320,9 @@ export class CursorCliAdapter implements HarnessAdapter {
     if (options.nativeSessionId) args.push("--resume", options.nativeSessionId);
     const launchModel = resolveCursorLaunchModel(options.model, options.reasoningEffort);
     if (launchModel) args.push("--model", launchModel);
-    if (options.permissionMode === "read-only") args.push("--mode", "plan");
-    if (options.permissionMode === "full-access") args.push("--yolo");
+    const permission = effectiveSessionPermissionMode(options);
+    if (permission === "read-only") args.push("--mode", "plan");
+    if (permission === "full-access") args.push("--yolo");
     const cleanup = await prepareTuiMcpProfile(prepareOptions, join(env.HOME, ".cursor", "mcp.json"),
       "mcpServers");
     return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.HOME, ".cursor", "skills"),
@@ -350,7 +356,7 @@ export class CursorCliAdapter implements HarnessAdapter {
         extraDirs: options.extraDirs,
         model: launchModel ? { model: launchModel } : undefined,
         usingGateway: false,
-        approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
+        ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configured)),
       });
     } catch (error) {
       await connection.stop();

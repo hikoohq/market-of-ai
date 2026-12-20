@@ -101,10 +101,15 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   }
 });
 `, { mode: 0o755 });
-  const session = await createPiCliAdapter().openSession({ entryPath, cwd, action: "new", environment: { configDir: cwd, homeDir: cwd } });
-  t.after(() => session.close());
-  const legacy = await session.send("/verify");
+  const open = () => createPiCliAdapter().openSession({ entryPath, cwd, action: "new", environment: { configDir: cwd, homeDir: cwd } });
+  const legacySession = await open();
+  t.after(() => legacySession.close());
+  const legacy = await legacySession.send("/verify");
   assert.deepEqual([legacy.complete, legacy.text], [true, "Legacy reply"]);
+  assert.equal((await legacySession.status()).state, "exited");
+  await legacySession.close();
+  const session = await open();
+  t.after(() => session.close());
   assert.equal((await session.invokeCommand!("compact")).text, "Compacted");
   assert.equal((await session.send("/retry")).text, "Retried");
   assert.equal((await session.send("/reject")).error, "Legacy rejection");

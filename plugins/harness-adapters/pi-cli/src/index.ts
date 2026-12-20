@@ -38,6 +38,7 @@ import {
   adapterMethods,
   commonCliExtraDirs,
   discoverStandardNativeAssets,
+  effectiveSessionPermissionMode,
   gatewayBaseUrl,
   mountHarnessSkills,
   reserveGatewayProfile,
@@ -65,6 +66,7 @@ const BINARIES = ["pi"];
 const CLI_VERSION_RANGE = ">=0.40.0";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only"],
   openTui: true,
   tuiResume: true,
   releaseTier: "ga",
@@ -357,6 +359,7 @@ export class PiCliAdapter implements HarnessAdapter {
     await ensureDir(sessionsDir);
 
     const args = ["--mode", "rpc", "--agent-dir", agentDir, "--session-dir", sessionsDir];
+    if (effectiveSessionPermissionMode(options) === "read-only") args.push("--no-extensions", "--tools", "read,grep,find,ls");
     const model =
       options.model?.trim() ||
       endpoint?.defaultModelId?.trim() ||

@@ -269,7 +269,7 @@ test("kimi probe recognizes CLI, daimon bundle, and arbitrary Kimi.app paths", a
   assert.deepEqual([fromApp.available, fromApp.version, fromApp.entryPath, launch.command, launch.args], [true, "1.0.14", appBin, appBin, ["run"]]);
   assert.equal(fromApp.displayName, "Kimi (Kimi.app)");
   assert.deepEqual(fromApp.capabilities, { openTui: false, tuiResume: false, openDesktop: process.platform === "darwin",
-    openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [] });
+    openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [], permissionModes: [] });
   assert.equal(cli.capabilities?.identityLogin, true);
   assert.equal(fromApp.configDir, (await adapter.resolveLocation({ installation: fromApp })).nativeDir);
   assert.equal(fromApp.configDir, cli.configDir);
@@ -305,6 +305,7 @@ test("kimi probe recognizes CLI, daimon bundle, and arbitrary Kimi.app paths", a
   assert.equal(failed.reason, "VERSION_NOT_RECOGNIZED");
   assert.deepEqual([failed.capabilities?.openTui, failed.capabilities?.identityLogin, failed.capabilities?.supportedModelProtocols],
     [false, false, []]);
+  assert.deepEqual(failed.capabilities?.permissionModes, []);
   assert.deepEqual([bad.available, bad.reason], [false, "ENTRY_NOT_EXECUTABLE"]);
 });
 

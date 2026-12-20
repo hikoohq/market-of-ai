@@ -29,6 +29,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions,
   adapterMethods,
   commonCliExtraDirs,
   connectAcpStdio,
@@ -57,6 +58,7 @@ const BINARIES = ["vibe", "vibe-acp"];
 const CLI_VERSION_RANGE = ">=0.1.0";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
@@ -403,7 +405,7 @@ export class VibeCliAdapter implements HarnessAdapter {
         extraDirs: options.extraDirs,
         model: options.model?.trim() && !options.modelEndpoint ? { model: options.model.trim() } : undefined,
         usingGateway: Boolean(options.modelEndpoint),
-        approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
+        ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configured)),
       });
     } catch (error) {
       await connection.stop();

@@ -1,0 +1,224 @@
+import * as assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
+import { test, type TestContext } from "node:test";
+import { JsonRpcPeer, LineTransport } from "@hikoo-core/ai-tide-core";
+import type { HarnessTurnEvent } from "@hikoo-core/ai-law-contracts";
+import { AntigravityBridgeHost } from "./bridge-host.js";
+import { AntigravityDesktopAdapter } from "./index.js";
+import type { StdioMcpProxy } from "./mcp-proxy.js";
+
+async function tempDir(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "ag '-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
+
+async function hookCommand(configDir: string): Promise<string> {
+  const config = JSON.parse(await readFile(join(configDir, "hooks.json"), "utf8"));
+  const [preTool] = config["hikoo-approval-guard"].PreToolUse;
+  assert.equal(preTool.matcher, "*");
+  const [{ command, type, timeout }] = preTool.hooks;
+  assert.deepEqual([type, timeout], ["command", 5]);
+  return command;
+}
+
+async function runHook(command: string, input: string) {
+  const child = spawn("/bin/sh", ["-c", command], { stdio: ["pipe", "pipe", "pipe"] });
+  const result = Promise.all([once(child, "close"), text(child.stdout), text(child.stderr)]);
+  child.stdin.end(input);
+  const [exit, stdout, stderr] = await result;
+  assert.deepEqual(exit, [0, null]);
+  assert.equal(stderr, "");
+  return stdout;
+}
+
+const payload = (conversationId: string, name: string, args?: Record<string, unknown>) =>
+  JSON.stringify({ hookEventName: "PreToolUse", conversationId, toolCall: { name, args } });
+
+async function askHookSocket(path: string, input: string) {
+  const socket = connect(path);
+  const reply = text(socket);
+  socket.write(input + "\n");
+  return JSON.parse(await reply);
+}
+
+test("Antigravity hook preserves user hooks and only decides for managed conversations", { skip: process.platform === "win32" }, async t => {
+  const root = await tempDir(t), file = join(root, "hooks.json");
+  const existing = { "user-hook": { PostToolUse: [{ matcher: "write_file", hooks: [{ command: "true" }] }] } };
+  await writeFile(file, JSON.stringify(existing));
+  await chmod(file, 0o640);
+  const host = new AntigravityBridgeHost(root);
+  t.after(() => host.close());
+  await host.ensureDesktopSetup(root);
+  const command = await hookCommand(root);
+  const saved = await readFile(file, "utf8"), before = await stat(file);
+  await host.ensureDesktopSetup(root);
+  const after = await stat(file);
+  assert.equal(await readFile(file, "utf8"), saved);
+  assert.equal(after.ino, before.ino);
+  assert.equal(after.mode & 0o777, 0o640);
+  assert.deepEqual(JSON.parse(saved)["user-hook"], existing["user-hook"]);
+  assert.equal(await runHook(command, payload("managed", "run_command")), "{}\n");
+  assert.equal(await runHook(command, "not JSON"), "{}\n");
+
+  await host.start();
+  assert.equal((await stat(host.hookSocketPath)).mode & 0o777, 0o600);
+  assert.equal(await runHook(command, payload("user-session", "ask_question")), "{}\n");
+  assert.equal(await runHook(command, payload("", "run_command")), "{}\n");
+  for (const [mode, name, decision] of [
+    ["read-only", "read_file", "allow"], ["read-only", "edit_file", "deny"], ["read-only", "run_command", "deny"],
+    ["edits", "edit_file", "allow"], ["edits", "run_command", "deny"],
+    ["full-access", "run_command", "allow"], ["full-access", "AskUserQuestion", "deny"],
+    ["inherit", "ask_question", "deny"], ["inherit", "run_command", undefined],
+  ] as const) {
+    host.registerManagedSession("managed", mode, "owner");
+    const reply = JSON.parse(await runHook(command, payload("managed", name)));
+    assert.equal(reply.decision, decision, `${mode} ${name}`);
+    if (decision === "deny") assert.match(reply.reason, /Hikoo/);
+  }
+  host.registerManagedSession("managed", "read-only", "owner");
+  host.unregisterManagedSession("managed", "owner");
+  assert.equal(await runHook(command, payload("managed", "run_command")), "{}\n");
+  await host.close();
+  await assert.rejects(stat(host.hookSocketPath), { code: "ENOENT" });
+});
+
+test("Antigravity validates both hook endpoints and checks the current owner's mounted MCP", { skip: process.platform === "win32" }, async t => {
+  const root = await tempDir(t);
+  const host = new AntigravityBridgeHost(root);
+  t.after(() => host.close());
+  await host.ensureDesktopSetup(root);
+  await host.start();
+  const command = await hookCommand(root);
+  const ask = (input: string) => askHookSocket(host.hookSocketPath, input);
+  const args = { ServerName: "hikoo-group-chat", ToolName: "send_message" };
+  host.registerManagedSession("managed", "read-only", "old");
+  const lazy = payload("managed", "call_mcp_tool", args);
+  const eager = payload("managed", "mcp__hikoo-group-chat__send_message");
+  assert.equal((await ask(lazy)).decision, "deny");
+  assert.equal((await ask(eager)).decision, "deny");
+
+  const oldProxy = { serverName: "hikoo-group-chat", async close() {} } as StdioMcpProxy;
+  const proxy = { ...oldProxy } as StdioMcpProxy;
+  host.registerManagedSession("managed", "full-access", "old", oldProxy);
+  host.registerMcp("managed", oldProxy);
+  host.registerManagedSession("managed", "read-only", "new", proxy);
+  assert.equal((await ask(lazy)).decision, "deny");
+  host.registerMcp("managed", proxy);
+  host.unregisterManagedSession("managed", "old");
+  host.unregisterMcp("managed", oldProxy);
+  assert.deepEqual(JSON.parse(await runHook(command, lazy)), { decision: "allow" });
+  assert.deepEqual(await ask(eager), { decision: "allow" });
+  assert.equal((await ask(payload("managed", "mcp__hikoo-relay__send_message"))).decision, "deny");
+  assert.equal((await ask(payload("managed", "mcp__hikoo-group-chat-other__send_message"))).decision, "deny");
+  assert.equal((await ask(payload("managed", "run_command"))).decision, "deny");
+
+  for (const malformed of [
+    { conversationId: "managed", toolCall: { name: "run_command" } },
+    { hookEventName: "PostToolUse", conversationId: "managed", toolCall: { name: "run_command" } },
+    { hookEventName: "PreToolUse", conversationId: " ", toolCall: { name: "run_command" } },
+    { hookEventName: "PreToolUse", conversationId: "managed", toolCall: { name: " " } },
+    JSON.parse(payload("managed", "call_mcp_tool", { ServerName: "hikoo-group-chat" })),
+    JSON.parse(payload("managed", "call_mcp_tool", { ServerName: 1, ToolName: "send_message" })),
+  ]) {
+    const input = JSON.stringify(malformed);
+    assert.equal(await runHook(command, input), "{}\n");
+    assert.deepEqual(await ask(input), {});
+  }
+  host.unregisterMcp("managed", proxy);
+  assert.equal((await ask(lazy)).decision, "deny");
+  host.unregisterManagedSession("managed", "new");
+  assert.deepEqual(await ask(lazy), {});
+});
+
+test("Antigravity leaves a user-owned hook and a concurrent hooks.json change intact", { skip: process.platform === "win32" }, async t => {
+  const root = await tempDir(t), file = join(root, "hooks.json");
+  const host = new AntigravityBridgeHost(root);
+  t.after(() => host.close());
+  const id = "hikoo-approval-guard";
+  const userHook = { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "echo user-owned" }] }] };
+  const existing = JSON.stringify({ [id]: userHook, unrelated: userHook });
+  await writeFile(file, existing, { mode: 0o640 });
+  await host.ensureDesktopSetup(root);
+  assert.equal(await readFile(file, "utf8"), existing);
+
+  const upgrade = JSON.stringify({ [id]: {
+    enabled: false, PostToolUse: [],
+    PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "'node' '/old Hikoo/hook-bridge.js' '/tmp/hikoo-ag-0123456789ab/h.sock'" }] }],
+  }, unrelated: userHook });
+  await writeFile(file, upgrade);
+  await host.ensureDesktopSetup(root);
+  const upgraded = JSON.parse(await readFile(file, "utf8"));
+  assert.deepEqual(Object.keys(upgraded[id]), ["PreToolUse"]);
+  assert.deepEqual(upgraded.unrelated, userHook);
+  await hookCommand(root);
+
+  await writeFile(file, upgrade);
+  const concurrent = JSON.stringify({ [id]: userHook, concurrent: userHook });
+  const original = host["writeJsonIfChanged"].bind(host);
+  const writeSpy = t.mock.method(host as unknown as { writeJsonIfChanged: typeof original }, "writeJsonIfChanged", async (
+    ...args: Parameters<typeof original>
+  ) => {
+    if (args[0] === file) await writeFile(file, concurrent);
+    return original(...args);
+  });
+  await host.ensureDesktopSetup(root);
+  assert.ok(writeSpy.mock.callCount() > 0);
+  assert.equal(await readFile(file, "utf8"), concurrent);
+  assert.equal((await stat(file)).mode & 0o777, 0o640);
+});
+
+test("Antigravity registers new and resumed sessions and interrupts a poll immediately", { skip: process.platform === "win32", timeout: 10_000 }, async t => {
+  const root = await tempDir(t);
+  const adapter = new AntigravityDesktopAdapter({ configDir: root, runtimeDir: root, homeDir: root, pollIntervalMs: 60_000 });
+  t.after(() => adapter.dispose());
+  await adapter.prepare();
+  const host = adapter["bridge"];
+  const socket = connect(host.bridgeSocketPath);
+  await once(socket, "connect");
+  const peer = new JsonRpcPeer(new LineTransport({ input: socket, output: socket }));
+  t.after(() => socket.destroy());
+  peer.onRequest("conversation.create", () => ({ conversationId: "new-conversation" }));
+  peer.onRequest("conversation.get", () => ({ state: { runState: "RUN_STATE_RUNNING" } }));
+  peer.onRequest("conversation.transcript", () => ({ size: 0 }));
+  peer.onRequest("conversation.nativeTranscriptCursor", () => null);
+  let submitted!: () => void;
+  const sending = new Promise<void>(resolve => { submitted = resolve; });
+  peer.onRequest("conversation.send", () => { submitted(); return { submitted: true }; });
+
+  const launch = { entryPath: root, cwd: root, permissionMode: "read-only" } as const;
+  const session = await adapter.openSession({ ...launch, action: "new" });
+  t.after(() => session.close());
+  const events: HarnessTurnEvent[] = [];
+  session.onEvent(event => events.push(event));
+  const native = new Promise<string>(resolve => session.onNativeSession?.(resolve));
+  const pending = session.send("first", { messageId: "first" });
+  const conversationId = await native;
+  const command = await hookCommand(root);
+  assert.equal(JSON.parse(await runHook(command, payload(conversationId, "write_file"))).decision, "deny");
+  await session.interrupt?.();
+  assert.deepEqual(await pending, { messageId: "first", nativeSessionId: conversationId,
+    accepted: true, complete: false, error: "Turn interrupted." });
+  assert.deepEqual(events.find(event => event.type === "turn-failed"),
+    { type: "turn-failed", messageId: "first", error: "Turn interrupted." });
+
+  const controller = new AbortController(), reason = new Error("cancelled by caller");
+  const followUp = session.send("second", { messageId: "second", signal: controller.signal });
+  await sending;
+  controller.abort(reason);
+  await assert.rejects(followUp, error => error === reason);
+  await session.close();
+  assert.equal(await runHook(command, payload(conversationId, "write_file")), "{}\n");
+
+  const resumed = await adapter.openSession({ ...launch, action: "resume", nativeSessionId: conversationId, permissionMode: "edits" });
+  t.after(() => resumed.close());
+  assert.deepEqual(JSON.parse(await runHook(command, payload(conversationId, "write_file"))), { decision: "allow" });
+  await resumed.close();
+  assert.equal(await runHook(command, payload(conversationId, "run_command")), "{}\n");
+});

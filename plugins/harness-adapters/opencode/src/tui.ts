@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { failedPrecondition, type HarnessSessionOptions, type HarnessTuiPrepareOptions,
   type HarnessTuiPreparedLaunch } from "@hikoo-core/ai-law-contracts";
 import { prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
-import { openCodeGatewayModel, openCodeGatewayModels } from "./launch.js";
+import { openCodeGatewayModel, openCodeGatewayModels, openCodeV1Permission } from "./launch.js";
 import { configureOpenCodeV2 } from "./v2/launch.js";
 
 function configureOpenCode(options: HarnessSessionOptions, env: Record<string, string>, major: 1 | 2) {
@@ -14,6 +14,8 @@ function configureOpenCode(options: HarnessSessionOptions, env: Record<string, s
   }
   if (major === 2) return configureOpenCodeV2(options, env);
   const content: Record<string, unknown> = {};
+  const permission = openCodeV1Permission(options);
+  if (permission) content.permission = permission;
   const endpoint = options.modelEndpoint;
   if (endpoint) {
     const provider = endpoint.providerId?.trim() || "vortex-gateway";

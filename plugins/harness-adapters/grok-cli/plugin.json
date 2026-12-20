@@ -59,6 +59,7 @@
     "kind": "cli",
     "loginSharing": "relogin",
     "capabilities": {
+      "permissionModes": ["read-only", "full-access"],
       "releaseTier": "ga",
       "quotaMode": "manual-online",
       "detect": true,

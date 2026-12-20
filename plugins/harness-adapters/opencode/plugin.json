@@ -59,6 +59,7 @@
     "kind": "cli",
     "loginSharing": "link",
     "capabilities": {
+      "permissionModes": ["read-only", "edits", "full-access"],
       "releaseTier": "ga",
       "nativeCommands": [
         {

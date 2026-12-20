@@ -144,15 +144,19 @@ test("ZCode supplies the managed account directory for credentials linked into a
 
 test("ZCode keeps first-turn instructions through rejection and leaves resumed sessions intact", async (t) => {
   const cwd = await temporary(t), entryPath = join(cwd, "zcode.cjs"), promptsFile = join(cwd, "prompts.jsonl");
+  const modesFile = join(cwd, "modes.jsonl");
   await writeFile(entryPath, `
 const { createInterface } = require("node:readline");
 const { appendFileSync } = require("node:fs");
 const modeCalls = [];
 let rejectNext = true;
 const handlers = {
-  "session/create": () => ({ sessionId: "fresh", settings: { model: { available: [
-    { ref: { providerId: "provider", modelId: "chosen" } },
-  ] } } }),
+  "session/create": ({ mode }) => {
+    appendFileSync(${JSON.stringify(modesFile)}, JSON.stringify(mode) + "\\n");
+    return { sessionId: "fresh", settings: { model: { available: [
+      { ref: { providerId: "provider", modelId: "chosen" } },
+    ] } } };
+  },
   "session/resume": ({ sessionId }) => ({ session: { sessionId, mode: sessionId === "already-yolo" ? "yolo" : "build" } }),
   "session/setModel": () => ({ ok: true }),
   "session/setMode": (params) => { modeCalls.push(params); return { ok: true }; },
@@ -210,6 +214,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     await session.close();
     assert.equal(await session.fileSize?.(), null);
   }
+
+  for (const permissionMode of ["read-only", "full-access"] as const) {
+    const created = await adapter.openSession({ ...resume, action: "new", permissionMode });
+    await created.close();
+    const resumed = await adapter.openSession({ ...resume, nativeSessionId: "old-build", permissionMode });
+    try {
+      const { modeCalls } = JSON.parse((await resumed.send("check mode")).text ?? "");
+      assert.deepEqual(modeCalls, [{ sessionId: "old-build", mode: permissionMode === "read-only" ? "plan" : "yolo" }]);
+    } finally { await resumed.close(); }
+  }
+  assert.deepEqual((await readFile(modesFile, "utf8")).trim().split("\n").map(line => JSON.parse(line)), ["yolo", "plan", "yolo"]);
 
   const homeDir = join(cwd, "gateway-profile");
   const storage = join(homeDir, ".zcode");

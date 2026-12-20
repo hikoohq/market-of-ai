@@ -31,6 +31,10 @@
       {
         "in": "src/mcp-bridge.ts",
         "out": "dist/mcp-bridge.js"
+      },
+      {
+        "in": "src/hook-bridge.ts",
+        "out": "dist/hook-bridge.js"
       }
     ]
   },

@@ -35,6 +35,7 @@ import {
   writeJsonAtomic,
 } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions,
   adapterMethods,
   commonCliExtraDirs,
   connectAcpStdio,
@@ -61,6 +62,7 @@ const GATEWAY_KEY_ENV = "HIKOO_DROID_GATEWAY_KEY";
 const HIKOO_MARKER = "hikoo-managed-droid-gateway";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
@@ -343,7 +345,7 @@ export class DroidCliAdapter implements HarnessAdapter {
         extraDirs: options.extraDirs,
         model: options.model?.trim() && !endpoint ? { model: options.model.trim() } : undefined,
         usingGateway: Boolean(endpoint),
-        approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
+        ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configured)),
       });
     } catch (error) {
       await connection.stop();

@@ -5,13 +5,13 @@ import {
   type HarnessSessionMetrics, type HarnessSessionStatus, type HarnessSteerOptions,
   type HarnessSteerResult, type HarnessTurnEvent, type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
-import { buildSessionMetrics, cachedFileSize, pageHistory } from "@hikoo-core/ai-tide-core/adapter";
+import { buildSessionMetrics, cachedFileSize, createActivityWatchdog, DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS, pageHistory,
+  type ActivityWatchdog } from "@hikoo-core/ai-tide-core/adapter";
 import type { ZcodeProtocolClient } from "./protocol.js";
 import { asRecord, asString, ZCODE_TARGET_ID } from "./shared.js";
 import { mapZcodeMessages } from "./transcript.js";
 import { nativeCount, ZcodeTurnEvidence } from "./turn-evidence.js";
 
-const TURN_TIMEOUT_MS = 900_000;
 const NATIVE_PROMPT_COMMANDS = new Set(["init", "workflow"]);
 const NATIVE_RPC_COMMANDS = new Set(["compact", "goal"]);
 
@@ -70,6 +70,7 @@ interface ActiveTurn {
   resolve: (result: HarnessTurnResult) => void;
   accepted: boolean;
   acceptedRevision?: number;
+  stateRevision?: number;
   failedRevision?: number;
   nativeTurnId?: string;
   nativeQueryId?: string;
@@ -84,6 +85,8 @@ interface ActiveTurn {
   stepSnapshot?: Record<string, unknown>;
   unpairedCompletion?: UnpairedCompletion;
   metrics?: HarnessSessionMetrics;
+  watchdog: ActivityWatchdog;
+  timeoutError?: string;
   stopping?: Promise<void>;
 }
 
@@ -107,21 +110,27 @@ export class ZcodeSession implements HarnessSession {
     locateFile?: () => Promise<string | undefined>,
     private firstTurnSystemPrompt?: string,
     private readonly commands?: readonly HarnessNativeCommand[],
+    private readonly idleTimeoutMs = DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS,
   ) {
     this.readFileSize = cachedFileSize(() => locateFile?.() ?? Promise.resolve(undefined));
     this.modelSelection = modelSelection;
     client.onNotification((method, params) => {
       const turn = this.activeTurn;
-      if (!turn || (turn.terminal && turn.kind === "prompt") || params.sessionId !== this.nativeSessionId) return;
+      if (!turn || this.closing || turn.timeoutError || (turn.terminal && turn.kind === "prompt") ||
+          params.sessionId !== this.nativeSessionId || (params.inputId !== undefined && params.inputId !== turn.inputId)) return;
       if (method === "session/event" && turn.kind !== "compact") this.handleSessionEvent(turn, params);
       if (method === "v4/telemetry/event" && params.kind === "usage.delta") this.observeUsageDelta(turn, params);
       if (method === "state.updated" && params.scope === "session") {
         const revision = nativeCount(params.revision);
-        if (turn.kind === "prompt" && params.reason === "prompt_failed") {
+        const reason = asString(params.reason);
+        if (revision === undefined || !reason || revision < (turn.acceptedRevision ?? 0) || revision <= (turn.stateRevision ?? -1) ||
+            (params.turnId !== undefined && params.turnId !== turn.nativeTurnId)) return;
+        turn.stateRevision = revision;
+        if (turn.acceptedRevision !== undefined || params.inputId === turn.inputId) turn.watchdog.touch();
+        if (turn.kind === "prompt" && reason === "prompt_failed") {
           turn.failedRevision = revision;
           this.resolveStateFailure(turn);
-        } else if (turn.kind !== "prompt" && revision !== undefined) {
-          const reason = params.reason;
+        } else if (turn.kind !== "prompt") {
           let outcome: Terminal | undefined;
           if (turn.kind === "compact") {
             if (reason === "session_compacted") outcome = { payload: {} };
@@ -139,7 +148,7 @@ export class ZcodeSession implements HarnessSession {
       }
     });
     client.onClose((error) => {
-      if (this.activeTurn) this.finishTurn(this.activeTurn, { error: error?.message ?? "ZCode app-server disconnected." });
+      if (this.activeTurn) this.finishTurn(this.activeTurn, { error: this.activeTurn.timeoutError ?? error?.message ?? "ZCode app-server disconnected." });
       void this.runRestore();
       this.emit({ type: "session-closed", reason: this.closing ? undefined : error?.message ?? "ZCode disconnected." });
       this.listeners.clear();
@@ -159,9 +168,16 @@ export class ZcodeSession implements HarnessSession {
         || (payload.turnId !== undefined && payload.turnId !== nativeTurnId)
         || (payload.inputId !== undefined && payload.inputId !== turn.inputId)) return;
 
-    const kind = event.type;
+    const kind = asString(event.type);
     const isTerminal = kind === "turn.completed" || kind === "turn.failed";
-    if (!turn.nativeTurnId && (kind === "turn.started" || isTerminal) && payload.inputId === turn.inputId) {
+    if (!kind || (!isTerminal && !Object.keys(payload).length)) return;
+    if (kind === "model.streaming") {
+      const streamKind = asString(payload.kind);
+      if (!streamKind || ((streamKind === "text_delta" || streamKind === "reasoning_delta") &&
+          (typeof payload.delta !== "string" || !payload.delta))) return;
+    }
+    if (kind === "tool.updated" && (!asString(payload.kind) || !asString(payload.toolCallId))) return;
+    if (!turn.nativeTurnId && (kind === "turn.started" || isTerminal) && (payload.inputId ?? event.inputId) === turn.inputId) {
       turn.nativeTurnId = nativeTurnId;
       turn.nativeQueryId = asString(payload.queryId) ?? undefined;
     }
@@ -171,6 +187,7 @@ export class ZcodeSession implements HarnessSession {
       if (turn.seenEvents.has(eventId)) return;
       turn.seenEvents.add(eventId);
     }
+    turn.watchdog.touch();
     if (isTerminal) {
       turn.terminal = kind === "turn.completed"
         ? { payload }
@@ -201,11 +218,19 @@ export class ZcodeSession implements HarnessSession {
   }
 
   private observeUsageDelta(turn: ActiveTurn, params: Record<string, unknown>) {
+    const inputTokens = nativeCount(params.inputTokens);
+    if (!turn.nativeTurnId || params.turnId !== turn.nativeTurnId || !asString(params.requestId) || inputTokens === undefined) return;
+    const eventId = asString(params.eventId);
+    if (eventId) {
+      const key = `telemetry:${eventId}`;
+      if (turn.seenEvents.has(key)) return;
+      turn.seenEvents.add(key);
+    }
+    turn.watchdog.touch();
     const completion = turn.unpairedCompletion;
-    if (!completion || !turn.nativeTurnId || params.turnId !== turn.nativeTurnId || params.requestId !== completion.requestId
-        || nativeCount(params.inputTokens) !== completion.inputTokens
+    if (!completion || params.requestId !== completion.requestId || inputTokens !== completion.inputTokens
         || (completion.model && params.modelId !== undefined && params.modelId !== completion.model)) return;
-    completion.usageEventId = asString(params.eventId) ?? undefined;
+    completion.usageEventId = eventId ?? undefined;
   }
 
   private observeStep(turn: ActiveTurn, payload: Record<string, unknown>, eventId: string | null) {
@@ -287,6 +312,7 @@ export class ZcodeSession implements HarnessSession {
   private finishTurn(turn: ActiveTurn, outcome: Terminal) {
     if (this.activeTurn !== turn) return;
     this.activeTurn = undefined;
+    turn.watchdog.clear();
     const result: HarnessTurnResult = {
       messageId: turn.messageId,
       nativeSessionId: this.nativeSessionId,
@@ -362,24 +388,25 @@ export class ZcodeSession implements HarnessSession {
       messageId: options.messageId ?? randomUUID(), inputId: randomUUID(), resolve,
       kind: command?.kind ?? "prompt",
       accepted: false, evidence: new ZcodeTurnEvidence(), seenEvents: new Set(), text: [],
+      watchdog: createActivityWatchdog(this.idleTimeoutMs, () => {
+        void this.stopTurn(turn, `ZCode was silent for ${this.idleTimeoutMs} ms. Reopen the session to continue.`, true).catch(() => undefined);
+      }),
     };
     this.activeTurn = turn;
     const onAbort = () => { void this.stopTurn(turn, "Turn interrupted."); };
     options.signal?.addEventListener("abort", onAbort, { once: true });
-    const timeout = setTimeout(() => { void this.stopTurn(turn, "ZCode did not report a terminal result in time."); }, TURN_TIMEOUT_MS);
-    timeout.unref();
     try {
       this.emit({ type: "turn-started", messageId: turn.messageId });
       if (command) {
         if (this.modelSelection && (command.kind === "compact" || ["set", "replace", "resume"].includes(command.params.action)))
           await this.setNativeModel(this.modelSelection);
         options.signal?.throwIfAborted();
-        if (this.activeTurn !== turn) return await result;
+        if (this.activeTurn !== turn || turn.timeoutError) return await result;
         const ack = asRecord(await this.client.call(`session/${command.kind}`, {
           sessionId: this.nativeSessionId, inputId: turn.inputId,
           ...(command.kind === "goal" ? command.params : command.instructions ? { instructions: command.instructions } : {}),
         }));
-        if (this.activeTurn !== turn) return await result;
+        if (this.activeTurn !== turn || turn.timeoutError) return await result;
         const snapshot = asRecord(ack?.snapshot);
         if (command.kind === "compact") {
           const compact = asRecord(ack?.compact);
@@ -414,8 +441,10 @@ export class ZcodeSession implements HarnessSession {
           ...(this.modelSelection && { modelSelection: this.modelSelection }),
         });
       } catch (err) {
+        if (this.activeTurn !== turn || turn.timeoutError) return await result;
         if (this.modelSelection && /Unrecognized key.*modelSelection/i.test(err instanceof Error ? err.message : String(err))) {
           await this.setNativeModel(this.modelSelection);
+          if (this.activeTurn !== turn || turn.timeoutError) return await result;
           this.modelSelection = undefined;
           rawAck = await this.client.call("session/send", sendPayload);
         } else {
@@ -423,7 +452,7 @@ export class ZcodeSession implements HarnessSession {
         }
       }
       const ack = asRecord(rawAck);
-      if (this.activeTurn === turn) {
+      if (this.activeTurn === turn && !turn.timeoutError) {
         if (ack?.accepted !== true || ack.sessionId !== this.nativeSessionId) {
           if (this.firstTurnSystemPrompt && (ack?.accepted !== false || ack.sessionId !== this.nativeSessionId)) {
             await this.close();
@@ -439,11 +468,12 @@ export class ZcodeSession implements HarnessSession {
       }
       return await result;
     } catch (error) {
+      if (turn.timeoutError) return await result;
       if (this.firstTurnSystemPrompt && isVortexError(error) && error.code === "TIMEOUT") await this.close();
       this.finishTurn(turn, { error: error instanceof Error ? error.message : String(error) });
       throw error;
     } finally {
-      clearTimeout(timeout);
+      turn.watchdog.clear();
       options.signal?.removeEventListener("abort", onAbort);
     }
   }
@@ -458,11 +488,18 @@ export class ZcodeSession implements HarnessSession {
     };
   }
 
-  private async stopTurn(turn: ActiveTurn, error: string) {
+  private async stopTurn(turn: ActiveTurn, error: string, closeAfterStop = false) {
     if (this.activeTurn !== turn || this.closing || this.client.isClosed) return;
-    if (this.firstTurnSystemPrompt && !turn.accepted) return this.close();
+    turn.watchdog.clear();
+    if (closeAfterStop) turn.timeoutError = error;
+    if (!closeAfterStop && this.firstTurnSystemPrompt && !turn.accepted) return this.close();
     await (turn.stopping ??= this.client.call("session/stop", { sessionId: this.nativeSessionId }, 5_000)
-      .catch(() => undefined).then(() => this.finishTurn(turn, { error })));
+      .catch(() => undefined).then(async () => {
+        if (this.activeTurn !== turn) return;
+        const closing = turn.timeoutError ? this.close() : undefined;
+        this.finishTurn(turn, { error: turn.timeoutError ?? error });
+        await closing;
+      }));
   }
 
   async interrupt() {
@@ -487,6 +524,7 @@ export class ZcodeSession implements HarnessSession {
   }
 
   close() {
+    this.activeTurn?.watchdog.clear();
     return this.closing ??= (async () => {
       try {
         if (!this.client.isClosed) await this.client.call("session/close", { sessionId: this.nativeSessionId }, 3_000);

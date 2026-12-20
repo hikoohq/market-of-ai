@@ -1,12 +1,27 @@
 import { createServer, type AddressInfo } from "node:net";
 import { resolve } from "node:path";
-import { unavailable, type HarnessModelEndpoint, type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
-import { gatewayBaseUrl } from "@hikoo-core/ai-tide-core/adapter";
+import { HOST_MCP_BY_SCOPE, unavailable, type HarnessModelEndpoint, type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
+import { effectiveSessionPermissionMode, gatewayBaseUrl } from "@hikoo-core/ai-tide-core/adapter";
 import { buildOpenCodeMcpConfig } from "./mcp-config.js";
 
 export const LOOPBACK_HOST = "127.0.0.1";
 export const SERVER_USERNAME = "opencode";
 export const MODEL_KEY_ENV = "VORTEX_OPENCODE_MODEL_KEY";
+
+export function openCodeHostMcpNames(options: HarnessSessionOptions) {
+  return Object.values(HOST_MCP_BY_SCOPE).filter(name => options.mcpServers?.some(server => server.name === name));
+}
+
+export function openCodeV1Permission(options: HarnessSessionOptions) {
+  const mode = effectiveSessionPermissionMode(options);
+  if (mode === "inherit") return undefined;
+  if (mode === "full-access") return { "*": "allow" };
+  return {
+    "*": "deny", read: "allow", glob: "allow", grep: "allow", list: "allow",
+    ...(mode === "edits" && { edit: "allow" }),
+    ...Object.fromEntries(openCodeHostMcpNames(options).map(name => [`${name}_*`, "allow"])),
+  };
+}
 
 export function openCodeGatewayModel(endpoint: HarnessModelEndpoint, requestedModel?: string) {
   return requestedModel ?? endpoint.defaultModelId ?? endpoint.models?.[0]?.id;
@@ -57,6 +72,11 @@ export function buildOpenCodeConfigContent(
 ): Record<string, unknown> | null {
   const content: Record<string, unknown> = {};
   let hasContent = false;
+  const permission = openCodeV1Permission(options);
+  if (permission) {
+    content.permission = permission;
+    hasContent = true;
+  }
 
   if (options.modelEndpoint) {
     const providerId = options.modelEndpoint.providerId?.trim() || "vortex-gateway";

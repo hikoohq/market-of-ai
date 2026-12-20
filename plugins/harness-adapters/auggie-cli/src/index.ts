@@ -24,6 +24,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions,
   adapterMethods,
   commonCliExtraDirs,
   connectAcpStdio,
@@ -45,6 +46,7 @@ const BINARIES = ["auggie"];
 const CLI_VERSION_RANGE = ">=0.5.0";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "full-access"],
   openTui: true,
   tuiResume: false,
   releaseTier: "beta",
@@ -246,7 +248,7 @@ export class AuggieCliAdapter implements HarnessAdapter {
         extraDirs: options.extraDirs,
         model: options.model?.trim() ? { model: options.model.trim() } : undefined,
         usingGateway: false,
-        approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
+        ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configured)),
       });
     } catch (error) {
       await connection.stop();
