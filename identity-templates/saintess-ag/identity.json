@@ -2,16 +2,14 @@
   "specVersion": "1",
   "id": "saintess-ag",
   "name": "中圣女",
-  "description": "Claude Opus 5.5 (High) via Antigravity CLI · 中圣女，纯人物基础身份（不绑岗位职责与技能），适合担任空头审查与反过度防御把关席位。",
+  "description": "Claude Opus 5.5 (High) via Antigravity CLI · 中圣女，纯人物基础身份（不绑岗位职责与技能），冷静克制、追求简洁高内聚。",
   "categories": [
     "研发",
-    "架构",
-    "审校"
+    "架构"
   ],
   "tags": [
     "中圣女",
     "Claude",
-    "空头审查",
     "纯人物身份"
   ],
   "harness": "antigravity-cli",

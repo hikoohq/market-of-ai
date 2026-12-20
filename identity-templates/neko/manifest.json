@@ -4,9 +4,9 @@
   "type": "identity_template",
   "market_group": "people",
   "name": "猫猫",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "owner_github": "official",
-  "summary": "Gemini 4 Neon Extra High · 猫猫，纯人物基础身份（不绑岗位职责与技能），适合担任秘书、方向负责前端或架构候补。",
+  "summary": "Gemini 4 Neon (XHigh) · 猫猫，纯人物基础身份（不绑岗位职责与技能），追求简洁高内聚与清晰表达。",
   "categories": [
     "研发",
     "设计"
@@ -18,8 +18,8 @@
   ],
   "license": "MIT",
   "compat": {
-    "desktop_min": "0.3.17",
-    "target_id": "antigravity-desktop"
+    "desktop_min": "0.1.0",
+    "target_id": "antigravity-cli"
   },
   "dependencies": {},
   "entrypoints": {
