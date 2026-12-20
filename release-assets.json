@@ -3,9 +3,9 @@
   "format": "agora-release-assets-v1",
   "repo": "hikoohq/market-of-ai",
   "scope": "github_release",
-  "head_sha": "4f70ce8c6f05ac8f59e5fe16bd462ea903e4da13",
-  "generated_at": "2026-12-20T08:29:27.103Z",
-  "entry_count": 131,
+  "head_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+  "generated_at": "2026-12-20T08:39:45.362Z",
+  "entry_count": 134,
   "entries": [
     {
       "repo": "hikoohq/market-of-ai",
@@ -1213,6 +1213,44 @@
     },
     {
       "repo": "hikoohq/market-of-ai",
+      "id": "identity-templates/neko",
+      "type": "identity_template",
+      "source": "official",
+      "version": "1.0.2",
+      "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+      "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "identity.json",
+      "media_type": "application/json",
+      "size": 59179,
+      "sha256": "a368f536a7f9fce9dc8fa0b00757f5cd86e8aa9998a8e08bc057dbd14e3ab163",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "identity-templates/neko/readme.md",
+        "mode": "100644",
+        "size": 421,
+        "sha256": "1f86f3d0d00d42e8e99aca7970ae3f07d58f44e43cc09789b8477e0322018e21",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/3559d4524897a00acb53f2e993071020c2d5061e/identity-templates/neko/readme.md"
+      },
+      "files": [
+        {
+          "path": "identity.json",
+          "repo_path": "identity-templates/neko/identity.json",
+          "mode": "100644",
+          "size": 59179,
+          "sha256": "a368f536a7f9fce9dc8fa0b00757f5cd86e8aa9998a8e08bc057dbd14e3ab163"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+        "repo_path": "identity-templates/neko/identity.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/3559d4524897a00acb53f2e993071020c2d5061e/identity-templates/neko/identity.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
       "id": "identity-templates/neko-architect",
       "type": "identity_template",
       "source": "official",
@@ -1361,6 +1399,44 @@
         "commit_sha": "bea0c1654606726029e0e5f8e9e4cd187f2b77c5",
         "repo_path": "identity-templates/neko-high/identity.json",
         "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/bea0c1654606726029e0e5f8e9e4cd187f2b77c5/identity-templates/neko-high/identity.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "identity-templates/neko-high",
+      "type": "identity_template",
+      "source": "official",
+      "version": "1.0.1",
+      "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+      "content_sha256": "ffe55153ff8dcf5e6c02b0509746f178f898b0ea8065123f25ad0098bb858ceb",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "identity.json",
+      "media_type": "application/json",
+      "size": 59214,
+      "sha256": "0b3a7fb0c8f808e66efb885bcdb52442fd159c9fec9cc324468e03d5498d06e9",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "identity-templates/neko-high/readme.md",
+        "mode": "100644",
+        "size": 431,
+        "sha256": "677a15ba95f9b88daf39fa8f42f330296427cd6425d6532437ae95f1b3298dd3",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/3559d4524897a00acb53f2e993071020c2d5061e/identity-templates/neko-high/readme.md"
+      },
+      "files": [
+        {
+          "path": "identity.json",
+          "repo_path": "identity-templates/neko-high/identity.json",
+          "mode": "100644",
+          "size": 59214,
+          "sha256": "0b3a7fb0c8f808e66efb885bcdb52442fd159c9fec9cc324468e03d5498d06e9"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+        "repo_path": "identity-templates/neko-high/identity.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/3559d4524897a00acb53f2e993071020c2d5061e/identity-templates/neko-high/identity.json"
       }
     },
     {
@@ -1551,6 +1627,44 @@
         "commit_sha": "bea0c1654606726029e0e5f8e9e4cd187f2b77c5",
         "repo_path": "identity-templates/saintess-ag/identity.json",
         "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/bea0c1654606726029e0e5f8e9e4cd187f2b77c5/identity-templates/saintess-ag/identity.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "identity-templates/saintess-ag",
+      "type": "identity_template",
+      "source": "official",
+      "version": "1.0.1",
+      "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+      "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45",
+      "dependency_lock": [],
+      "kind": "native_file",
+      "filename": "identity.json",
+      "media_type": "application/json",
+      "size": 53573,
+      "sha256": "d4d529e875a431ae2441efcadd052b8efe8061b1812d582058c9f6fdc50613bd",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "identity-templates/saintess-ag/readme.md",
+        "mode": "100644",
+        "size": 450,
+        "sha256": "3f9cb4708ba57a2bb7567b05296d77f979123ef9d3abe595f1cdbf239e781f1f",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/3559d4524897a00acb53f2e993071020c2d5061e/identity-templates/saintess-ag/readme.md"
+      },
+      "files": [
+        {
+          "path": "identity.json",
+          "repo_path": "identity-templates/saintess-ag/identity.json",
+          "mode": "100644",
+          "size": 53573,
+          "sha256": "d4d529e875a431ae2441efcadd052b8efe8061b1812d582058c9f6fdc50613bd"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+        "repo_path": "identity-templates/saintess-ag/identity.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/3559d4524897a00acb53f2e993071020c2d5061e/identity-templates/saintess-ag/identity.json"
       }
     },
     {
