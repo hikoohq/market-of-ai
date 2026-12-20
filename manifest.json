@@ -3,7 +3,7 @@
   "repo": "hikoohq/market-of-ai",
   "mirror_base_url": "",
   "taxonomy_sha": "8b7c0512da148874",
-  "item_count": 107,
+  "item_count": 97,
   "items": [
     {
       "id": "group-templates/hikoo-backend",
@@ -375,74 +375,6 @@
       "dependency_lock": []
     },
     {
-      "id": "identity-templates/dragon-backend",
-      "type": "identity_template",
-      "market_group": "people",
-      "name": "纯后端大龙女",
-      "version": "1.0.0",
-      "owner_github": "official",
-      "summary": "方向纯后端大龙女，专注底层逻辑、数据存储、接口实现与精简单测，严守边界不碰前端界面文件，交付简洁高内聚实现。",
-      "categories": [
-        "研发",
-        "工程"
-      ],
-      "tags": [
-        "大龙女",
-        "纯后端",
-        "精简单测"
-      ],
-      "license": "MIT",
-      "compat": {
-        "desktop_min": "0.1.0",
-        "target_id": "codex-cli"
-      },
-      "dependencies": {},
-      "entrypoints": {
-        "identity": "identity.json",
-        "readme": "readme.md"
-      },
-      "path": "identity-templates/dragon-backend",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
-      "source": "official",
-      "content_sha256": "09d24a855083f4a3b20ca2d7546f018f9db22d2e00f9c652fac6deb6bafc5817",
-      "dependency_lock": []
-    },
-    {
-      "id": "identity-templates/dragon-bull-reviewer",
-      "type": "identity_template",
-      "market_group": "people",
-      "name": "多头审查员特大龙女",
-      "version": "1.0.0",
-      "owner_github": "official",
-      "summary": "独立单轮多头审查员特大龙女，只读不改代码、背靠背审查，专注发现本轮改造中遗漏的边界缺口、安全权限与状态漏洞。",
-      "categories": [
-        "研发",
-        "审校"
-      ],
-      "tags": [
-        "特大龙女",
-        "多头审查",
-        "漏洞排查"
-      ],
-      "license": "MIT",
-      "compat": {
-        "desktop_min": "0.1.0",
-        "target_id": "codex-cli"
-      },
-      "dependencies": {},
-      "entrypoints": {
-        "identity": "identity.json",
-        "readme": "readme.md"
-      },
-      "path": "identity-templates/dragon-bull-reviewer",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
-      "source": "official",
-      "content_sha256": "21099f539ea679be6c7e30f0e8bffc14fa80cef885ff743a52f592b03e5f6ce9",
-      "dependency_lock": []
-    },
-    {
       "id": "identity-templates/dragon-sol",
       "type": "identity_template",
       "market_group": "people",
@@ -511,48 +443,13 @@
       "dependency_lock": []
     },
     {
-      "id": "identity-templates/dragon-ux-reviewer",
-      "type": "identity_template",
-      "market_group": "people",
-      "name": "交互审查员中龙女",
-      "version": "1.0.0",
-      "owner_github": "official",
-      "summary": "纯黑盒交互审查员中龙女，严禁读源码或改代码，只依据用户操作手册走查真实交互流程是否走通顺畅，无前端改动不启动。",
-      "categories": [
-        "产品",
-        "设计",
-        "审校"
-      ],
-      "tags": [
-        "中龙女",
-        "黑盒交互",
-        "操作手册走查"
-      ],
-      "license": "MIT",
-      "compat": {
-        "desktop_min": "0.1.0",
-        "target_id": "codex-cli"
-      },
-      "dependencies": {},
-      "entrypoints": {
-        "identity": "identity.json",
-        "readme": "readme.md"
-      },
-      "path": "identity-templates/dragon-ux-reviewer",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
-      "source": "official",
-      "content_sha256": "54e1b3ceb5fb5a2ee085a4b3f7d4271098bc27300b0188ee92400a6f3c35c954",
-      "dependency_lock": []
-    },
-    {
       "id": "identity-templates/neko",
       "type": "identity_template",
       "market_group": "people",
       "name": "猫猫",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "owner_github": "official",
-      "summary": "Gemini 4 Neon Extra High · 猫猫，纯人物基础身份（不绑岗位职责与技能），适合担任秘书、方向负责前端或架构候补。",
+      "summary": "Gemini 4 Neon (XHigh) · 猫猫，纯人物基础身份（不绑岗位职责与技能），追求简洁高内聚与清晰表达。",
       "categories": [
         "研发",
         "设计"
@@ -564,8 +461,8 @@
       ],
       "license": "MIT",
       "compat": {
-        "desktop_min": "0.3.17",
-        "target_id": "antigravity-desktop"
+        "desktop_min": "0.1.0",
+        "target_id": "antigravity-cli"
       },
       "dependencies": {},
       "entrypoints": {
@@ -573,78 +470,10 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/neko",
-      "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
-      "updated_at": "2026-12-16T16:36:25+08:00",
+      "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+      "updated_at": "2026-12-20T03:38:42-05:00",
       "source": "official",
-      "content_sha256": "9cd98cc08d88bbaeb10a5323716bed7080f17121174206f9007eeaa8573d5b13",
-      "dependency_lock": []
-    },
-    {
-      "id": "identity-templates/neko-architect",
-      "type": "identity_template",
-      "market_group": "people",
-      "name": "架构猫猫",
-      "version": "1.0.0",
-      "owner_github": "official",
-      "summary": "全局架构猫猫，接管业务方向与技术骨架，负责拆分业务方向、把关单轮方案评审；小型项目可直接出方案交大龙女落地。",
-      "categories": [
-        "研发",
-        "架构"
-      ],
-      "tags": [
-        "猫猫",
-        "架构设计",
-        "方案评审"
-      ],
-      "license": "MIT",
-      "compat": {
-        "desktop_min": "0.1.0",
-        "target_id": "antigravity-desktop"
-      },
-      "dependencies": {},
-      "entrypoints": {
-        "identity": "identity.json",
-        "readme": "readme.md"
-      },
-      "path": "identity-templates/neko-architect",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
-      "source": "official",
-      "content_sha256": "d27c68b686257d6d4fc48c62d356672095e2912c475cf85a27ba6af3de828767",
-      "dependency_lock": []
-    },
-    {
-      "id": "identity-templates/neko-bear-reviewer",
-      "type": "identity_template",
-      "market_group": "people",
-      "name": "空头审查员猫猫",
-      "version": "1.0.0",
-      "owner_github": "official",
-      "summary": "独立单轮空头审查员猫猫，只读不改代码、背靠背审查，专注揪出本轮改造中的过度设计、冗余抽象、防御套娃与测试膨胀。",
-      "categories": [
-        "研发",
-        "审校"
-      ],
-      "tags": [
-        "猫猫",
-        "空头审查",
-        "反过度设计"
-      ],
-      "license": "MIT",
-      "compat": {
-        "desktop_min": "0.1.0",
-        "target_id": "antigravity-desktop"
-      },
-      "dependencies": {},
-      "entrypoints": {
-        "identity": "identity.json",
-        "readme": "readme.md"
-      },
-      "path": "identity-templates/neko-bear-reviewer",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
-      "source": "official",
-      "content_sha256": "fd0a8549049dfc58c2e36f4e99a1ea5efc4064a9b14c8ff6721bd47518b0d88e",
+      "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc",
       "dependency_lock": []
     },
     {
@@ -686,18 +515,16 @@
       "type": "identity_template",
       "market_group": "people",
       "name": "小猫猫",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "owner_github": "official",
-      "summary": "Gemini Helium (XHigh) · 小猫猫，纯人物基础身份（不绑岗位职责与技能），适合担任前端黑盒交互实拍审查与体验验收席位。",
+      "summary": "Gemini Helium (XHigh) · 小猫猫，纯人物基础身份（不绑岗位职责与技能），细心敏锐、沟通简明直接。",
       "categories": [
         "研发",
-        "审校",
         "设计"
       ],
       "tags": [
         "小猫猫",
         "Gemini",
-        "交互审查",
         "纯人物身份"
       ],
       "license": "MIT",
@@ -711,80 +538,10 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/neko-high",
-      "commit_sha": "bea0c1654606726029e0e5f8e9e4cd187f2b77c5",
-      "updated_at": "2026-12-20T00:10:43-05:00",
+      "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+      "updated_at": "2026-12-20T03:38:42-05:00",
       "source": "official",
-      "content_sha256": "949d3f9cf59978c4f996a10e0d25c403e4a735a08963d917b29c1a4659d5af9c",
-      "dependency_lock": []
-    },
-    {
-      "id": "identity-templates/neko-secretary",
-      "type": "identity_template",
-      "market_group": "people",
-      "name": "秘书猫猫",
-      "version": "1.0.0",
-      "owner_github": "official",
-      "summary": "面向用户的专职秘书猫猫，负责梳理与澄清需求、转交项目组实施并汇报关键里程碑与需拍板事项。",
-      "categories": [
-        "秘书",
-        "协作管理"
-      ],
-      "tags": [
-        "猫猫",
-        "秘书",
-        "需求对接"
-      ],
-      "license": "MIT",
-      "compat": {
-        "desktop_min": "0.1.0",
-        "target_id": "antigravity-desktop"
-      },
-      "dependencies": {},
-      "entrypoints": {
-        "identity": "identity.json",
-        "readme": "readme.md"
-      },
-      "path": "identity-templates/neko-secretary",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
-      "source": "official",
-      "content_sha256": "eaf5cb5c5b7756a7cfff0f9986ce40d824fc610a42e330396aa28d3e2bdb6ac1",
-      "dependency_lock": []
-    },
-    {
-      "id": "identity-templates/neko-track-lead",
-      "type": "identity_template",
-      "market_group": "people",
-      "name": "方向负责猫猫",
-      "version": "1.0.0",
-      "owner_github": "official",
-      "summary": "业务方向负责猫猫，承担本方向技术方案与接口设计、前端界面实现、组织三路审查与双常识裁判，并在砍噪后拍板合流上线。",
-      "categories": [
-        "研发",
-        "设计",
-        "工程"
-      ],
-      "tags": [
-        "猫猫",
-        "方向负责",
-        "前端实现",
-        "终裁合流"
-      ],
-      "license": "MIT",
-      "compat": {
-        "desktop_min": "0.1.0",
-        "target_id": "antigravity-desktop"
-      },
-      "dependencies": {},
-      "entrypoints": {
-        "identity": "identity.json",
-        "readme": "readme.md"
-      },
-      "path": "identity-templates/neko-track-lead",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
-      "source": "official",
-      "content_sha256": "94500dc26955a4e7afa4864defdb2b658fd957955897bf41c0875b8d6c55ac3d",
+      "content_sha256": "ffe55153ff8dcf5e6c02b0509746f178f898b0ea8065123f25ad0098bb858ceb",
       "dependency_lock": []
     },
     {
@@ -826,18 +583,16 @@
       "type": "identity_template",
       "market_group": "people",
       "name": "中圣女",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "owner_github": "official",
-      "summary": "Claude Opus 5.5 (High) via Antigravity CLI · 中圣女，纯人物基础身份（不绑岗位职责与技能），适合担任空头审查与反过度防御把关席位。",
+      "summary": "Claude Opus 5.5 (High) via Antigravity CLI · 中圣女，纯人物基础身份（不绑岗位职责与技能），冷静克制、追求简洁高内聚。",
       "categories": [
         "研发",
-        "架构",
-        "审校"
+        "架构"
       ],
       "tags": [
         "中圣女",
         "Claude",
-        "空头审查",
         "纯人物身份"
       ],
       "license": "MIT",
@@ -851,10 +606,10 @@
         "readme": "readme.md"
       },
       "path": "identity-templates/saintess-ag",
-      "commit_sha": "bea0c1654606726029e0e5f8e9e4cd187f2b77c5",
-      "updated_at": "2026-12-20T00:10:43-05:00",
+      "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+      "updated_at": "2026-12-20T03:38:42-05:00",
       "source": "official",
-      "content_sha256": "a132ad3d089af745935f4069254bc2d32eb11c4548de81976eea604276c3f2c5",
+      "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45",
       "dependency_lock": []
     },
     {
@@ -888,73 +643,6 @@
       "updated_at": "2026-12-16T16:36:25+08:00",
       "source": "official",
       "content_sha256": "163cff7cbdbf7c1c6d1fa2efafe05329b5f0671249b00c8805e5516f69cf494d",
-      "dependency_lock": []
-    },
-    {
-      "id": "identity-templates/whale-judge",
-      "type": "identity_template",
-      "market_group": "people",
-      "name": "常识裁判肥鱼",
-      "version": "1.0.1",
-      "owner_github": "official",
-      "summary": "背靠背独立常识裁判肥鱼，坚持「能复现 ≠ 有道理」，把多头、空头与交互全部审查意见大刀裁剪，只留真正伤害用户的硬伤。需搭配支持 DeepSeek 的 Anthropic 兼容中转/网关，原版 Anthropic 官方直连不支持。",
-      "categories": [
-        "协作管理",
-        "审校"
-      ],
-      "tags": [
-        "大肥鱼",
-        "常识裁判",
-        "双路减法"
-      ],
-      "license": "MIT",
-      "compat": {
-        "desktop_min": "0.1.0",
-        "target_id": "claude-code-cli"
-      },
-      "dependencies": {},
-      "entrypoints": {
-        "identity": "identity.json",
-        "readme": "readme.md"
-      },
-      "path": "identity-templates/whale-judge",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
-      "source": "official",
-      "content_sha256": "5e9249d794f22c79dd32b78e86f0ce21107f10d7fb9ae466902f144a0e2d2f2f",
-      "dependency_lock": []
-    },
-    {
-      "id": "identity-templates/whale-lead",
-      "type": "identity_template",
-      "market_group": "people",
-      "name": "项目组负责大肥鱼",
-      "version": "1.0.1",
-      "owner_github": "official",
-      "summary": "全局纯调度负责人大肥鱼，绝不写代码不碰技术细节，专注需求转交、拆排期、每 10 分钟巡检催棒、清障与最终交付。需搭配支持 DeepSeek 的 Anthropic 兼容中转/网关，原版 Anthropic 官方直连不支持。",
-      "categories": [
-        "协作管理"
-      ],
-      "tags": [
-        "大肥鱼",
-        "纯调度负责人",
-        "巡检清障"
-      ],
-      "license": "MIT",
-      "compat": {
-        "desktop_min": "0.1.0",
-        "target_id": "claude-code-cli"
-      },
-      "dependencies": {},
-      "entrypoints": {
-        "identity": "identity.json",
-        "readme": "readme.md"
-      },
-      "path": "identity-templates/whale-lead",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
-      "source": "official",
-      "content_sha256": "d220127af5e532c43a05691aa9c9c0690a0f95f28c71c762e18467fae2170da9",
       "dependency_lock": []
     },
     {
@@ -3885,43 +3573,6 @@
       "dependency_lock": []
     },
     {
-      "id": "skills/hikoo-group-lead",
-      "type": "skill",
-      "market_group": "gear",
-      "name": "项目组负责人",
-      "version": "1.0.0",
-      "owner_github": "official",
-      "summary": "跟进项目组空闲提醒、并行泳道、组队批复和交付收口。",
-      "categories": [
-        "协作管理"
-      ],
-      "tags": [],
-      "license": "Apache-2.0",
-      "compat": {
-        "desktop_min": "0.1.0",
-        "external_clients": [
-          "claude-code"
-        ]
-      },
-      "permissions": {
-        "shell": false,
-        "network": false,
-        "filesystem": "none",
-        "env": []
-      },
-      "dependencies": {},
-      "entrypoints": {
-        "readme": "readme.md",
-        "skill": "payload/SKILL.md"
-      },
-      "path": "skills/hikoo-group-lead",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
-      "source": "official",
-      "content_sha256": "66e52eda7bc097367aaa9363a6e30380353207b1582478d4ff47b5fd82963067",
-      "dependency_lock": []
-    },
-    {
       "id": "skills/regression-test-first",
       "type": "skill",
       "market_group": "gear",
@@ -4745,6 +4396,19 @@
       "source": "official"
     },
     {
+      "id": "identity-templates/neko",
+      "version": "1.0.2",
+      "path": "identity-templates/neko",
+      "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+      "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "target_id": "antigravity-cli"
+      },
+      "source": "official"
+    },
+    {
       "id": "identity-templates/neko-architect",
       "version": "1.0.0",
       "path": "identity-templates/neko-architect",
@@ -4789,6 +4453,19 @@
       "path": "identity-templates/neko-high",
       "commit_sha": "bea0c1654606726029e0e5f8e9e4cd187f2b77c5",
       "content_sha256": "949d3f9cf59978c4f996a10e0d25c403e4a735a08963d917b29c1a4659d5af9c",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "target_id": "antigravity-cli"
+      },
+      "source": "official"
+    },
+    {
+      "id": "identity-templates/neko-high",
+      "version": "1.0.1",
+      "path": "identity-templates/neko-high",
+      "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+      "content_sha256": "ffe55153ff8dcf5e6c02b0509746f178f898b0ea8065123f25ad0098bb858ceb",
       "dependency_lock": [],
       "compat": {
         "desktop_min": "0.1.0",
@@ -4854,6 +4531,19 @@
       "path": "identity-templates/saintess-ag",
       "commit_sha": "bea0c1654606726029e0e5f8e9e4cd187f2b77c5",
       "content_sha256": "a132ad3d089af745935f4069254bc2d32eb11c4548de81976eea604276c3f2c5",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "target_id": "antigravity-cli"
+      },
+      "source": "official"
+    },
+    {
+      "id": "identity-templates/saintess-ag",
+      "version": "1.0.1",
+      "path": "identity-templates/saintess-ag",
+      "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+      "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45",
       "dependency_lock": [],
       "compat": {
         "desktop_min": "0.1.0",
@@ -7506,7 +7196,7 @@
     }
   ],
   "rollbacks": [],
-  "catalog_revision": 10,
-  "head_sha": "4f70ce8c6f05ac8f59e5fe16bd462ea903e4da13",
-  "generated_at": "2026-12-20T03:28:07-05:00"
+  "catalog_revision": 11,
+  "head_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+  "generated_at": "2026-12-20T03:38:42-05:00"
 }
