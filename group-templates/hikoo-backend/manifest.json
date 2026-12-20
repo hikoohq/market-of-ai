@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0",
+  "id": "group-templates/hikoo-backend",
+  "type": "group_template",
+  "market_group": "people",
+  "name": "Hikoo-纯后端研发组（8席）",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "Hikoo 新一代 8 席纯后端研发组：中肥鱼调度 + 大圣女架构（碳猫猫候补）+ 大肥鱼方向负责（执行架构方案、为架构师减负）+ 大龙女纯后端 + 特大龙女多头/中圣女空头（猫猫候补）双路 CR + 双大肥鱼常识裁判；候补零 DeepSeek，内置强硬空头对抗与 5 分钟反背锅裁判纪律。",
+  "categories": [
+    "研发",
+    "协作管理",
+    "架构",
+    "审校"
+  ],
+  "tags": [
+    "纯后端研发组",
+    "纯人物身份",
+    "多头空头审查",
+    "双常识裁判"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0"
+  },
+  "dependencies": {
+    "identity_templates": [
+      "identity-templates/whale-high",
+      "identity-templates/saintess",
+      "identity-templates/neko-carbon",
+      "identity-templates/whale-max",
+      "identity-templates/dragon-sol",
+      "identity-templates/dragon-astra",
+      "identity-templates/saintess-ag",
+      "identity-templates/neko"
+    ]
+  },
+  "entrypoints": {
+    "group": "group.json",
+    "readme": "readme.md"
+  }
+}

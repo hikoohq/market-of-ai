@@ -26,5 +26,9 @@
   "zcode-cli": {
     "adapter": "vortex.adapter.zcode",
     "source": "https://github.com/hikoohq/market-of-ai/blob/0bb09bea9591b58763c809d4b4265b2f97313edb/harness-adapters/zcode/src/shared.ts"
+  },
+  "antigravity-cli": {
+    "adapter": "vortex.adapter.antigravity-cli",
+    "source": "https://github.com/hikoohq/market-of-ai/blob/main/plugins/harness-adapters/antigravity-cli/plugin.json"
   }
 }

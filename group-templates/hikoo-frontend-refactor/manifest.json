@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "id": "group-templates/hikoo-frontend-refactor",
+  "type": "group_template",
+  "market_group": "people",
+  "name": "Hikoo-前端重构组（4席）",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "Hikoo 新一代 4 席前端重构组（无后端、免多空双审与双裁判）：中肥鱼调度 + 大圣女架构负责前端组件抽象与数据边界（碳猫猫候补）+ 猫猫前端负责落地样式与交互 + 小猫猫黑盒交互审查；候补零 DeepSeek，内置 7 条用户心智红线与共用唯一真实联调实例。",
+  "categories": [
+    "研发",
+    "设计",
+    "架构",
+    "审校"
+  ],
+  "tags": [
+    "前端重构组",
+    "纯人物身份",
+    "黑盒交互审查",
+    "组件抽象"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0"
+  },
+  "dependencies": {
+    "identity_templates": [
+      "identity-templates/whale-high",
+      "identity-templates/saintess",
+      "identity-templates/neko-carbon",
+      "identity-templates/neko",
+      "identity-templates/neko-high"
+    ]
+  },
+  "entrypoints": {
+    "group": "group.json",
+    "readme": "readme.md"
+  }
+}

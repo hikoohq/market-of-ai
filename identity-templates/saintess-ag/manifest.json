@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "id": "identity-templates/saintess-ag",
+  "type": "identity_template",
+  "market_group": "people",
+  "name": "中圣女",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "Claude Opus 5.5 (High) via Antigravity CLI · 中圣女，纯人物基础身份（不绑岗位职责与技能），适合担任空头审查与反过度防御把关席位。",
+  "categories": [
+    "研发",
+    "架构",
+    "审校"
+  ],
+  "tags": [
+    "中圣女",
+    "Claude",
+    "空头审查",
+    "纯人物身份"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0",
+    "target_id": "antigravity-cli"
+  },
+  "dependencies": {},
+  "entrypoints": {
+    "identity": "identity.json",
+    "readme": "readme.md"
+  }
+}
