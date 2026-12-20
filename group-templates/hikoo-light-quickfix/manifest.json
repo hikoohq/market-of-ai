@@ -4,7 +4,7 @@
   "type": "group_template",
   "market_group": "people",
   "name": "Hikoo-轻量快修组（3席）",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "owner_github": "official",
   "summary": "Hikoo 3 席轻量全栈快修组（跨厂商配置，适用加字段、微调展示、单点小 Bug）：大肥鱼负责调度并深度参与业务边界把关与完工 diff 审验 + 猫猫全栈直改自测 + 小猫猫按需黑盒交互实拍（无前端改动不启动）；零龙女单飞、零同厂垄断、候补零 DeepSeek、内置 7 条用户心智红线。",
   "categories": [

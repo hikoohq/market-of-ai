@@ -92,7 +92,7 @@ test("hosted identity binds the author's numeric GitHub ID and exact bytes to in
 
 test("hosted group, secretary and provider templates require exact signed public payloads", async t => {
   const cases = [
-    { id: "group-templates/neko-whale-dragon-flagship", entry: "group.json", forbid: /只能声明公开角色与锁定身份/,
+    { id: "group-templates/hikoo-fullstack", entry: "group.json", forbid: /只能声明公开角色与锁定身份/,
       inject: d => { d.members[0].cwd = "/fixture/workspace"; } },
     { id: "secretary-templates/neko-secretary", entry: "secretary.json", forbid: /包含本机配置或未声明字段/,
       inject: d => { d.nativeSessionId = "fixture-session"; } },
@@ -159,7 +159,7 @@ test("legacy template revisions preserve archived entrypoints and unchanged fiel
 
   const grpSlug = "legacy-team", grpItem = `group-templates/${grpSlug}`;
   const grpDir = path.join(root, grpItem);
-  fs.cpSync(path.join(scripts, "../group-templates/neko-whale-dragon-flagship"), grpDir, { recursive: true });
+  fs.cpSync(path.join(scripts, "../group-templates/hikoo-fullstack"), grpDir, { recursive: true });
   for (const dep of Object.values(readJSON(path.join(grpDir, "manifest.json")).dependencies ?? {}).flat()) {
     fs.cpSync(path.join(scripts, "..", dep), path.join(root, dep), { recursive: true });
   }

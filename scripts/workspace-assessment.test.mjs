@@ -11,7 +11,7 @@ import { workspaceAssessment } from './workspace-assessment.mjs';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 const developer = 'identity-templates/neko';
-const team = 'group-templates/neko-whale-dragon-flagship';
+const team = 'group-templates/hikoo-fullstack';
 const scenario = 'release-acceptance';
 
 function writeTestPackage(repo, id, type, entry, body) {
@@ -86,7 +86,7 @@ test('workspace binds immutable market packages, group roles, fixture and one ru
   const group = JSON.parse(fs.readFileSync(selected.output.participant));
   assert.equal(group.subject.type, 'team');
   assert.equal(group.template.members.length, 9);
-  assert.equal(group.identities.length, 7);
+  assert.equal(group.identities.length, 9);
   assert.ok(group.identities.every(dep => dep.template.id && dep.commit === version));
   assert.notEqual(group.run_id, handoff.run_id);
   fs.copyFileSync(selected.output.participant, output.participant);
