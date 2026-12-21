@@ -3,6 +3,7 @@ import {
   Button,
   Drawer,
   Field,
+  Notice,
   PaperSegmented,
   StatusBadge,
   usePaperToast,
@@ -10,6 +11,11 @@ import {
   useUiLocale,
 } from "@hikoo-core/ai-weaver-ui/react";
 import { errorText } from "../identity-model.js";
+import {
+  formatTrustPublisherError,
+  trustedPublisherValidationMessage,
+  validateTrustedPublisherInput,
+} from "../market-validation.js";
 import type { PluginInventory } from "../plugin-inventory.js";
 
 export interface TrustedPublishersDrawerProps {
@@ -75,27 +81,12 @@ export function TrustedPublishersDrawer({
 
   async function handleAddTrust() {
     if (!bridge || busy) return;
-    const cleanId = pluginId.trim();
-    if (!cleanId) {
-      setFormError(en ? "Enter the plugin ID to trust." : "请填写需要信任的插件 ID。");
+    const validation = validateTrustedPublisherInput(pluginId, keyMode, publicKeyPath, publicKeyPem);
+    if (!validation.ok) {
+      setFormError(trustedPublisherValidationMessage(validation.reason, en));
       return;
     }
-    if (cleanId.startsWith("community.")) {
-      setFormError(
-        en
-          ? "Community plugins (community.*) cannot be trusted manually for offline import. Install them from the online Discover market instead."
-          : "社区插件（community.*）不支持手动添加离线信任公钥，请直接前往在线「发现」市场审查发布者并安装。",
-      );
-      return;
-    }
-    if (keyMode === "file" && !publicKeyPath.trim()) {
-      setFormError(en ? "Choose or enter the Ed25519 .pem file path." : "请选择或填写 Ed25519 公钥文件路径。");
-      return;
-    }
-    if (keyMode === "pem" && !publicKeyPem.trim()) {
-      setFormError(en ? "Paste the Ed25519 PEM public key." : "请粘贴 Ed25519 PEM 公钥内容。");
-      return;
-    }
+    const cleanId = validation.pluginId;
     setSubmitting(true);
     setFormError("");
     try {
@@ -116,7 +107,7 @@ export function TrustedPublishersDrawer({
         setPluginId("");
       }
     } catch (failure) {
-      setFormError(errorText(failure));
+      setFormError(formatTrustPublisherError(failure, en, errorText));
     } finally {
       setSubmitting(false);
     }
@@ -149,22 +140,25 @@ export function TrustedPublishersDrawer({
       eyebrow={en ? "Plugins & Market · Security" : "插件与市场 · 签名信任"}
       title={en ? "Trusted Publisher Keys" : "信任公钥管理"}
       footer={
-        <div className="market-drawer-footer">
-          <Button size="small" variant="quiet" disabled={busy} onClick={onClose}>
-            {returnToImport ? (en ? "Back to offline import" : "返回离线导入") : (en ? "Close" : "关闭")}
-          </Button>
-          <Button
-            size="small"
-            variant="primary"
-            busy={submitting}
-            disabled={busy || !bridge}
-            data-action="trust-submit"
-            onClick={() => void handleAddTrust()}
-          >
-            {returnToImport
-              ? (en ? "Trust & return to verify" : "添加信任并返回复验")
-              : (en ? "Add trusted key" : "添加信任公钥")}
-          </Button>
+        <div className="market-drawer-footer-wrap">
+          {formError && <Notice tone="error" text={formError} />}
+          <div className="market-drawer-footer">
+            <Button size="small" variant="quiet" disabled={busy} onClick={onClose}>
+              {returnToImport ? (en ? "Back to offline import" : "返回离线导入") : (en ? "Close" : "关闭")}
+            </Button>
+            <Button
+              size="small"
+              variant="primary"
+              busy={submitting}
+              disabled={busy || !bridge}
+              data-action="trust-submit"
+              onClick={() => void handleAddTrust()}
+            >
+              {returnToImport
+                ? (en ? "Trust & return to verify" : "添加信任并返回复验")
+                : (en ? "Add trusted key" : "添加信任公钥")}
+            </Button>
+          </div>
         </div>
       }
     >
@@ -330,12 +324,6 @@ export function TrustedPublishersDrawer({
                 }}
               />
             </Field>
-          )}
-
-          {formError && (
-            <p className="market-issue" role="alert">
-              {formError}
-            </p>
           )}
         </section>
       </div>

@@ -6,7 +6,7 @@ import {
   type ScenarioRef,
   type UiBridge,
 } from "@hikoo-core/ai-law-contracts";
-import { Button, Notice, PaperSegmented, usePaperToast, useUiBridge, useUiEvent } from "@hikoo-core/ai-weaver-ui/react";
+import { Button, Notice, PaperSegmented, usePaperToast, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { IdentityPublicationDraft, IdentityPublicationForm as IdentityForm, IdentityPublicationSource, IdentityRevisionDraft } from "../../../src/market-identity-publication.js";
 import type { PublicationAccount, PublicationDraft, PublicationDraftView, PublicationReview, PublicationTaxonomy } from "../../../src/market-publication.js";
 import { publicationResultLink } from "../../../src/market-publication-links.js";
@@ -34,25 +34,45 @@ type Draft = PublicationDraftView<PublicationDraft | SkillPublicationDraft | Ide
 type Problem = { path: string; message: string };
 type HostRollback = Pick<PublicationDiskOutcome, "reason" | "verifiedZero"> & { retained: string[]; directory?: undefined };
 
-export function publicationDiskIssues(outcome: PublicationDiskOutcome | HostRollback | undefined): Problem[] {
+export function publicationDiskIssues(outcome: PublicationDiskOutcome | HostRollback | undefined, en = false): Problem[] {
   if (!outcome || !Array.isArray(outcome.retained)) return [];
   return [
-    { path: outcome.directory ?? "宿主缓存", message: outcome.reason },
+    { path: outcome.directory ?? (en ? "Host cache" : "宿主缓存"), message: outcome.reason },
     ...outcome.retained.map(item => {
       if (typeof item === "string") {
-        return { path: item, message: outcome.verifiedZero ? "宿主已验零，文件保留。" : "宿主未确认文件数据状态。" };
+        return {
+          path: item,
+          message: outcome.verifiedZero
+            ? (en ? "Host verified empty; file retained." : "宿主已验零，文件保留。")
+            : (en ? "Host could not verify file data state." : "宿主未确认文件数据状态。"),
+        };
       }
-      const location = item.state === "retained" ? "保留。" : "原记录位置，当前路径未确认。";
-      const data = item.kind === "directory" ? "目录"
-        : item.verifiedZero ? "原文件已验零。"
-        : item.truncated ? "已截断，长度未确认。" : "数据状态未确认。";
+      const location = item.state === "retained"
+        ? (en ? "Retained." : "保留。")
+        : (en ? "Original path recorded; current path unconfirmed." : "原记录位置，当前路径未确认。");
+      const data = item.kind === "directory"
+        ? (en ? "Directory. " : "目录")
+        : item.verifiedZero
+          ? (en ? "Original file verified empty. " : "原文件已验零。")
+          : item.truncated
+            ? (en ? "Truncated; length unconfirmed. " : "已截断，长度未确认。")
+            : (en ? "Data state unconfirmed. " : "数据状态未确认。");
       return { path: item.path, message: data + location };
     }),
   ];
 }
 const prefix = "market.publish.";
-const modes = { skill: "Skill", mcp: "MCP", identity: "身份模板", ...templateLabels, telegram: "Telegram 渠道包" };
-type PublicationType = keyof typeof modes;
+const modesZh = { skill: "Skill", mcp: "MCP", identity: "身份模板", ...templateLabels, telegram: "Telegram 渠道包" };
+const modesEn: Record<keyof typeof modesZh, string> = {
+  skill: "Skill",
+  mcp: "MCP",
+  identity: "Identity Template",
+  group_template: "Group Template",
+  secretary_template: "Secretary Template",
+  provider_preset: "Provider Preset",
+  telegram: "Telegram Channel Package",
+};
+type PublicationType = keyof typeof modesZh;
 export type MarketPublicationMode =
   | PublicationType
   | `${Exclude<PublicationType, "skill" | "telegram">}Revision`
@@ -62,33 +82,45 @@ const isRevision = (mode: MarketPublicationMode) => mode.endsWith("Revision");
 const isContribution = (mode: MarketPublicationMode) => mode.endsWith("Contribution");
 const publicationType = (mode: MarketPublicationMode) => mode === "skillById"
   ? "skill" : mode.replace(/(?:Revision|Contribution)$/, "") as PublicationType;
-const loginActions = {
-  "logged-in": { method: "signOut", label: "退出市场账号" },
-  "logging-in": { method: "cancelSignIn", label: "取消登录" },
-  "logged-out": { method: "signIn", label: "使用 GitHub 登录" },
-  expired: { method: "signIn", label: "重新登录" },
-};
+const loginActions = (en: boolean) => ({
+  "logged-in": { method: "signOut", label: en ? "Sign out" : "退出市场账号" },
+  "logging-in": { method: "cancelSignIn", label: en ? "Cancel sign-in" : "取消登录" },
+  "logged-out": { method: "signIn", label: en ? "Sign in with GitHub" : "使用 GitHub 登录" },
+  expired: { method: "signIn", label: en ? "Sign in again" : "重新登录" },
+});
 
-const fileChanges = { added: "新增", modified: "修改", removed: "删除", unchanged: "无改动" };
-const writeAuthorizationText = {
-  required: "请为本次回传单独授权 GitHub 仓库写入。",
-  pending: "请在系统浏览器完成 GitHub 写授权，再返回此草稿。",
-  ready: "GitHub 写授权已就绪。请核对后确认。",
-  denied: "GitHub 写授权未完成，可以重新授权。",
-  failed: "GitHub 写授权失败，请核对授权账号后重试。",
-  expired: "GitHub 写授权已过期，请重新授权。",
-};
+const fileChanges = (en: boolean) => en
+  ? { added: "Added", modified: "Modified", removed: "Removed", unchanged: "Unchanged" }
+  : { added: "新增", modified: "修改", removed: "删除", unchanged: "无改动" };
+const writeAuthorizationText = (en: boolean) => en
+  ? {
+      required: "Grant GitHub repository write access for this contribution.",
+      pending: "Finish GitHub write authorization in your browser, then return to this draft.",
+      ready: "GitHub write authorization is ready. Review and confirm below.",
+      denied: "GitHub write authorization was not completed. You can retry.",
+      failed: "GitHub write authorization failed. Verify the signed-in account and try again.",
+      expired: "GitHub write authorization expired. Please authorize again.",
+    }
+  : {
+      required: "请为本次回传单独授权 GitHub 仓库写入。",
+      pending: "请在系统浏览器完成 GitHub 写授权，再返回此草稿。",
+      ready: "GitHub 写授权已就绪。请核对后确认。",
+      denied: "GitHub 写授权未完成，可以重新授权。",
+      failed: "GitHub 写授权失败，请核对授权账号后重试。",
+      expired: "GitHub 写授权已过期，请重新授权。",
+    };
 type ReviewFile = PublicationReview["files"][number];
 
-function ReviewContent({ title, content }: { title: string; content: Pick<ReviewFile, "bytes" | "text" | "truncated" | "sha256"> }) {
+function ReviewContent({ title, content, en }: { title: string; content: Pick<ReviewFile, "bytes" | "text" | "truncated" | "sha256">; en: boolean }) {
   return <section><h4>{title}</h4>
-    {content.bytes === 0 ? <pre>（空文件）</pre> : content.text === undefined
-      ? <span title={content.sha256}>二进制文件 · {content.bytes.toLocaleString()} B</span>
+    {content.bytes === 0 ? <pre>{en ? "(Empty file)" : "（空文件）"}</pre> : content.text === undefined
+      ? <span title={content.sha256}>{en ? "Binary file" : "二进制文件"} · {content.bytes.toLocaleString()} B</span>
       : <pre>{content.text}{content.truncated ? "\n…" : ""}</pre>}
   </section>;
 }
 
-function ReviewFiles({ review }: { review: PublicationReview }) {
+function ReviewFiles({ review, en }: { review: PublicationReview; en: boolean }) {
+  const changes = fileChanges(en);
   const files = review.base
     ? review.files.filter(({ change, unchanged }) => change ? change !== "unchanged" : !unchanged)
     : review.files;
@@ -99,19 +131,21 @@ function ReviewFiles({ review }: { review: PublicationReview }) {
     const bytes = removed ? file.before?.bytes ?? 0 : file.bytes;
     return <li key={file.path}>
       <details><summary>
-        <code>{file.path}</code> <small>{change && fileChanges[change] + " · "}{bytes.toLocaleString()} B</small>
+        <code>{file.path}</code> <small>{change && changes[change] + " · "}{bytes.toLocaleString()} B</small>
       </summary>
-        {file.oldMode && file.mode && file.oldMode !== file.mode && <p>文件权限 <code>{file.oldMode} → {file.mode}</code></p>}
+        {file.oldMode && file.mode && file.oldMode !== file.mode && (
+          <p>{en ? "File mode " : "文件权限 "}<code>{file.oldMode} → {file.mode}</code></p>
+        )}
         <div className="market-skill-diff">
-          {before && <ReviewContent title="封存基线" content={before}/>}
-          {!removed && <ReviewContent title="送审内容" content={file}/>}
+          {before && <ReviewContent title={en ? "Sealed Baseline" : "封存基线"} content={before} en={en}/>}
+          {!removed && <ReviewContent title={en ? "Submitted Content" : "送审内容"} content={file} en={en}/>}
         </div>
       </details>
     </li>;
   })}</ul>;
 }
 
-const sanitizeNoticeByType: Record<PublicationType, readonly string[]> = {
+const sanitizeNoticeByTypeZh: Record<PublicationType, readonly string[]> = {
   identity: [
     "本机「我的标签」与本地安装追踪记录",
     "本机模型网关绑定、账号凭据与独立浏览器资料目录",
@@ -141,6 +175,39 @@ const sanitizeNoticeByType: Record<PublicationType, readonly string[]> = {
   ],
   telegram: [
     "仅上传选中的试签归档与校验信息，不读取本机个人聊天与密钥",
+  ],
+};
+
+const sanitizeNoticeByTypeEn: Record<PublicationType, readonly string[]> = {
+  identity: [
+    "Private local tags and local installation tracking metadata",
+    "Local model gateway bindings, account credentials, and isolated browser profiles",
+    "Local avatar is optional (automatically stripped unless opted in)",
+  ],
+  secretary_template: [
+    "Private local tags and local installation tracking metadata",
+    "Runtime memory, real chat history, external channel threads, and local approval/permission overrides",
+    "Local account credentials and absolute file paths; avatar is optional",
+  ],
+  group_template: [
+    "Private local tags and local installation tracking metadata",
+    "Real project group chat logs, workspace folder paths, and credentials",
+    "Template cover and role avatars are optional (stripped unless opted in)",
+  ],
+  provider_preset: [
+    "Local API keys, tokens, and secrets (never uploaded)",
+    "Private local tags, custom private headers, and proxy settings",
+  ],
+  mcp: [
+    "Local secret values (only variable/header key placeholders are preserved)",
+    "Private local tags and absolute working directory paths",
+  ],
+  skill: [
+    ".env config files, suspected plaintext secrets, and local absolute paths (auto-blocked)",
+    "Private local tags and local tracking metadata",
+  ],
+  telegram: [
+    "Uploads only the selected test-signed archive and verification metadata; never reads personal chats or keys",
   ],
 };
 
@@ -210,6 +277,8 @@ export function MarketPublicationPanel({
 }) {
   const bridge = useUiBridge();
   const toast = usePaperToast();
+  const en = useUiLocale().startsWith("en");
+  const modes = en ? modesEn : modesZh;
   const [requestedMode, setMode] = useState(initialMode);
   const [preferredLocalId, setPreferredLocalId] = useState(initialLocalId);
   const [adoptedCopies, setAdoptedCopies] = useState<MarketAdoptedCopy[]>([]);
@@ -275,12 +344,14 @@ export function MarketPublicationPanel({
   const type = publicationType(mode);
   const revision = isRevision(mode);
   const contributionMode = isContribution(mode);
-  const stripItems = sanitizeNoticeByType[type];
+  const stripItems = (en ? sanitizeNoticeByTypeEn : sanitizeNoticeByTypeZh)[type];
   const visibleModes = (Object.keys(modes) as PublicationType[])
     .filter(tab => tab !== "telegram" || telegramAllowed)
     .filter(tab => !allowedTypes?.length || allowedTypes.includes(tab));
   const singleTypeScoped = visibleModes.length === 1;
-  const pageTitle = singleTypeScoped ? `发布${modes[type]}到市场` : "发布到市场";
+  const pageTitle = singleTypeScoped
+    ? (en ? `Publish ${modes[type]} to Market` : `发布${modes[type]}到市场`)
+    : (en ? "Publish to Market" : "发布到市场");
   const typeAdoptedCopies = type === "telegram"
     ? []
     : adoptedCopies.filter(copy => copy.type === adoptedTypeForPublication[type]);
@@ -303,10 +374,10 @@ export function MarketPublicationPanel({
   );
   const activeIsThirdParty = Boolean(activeAdoptedCopy && !activeOwnedByMe);
   const activeAuthorLabel = activeCatalogItem?.source === "official"
-    ? "官方"
+    ? (en ? "Official" : "官方")
     : activeCatalogItem?.owner_github
       ? `@${activeCatalogItem.owner_github}`
-      : "原作者";
+      : (en ? "original author" : "原作者");
   useEffect(() => {
     if (autoRoutedRef.current || !catalogItems.length || type === "telegram" || mode === "skillById") return;
     if (revision && preferredLocalId && myLogin) {
@@ -338,44 +409,48 @@ export function MarketPublicationPanel({
   const switchToNew = useCallback(() => {
     if (type !== "telegram") setMode(type);
   }, [type]);
-  const topLoginAction = account && loginActions[account.state];
+  const topLoginAction = account && loginActions(en)[account.state];
   const inUpdateMode = revision || contributionMode;
   const scopedToLocalObject = Boolean(preferredLocalId);
   const showIntentCards = type !== "telegram" && mode !== "skillById" && (activeIsThirdParty || contributionMode);
   const showGenericCopySwitches = !scopedToLocalObject && (myOwnedAdoptedCopies.length > 0 || thirdPartyAdoptedCopies.length > 0);
   const showToolbar = !singleTypeScoped || (!showIntentCards && (inUpdateMode || showGenericCopySwitches));
   return <div className="paper-scroll-body sp-market-market"><div className="sp-instrument">
-    <section className="market-inspector" aria-label="市场投稿">
+    <section className="market-inspector" aria-label={en ? "Market Submission" : "市场投稿"}>
       <div className="market-pub-shell">
         <header className="market-pub-header">
           <div className="market-pub-header-left">
-            <Button size="small" variant="quiet" onClick={onClose}>{returnLabel || "返回市场"}</Button>
+            <Button size="small" variant="quiet" onClick={onClose}>
+              {returnLabel || (en ? "Back to Market" : "返回市场")}
+            </Button>
             <h2>{pageTitle}</h2>
           </div>
           <div className="market-pub-header-right">
             {onOfflineExport && (
-              <Button size="small" variant="quiet" onClick={onOfflineExport}>导出私有分享包（不上 GitHub）</Button>
+              <Button size="small" variant="quiet" onClick={onOfflineExport}>
+                {en ? "Export private bundle (offline)" : "导出私有分享包（不上 GitHub）"}
+              </Button>
             )}
           </div>
         </header>
         {account && topLoginAction && <div className="market-pub-account-bar">
           <span className="market-pub-account-meta">
             {account.state === "logging-in"
-              ? <span role="status">请在系统浏览器完成 GitHub 登录…</span>
+              ? <span role="status">{en ? "Complete GitHub sign-in in your system browser…" : "请在系统浏览器完成 GitHub 登录…"}</span>
               : account.state === "logged-in" && account.user
-                ? <>GitHub 发布账号 <strong>{account.user.github_login ? "@" + account.user.github_login : account.user.display_name ?? "已登录"}</strong></>
-                : "请先登录 GitHub，再预览脱敏送审文件并一键提交审核"}
+                ? <>{en ? "GitHub publisher " : "GitHub 发布账号 "}<strong>{account.user.github_login ? "@" + account.user.github_login : account.user.display_name ?? (en ? "Signed in" : "已登录")}</strong></>
+                : (en ? "Sign in with GitHub first to preview redacted files and submit for review" : "请先登录 GitHub，再预览脱敏送审文件并一键提交审核")}
           </span>
           <Button size="small" disabled={accountBusy} busy={accountBusy} variant={topLoginAction.method === "signIn" ? "primary" : "quiet"}
             onClick={() => {
               setAccountBusy(true);
               void bridge?.invoke(prefix + topLoginAction.method)
                 .then(() => refreshTopAccount())
-                .catch((err) => toast.push({ tone: "error", text: formatPublicationError(err) }))
+                .catch((err) => toast.push({ tone: "error", text: formatPublicationError(err, en) }))
                 .finally(() => setAccountBusy(false));
             }}>{topLoginAction.label}</Button>
         </div>}
-        <Notice tone="info" title="公开发布前将自动脱敏，以下本机私密信息绝不会上传">
+        <Notice tone="info" title={en ? "Automatic redaction before publishing — private local data is never uploaded" : "公开发布前将自动脱敏，以下本机私密信息绝不会上传"}>
           <ul className="sp-publish-strip-list">
             {stripItems.map((item) => <li key={item}>{item}</li>)}
           </ul>
@@ -384,7 +459,7 @@ export function MarketPublicationPanel({
           <div className="market-pub-toolbar">
             {!singleTypeScoped && (
               <PaperSegmented
-                ariaLabel="投稿类型"
+                ariaLabel={en ? "Submission type" : "投稿类型"}
                 value={type}
                 options={visibleModes.map(tab => ({ value: tab, label: modes[tab] }))}
                 onChange={next => setMode(next as PublicationType)}
@@ -393,18 +468,22 @@ export function MarketPublicationPanel({
             {type !== "telegram" && !showIntentCards && (
               inUpdateMode ? (
                 <Button size="small" variant="quiet" onClick={switchToNew}>
-                  改为发布全新{modes[type]}
+                  {en ? `Publish as new ${modes[type]}` : `改为发布全新${modes[type]}`}
                 </Button>
               ) : showGenericCopySwitches ? (
                 <div className="market-actions" style={{ marginTop: 0 }}>
                   {myOwnedAdoptedCopies.length > 0 && (
                     <Button size="small" variant="quiet" onClick={() => switchToUpdate(myOwnedAdoptedCopies[0]?.localId)}>
-                      更新我已发布的{modes[type]}（{myOwnedAdoptedCopies.length}）
+                      {en
+                        ? `Update my published ${modes[type]} (${myOwnedAdoptedCopies.length})`
+                        : `更新我已发布的${modes[type]}（${myOwnedAdoptedCopies.length}）`}
                     </Button>
                   )}
                   {thirdPartyAdoptedCopies.length > 0 && (
                     <Button size="small" variant="quiet" onClick={() => switchToContribution(thirdPartyAdoptedCopies[0]?.localId)}>
-                      向原作者提改进建议（{thirdPartyAdoptedCopies.length}）
+                      {en
+                        ? `Propose improvement to author (${thirdPartyAdoptedCopies.length})`
+                        : `向原作者提改进建议（${thirdPartyAdoptedCopies.length}）`}
                     </Button>
                   )}
                 </div>
@@ -413,18 +492,26 @@ export function MarketPublicationPanel({
           </div>
         )}
         {showIntentCards && (
-          <div className="market-intent-cards" role="group" aria-label="选择提交方式">
+          <div className="market-intent-cards" role="group" aria-label={en ? "Choose submission mode" : "选择提交方式"}>
             <button
               type="button"
               className={`market-intent-card${contributionMode ? " is-active" : ""}`}
               aria-pressed={contributionMode}
               onClick={() => switchToContribution(activeAdoptedCopy?.localId ?? thirdPartyAdoptedCopies[0]?.localId)}
             >
-              <strong>向{activeAdoptedCopy ? `${activeAuthorLabel}` : "原作者"}提改进建议（不新增市场条目）</strong>
+              <strong>
+                {en
+                  ? `Propose improvements to ${activeAdoptedCopy ? activeAuthorLabel : "original author"} (no duplicate entry)`
+                  : `向${activeAdoptedCopy ? `${activeAuthorLabel}` : "原作者"}提改进建议（不新增市场条目）`}
+              </strong>
               <span>
-                {activeAdoptedCopy
-                  ? `把你对「${activeCatalogItem?.name || activeAdoptedCopy.name || activeAdoptedCopy.base.id}」的改动以 PR 发给${activeAuthorLabel}，合并后原条目升级版本，不会在市场多出一条记录。`
-                  : "把你对已有市场条目的改动以 PR 发给原作者，合并后原条目升级版本，不会在市场多出一条重复记录。"}
+                {en
+                  ? activeAdoptedCopy
+                    ? `Send your edits on "${activeCatalogItem?.name || activeAdoptedCopy.name || activeAdoptedCopy.base.id}" as a PR to ${activeAuthorLabel}. Once merged, the original listing bumps its version without creating a duplicate.`
+                    : "Send your edits on an existing Market listing as a PR to its author so it upgrades cleanly without creating a duplicate."
+                  : activeAdoptedCopy
+                    ? `把你对「${activeCatalogItem?.name || activeAdoptedCopy.name || activeAdoptedCopy.base.id}」的改动以 PR 发给${activeAuthorLabel}，合并后原条目升级版本，不会在市场多出一条记录。`
+                    : "把你对已有市场条目的改动以 PR 发给原作者，合并后原条目升级版本，不会在市场多出一条重复记录。"}
               </span>
             </button>
             <button
@@ -433,9 +520,11 @@ export function MarketPublicationPanel({
               aria-pressed={!contributionMode && !revision}
               onClick={switchToNew}
             >
-              <strong>发布为我的独立新模板（使用新 ID）</strong>
+              <strong>{en ? "Publish as my own standalone template (new ID)" : "发布为我的独立新模板（使用新 ID）"}</strong>
               <span>
-                基于当前配置发布为你自己维护的全新条目，系统会自动分配不冲突的资源 ID，不会覆盖原作者。
+                {en
+                  ? "Publish your adapted setup as an independent listing maintained by you with an automatically assigned unique resource ID."
+                  : "基于当前配置发布为你自己维护的全新条目，系统会自动分配不冲突的资源 ID，不会覆盖原作者。"}
               </span>
             </button>
           </div>
@@ -459,22 +548,26 @@ export function MarketPublicationPanel({
   </div></div>;
 }
 
-export function PublicationDownloadButton({ bridge, method, binding, busy, run, onSaved }: {
+export function PublicationDownloadButton({ bridge, method, binding, busy, run, onSaved, en = false }: {
   bridge: UiBridge | null; method: string; binding: PublicationDownloadBinding; busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
   onSaved: (receipt: PublicationDownloadReceipt) => void;
+  en?: boolean;
 }) {
   if (!bridge?.chooseDirectoryTarget) return null;
   return <Button variant="quiet" disabled={busy} onClick={() => {
     const clickedDraft = { ...binding };
     return run(async () => {
-      const target = await bridge.chooseDirectoryTarget?.({ title: "选择保存草稿原件的空目录", createDirectory: true });
+      const target = await bridge.chooseDirectoryTarget?.({
+        title: en ? "Choose an empty folder to save draft files" : "选择保存草稿原件的空目录",
+        createDirectory: true,
+      });
       if (target) {
         const { path: directory, dev, ino, parentDev, parentIno } = target;
         onSaved(await bridge.invoke<PublicationDownloadReceipt>(method, { directory, dev, ino, parentDev, parentIno, ...clickedDraft }));
       }
     });
-  }}>下载草稿原件</Button>;
+  }}>{en ? "Download Draft Files" : "下载草稿原件"}</Button>;
 }
 
 export function downloadForReview(download: PublicationDownloadReceipt | undefined, remote: Draft["remote"]) {
@@ -484,14 +577,14 @@ export function downloadForReview(download: PublicationDownloadReceipt | undefin
   }
 }
 
-function formatPublicationError(error: unknown): string {
+function formatPublicationError(error: unknown, en = false): string {
   const rawMessage = error instanceof Error
     ? error.message
     : typeof (error as { message?: unknown } | null)?.message === "string"
       ? String((error as { message: string }).message)
       : "";
   const clean = rawMessage.trim();
-  if (clean && /[\u4e00-\u9fff]/.test(clean) && !/^(Error|VortexError):/i.test(clean)) {
+  if (!en && clean && /[\u4e00-\u9fff]/.test(clean) && !/^(Error|VortexError):/i.test(clean)) {
     return clean;
   }
   return errorText(error);
@@ -512,6 +605,9 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
 }) {
   const bridge = useUiBridge();
   const toast = usePaperToast();
+  const en = useUiLocale().startsWith("en");
+  const modes = en ? modesEn : modesZh;
+  const authText = writeAuthorizationText(en);
   const base = prefix + mode + ".";
   const contribution = isContribution(mode);
   const skillContributionMode = mode === "skillContribution";
@@ -564,26 +660,28 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
     const details = (error as { details?: {
       code?: string; issues?: Problem[]; rollback?: PublicationDiskOutcome | HostRollback; cache?: PublicationDiskOutcome;
     } } | null)?.details;
-    const message = formatPublicationError(error);
+    const message = formatPublicationError(error, en);
     const issues = [
-      ...(details?.issues ?? []), ...publicationDiskIssues(details?.rollback), ...publicationDiskIssues(details?.cache),
+      ...(details?.issues ?? []), ...publicationDiskIssues(details?.rollback, en), ...publicationDiskIssues(details?.cache, en),
     ];
     setFailureMessage(message);
     const isSlugConflict =
       details?.code === "PUBLICATION_SLUG_CONFLICT" ||
-      Boolean(ctx?.slug && /市场 ID|同名|资源 ID/.test(message) && /占用|冲突|同名|已存在|更换/.test(message));
+      Boolean(ctx?.slug && /市场 ID|同名|资源 ID|slug|already exists/i.test(message) && /占用|冲突|同名|已存在|更换|taken|conflict|exists/i.test(message));
     if (isSlugConflict && ctx?.slug && ctx.scopeKey) {
       setSlugConflictState({ scopeKey: ctx.scopeKey, slug: ctx.slug });
     }
     const issueSummary = issues.length > 0
-      ? issues.slice(0, 3).map((item) => (item.path ? `${item.path}: ${item.message}` : item.message)).join("；")
+      ? issues.slice(0, 3).map((item) => (item.path ? `${item.path}: ${item.message}` : item.message)).join(en ? "; " : "；")
       : "";
-    const toastText = isSlugConflict && !issueSummary ? `${message} 如已折叠，请展开「高级：资源 ID」更换。` : issueSummary || message;
+    const toastText = isSlugConflict && !issueSummary
+      ? (en ? `${message} Expand "Advanced: Resource ID" to pick a different ID.` : `${message} 如已折叠，请展开「高级：资源 ID」更换。`)
+      : issueSummary || message;
     toast.push(issueSummary ? { tone: "error", title: message, text: issueSummary } : { tone: "error", text: toastText });
     if (details?.code === "WRITE_AUTH_REQUIRED") setDraft(current => current?.remote ? {
       ...current, remote: { ...current.remote, review: { ...current.remote.review, write_authorization: undefined } },
     } : current);
-  }, [toast]);
+  }, [en, toast]);
   const refreshAccount = useCallback(async () => {
     if (!bridge) return;
     const request = ++accountRequest.current;
@@ -680,7 +778,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
             patch.slug = nextSlug;
             setAutoRenamedFrom({
               origName: existing.name || slug,
-              origOwner: existing.source === "official" ? "官方" : existing.owner_github ? `@${existing.owner_github}` : "其他维护者",
+              origOwner: existing.source === "official" ? (en ? "Official" : "官方") : existing.owner_github ? `@${existing.owner_github}` : (en ? "another maintainer" : "其他维护者"),
               nextSlug,
             });
           }
@@ -693,14 +791,14 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
       setDraft({ ...draft, form: nextForm } as Draft);
       enqueueEdit("edit", nextForm);
     }
-  }, [account, bridge, catalogItems, contribution, draft, enqueueEdit, mode, reviewOnly, sources, taxonomy]);
+  }, [account, bridge, catalogItems, contribution, draft, en, enqueueEdit, mode, reviewOnly, sources, taxonomy]);
 
   useUiEvent<{ reason?: string }>(PLATFORM_ACCOUNT_CHANGED_EVENT, event => {
     if (event?.reason === "LOGIN_FAILED" || event?.reason === "LOGIN_TIMEOUT") {
-      toast.push({ tone: "warn", text: "登录未完成，请重新登录。" });
+      toast.push({ tone: "warn", text: en ? "Sign-in did not complete. Please sign in again." : "登录未完成，请重新登录。" });
     }
     if (event?.reason === "SESSION_EXPIRED") {
-      toast.push({ tone: "warn", text: "市场登录已过期，请重新登录。" });
+      toast.push({ tone: "warn", text: en ? "Market session expired. Please sign in again." : "市场登录已过期，请重新登录。" });
     }
     void refreshAccount().catch(showError);
   });
@@ -804,13 +902,19 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
     onFinishAndClose();
   });
   const chooseSkill = bridge?.chooseDirectory && (() => void run(async () => {
-    const directory = await bridge.chooseDirectory?.({ title: "选择含 SKILL.md 的目录", createDirectory: false });
+    const directory = await bridge.chooseDirectory?.({
+      title: en ? "Choose folder containing SKILL.md" : "选择含 SKILL.md 的目录",
+      createDirectory: false,
+    });
     if (directory) setDraft(await bridge.invoke<SkillPublicationDraft>(base + "select", { directory }));
   }));
   const chooseTelegram = bridge?.chooseFile && account?.user && (() => {
     const owner = { origin: account.origin, accountId: account.user!.id };
     return void run(async () => {
-      const picked = await bridge.chooseFile?.({ title: "选择 Telegram 试签归档", filters: [{ name: "压缩归档", extensions: ["gz"] }] });
+      const picked = await bridge.chooseFile?.({
+        title: en ? "Choose Telegram test-signed archive" : "选择 Telegram 试签归档",
+        filters: [{ name: en ? "Archive" : "压缩归档", extensions: ["gz"] }],
+      });
       if (picked?.length === 1) setDraft(await bridge.invoke<TelegramPublicationDraft>(base + "select", { path: picked[0], ...owner }));
     });
   });
@@ -820,8 +924,17 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
   const resultLink = result && review ? publicationResultLink(result, review.repository) : undefined;
   const created = result?.status === "PR_CREATED";
   const pendingPR = result && !created;
-  const heading = result ? !resultLink ? "回执待核对" : created ? (contribution ? "已向原作者提交改进 PR" : "已提交审核") : "待创建 PR"
-    : telegram ? "核对 Telegram 私稿" : contribution ? "核对选中的贡献" : "核对送审文件";
+  const heading = result
+    ? !resultLink
+      ? (en ? "Receipt Pending Verification" : "回执待核对")
+      : created
+        ? (contribution ? (en ? "Improvement PR Submitted to Author" : "已向原作者提交改进 PR") : (en ? "Submitted for Review" : "已提交审核"))
+        : (en ? "Ready to Open PR" : "待创建 PR")
+    : telegram
+      ? (en ? "Review Telegram Private Draft" : "核对 Telegram 私稿")
+      : contribution
+        ? (en ? "Review Selected Contribution" : "核对选中的贡献")
+        : (en ? "Review Redacted Files" : "核对送审文件");
   const skill = mode === "skill" ? draft as SkillPublicationDraft | undefined : undefined;
   const skillContribution = skillContributionMode ? draft as SkillContributionDraft | undefined : undefined;
   const fieldContribution = contribution && !skillContributionMode ? draft as FieldContributionDraft | undefined : undefined;
@@ -867,82 +980,106 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
   );
   return <>
     {opaqueScenarioRef && !reviewOnly && !created && (
-      <section className="market-pub-card" aria-label="前序试岗考题步骤回执">
+      <section className="market-pub-card" aria-label={en ? "Companion evaluation scenario receipt" : "前序试岗考题步骤回执"}>
         <h3 style={{ marginTop: 0 }}>
-          前序试岗考题已处理：{opaqueScenarioRef.name ? `《${opaqueScenarioRef.name}》` : "本次试岗考题"}
+          {en
+            ? `Evaluation scenario handled: ${opaqueScenarioRef.name ? `"${opaqueScenarioRef.name}"` : "Scenario"}`
+            : `前序试岗考题已处理：${opaqueScenarioRef.name ? `《${opaqueScenarioRef.name}》` : "本次试岗考题"}`}
           {opaqueScenarioRef.version ? <> <small>v{opaqueScenarioRef.version}</small></> : null}
         </h3>
         <p className="market-pin" role="status">
           {opaqueScenarioRef.privateScenarioId
-            ? "✓ 已在评测侧封存至当前账号的云端私题库"
-            : "✓ 已在评测侧完成本地试岗"}
-          {opaqueScenarioRef.prNumber ? ` · 公开考题审核 PR #${opaqueScenarioRef.prNumber}` : ""}
-          ；本页仅提交下方模板本体，不会向模板包写入考题关联。
+            ? (en ? "✓ Sealed to your private cloud scenario bank" : "✓ 已在评测侧封存至当前账号的云端私题库")
+            : (en ? "✓ Local evaluation trial completed" : "✓ 已在评测侧完成本地试岗")}
+          {opaqueScenarioRef.prNumber ? (en ? ` · Public scenario PR #${opaqueScenarioRef.prNumber}` : ` · 公开考题审核 PR #${opaqueScenarioRef.prNumber}`) : ""}
+          {en ? "; this page submits only the template below without embedding scenario links." : "；本页仅提交下方模板本体，不会向模板包写入考题关联。"}
         </p>
       </section>
     )}
     {autoRenamedFrom && !remote && !reviewOnly && !contribution && !isRevision(mode) && (
       <Notice
         tone="info"
-        title={`将作为您的独立新模板发布（不覆盖原作者）`}
-        text={`该内容基于市场「${autoRenamedFrom.origName}」（原作者：${autoRenamedFrom.origOwner}）修改，已自动分配新的资源 ID「${autoRenamedFrom.nextSlug}」，直接点下方即可预览并提交审核。`}
+        title={en ? "Will publish as your standalone template (without overwriting the original author)" : "将作为您的独立新模板发布（不覆盖原作者）"}
+        text={
+          en
+            ? `Adapted from "${autoRenamedFrom.origName}" (${autoRenamedFrom.origOwner}). Assigned a new unique resource ID "${autoRenamedFrom.nextSlug}" — preview and submit below.`
+            : `该内容基于市场「${autoRenamedFrom.origName}」（原作者：${autoRenamedFrom.origOwner}）修改，已自动分配新的资源 ID「${autoRenamedFrom.nextSlug}」，直接点下方即可预览并提交审核。`
+        }
       />
     )}
     {matchedAdoptedForNew && matchedOwnedByMe && !remote && (
       <Notice
         tone="info"
-        title={`这是您已发布的模板（v${matchedAdoptedForNew.base.version}）`}
-        text="如果是在原基础上迭代升级，点下方按钮直接更新已发布版本（自动升版本号）；若要另起炉灶，可直接改一个新资源 ID 作为全新模板发布。"
+        title={en ? `You already published this template (v${matchedAdoptedForNew.base.version})` : `这是您已发布的模板（v${matchedAdoptedForNew.base.version}）`}
+        text={
+          en
+            ? "To ship an update to your existing listing (with automatic version bump), click below. To publish separately, pick a new resource ID."
+            : "如果是在原基础上迭代升级，点下方按钮直接更新已发布版本（自动升版本号）；若要另起炉灶，可直接改一个新资源 ID 作为全新模板发布。"
+        }
       >
         <div className="market-actions" style={{ marginTop: 8 }}>
           <Button size="small" variant="primary" onClick={() => onSwitchToUpdate(matchedAdoptedForNew.localId)}>
-            更新我已发布的版本
+            {en ? "Update my published version" : "更新我已发布的版本"}
           </Button>
         </div>
       </Notice>
     )}
-    {owner && !sameAccount && <p role="status">请登录草稿所属的账号继续。</p>}
-    {byId && sameAccount && account?.user && <form aria-label="按稿号打开 Skill 草稿" className="market-actions" onSubmit={event => {
+    {owner && !sameAccount && <p role="status">{en ? "Sign in with the account that owns this draft to continue." : "请登录草稿所属的账号继续。"}</p>}
+    {byId && sameAccount && account?.user && <form aria-label={en ? "Open Skill draft by ID" : "按稿号打开 Skill 草稿"} className="market-actions" onSubmit={event => {
       event.preventDefault();
       if (!busy && draftNumber.trim() && account.user) void action("open", { draftId: draftNumber.trim(), origin: account.origin, accountId: account.user.id });
     }}>
-      <TextField label="草稿稿号" value={draftNumber} onChange={setDraftNumber}/>
-      <Button type="submit" size="small" disabled={busy || !draftNumber.trim()}>打开草稿</Button>
+      <TextField label={en ? "Draft ID" : "草稿稿号"} value={draftNumber} onChange={setDraftNumber}/>
+      <Button type="submit" size="small" disabled={busy || !draftNumber.trim()}>{en ? "Open Draft" : "打开草稿"}</Button>
     </form>}
     {draft?.canClaimPreloginDraft && sameAccount && <div className="market-actions">
-      <Button size="small" disabled={busy} onClick={() => void action("claimPrelogin")}>认领登录前草稿</Button>
+      <Button size="small" disabled={busy} onClick={() => void action("claimPrelogin")}>{en ? "Claim pre-login draft" : "认领登录前草稿"}</Button>
     </div>}
-    {contribution && draft?.reviewExpired && <p role="status">原贡献草稿已过期，所选改动已保留。请重新预览并完成 GitHub 写授权。</p>}
-    {review && sameAccount && <section className={`market-pub-card${created ? " market-pub-card--success" : ""}`} aria-label={result ? "提交结果" : "送审预览"}>
-      <h3>{created && result?.pr_number ? `✓ ${heading}（PR #${result.pr_number}）` : heading}</h3>
+    {contribution && draft?.reviewExpired && (
+      <p role="status">
+        {en
+          ? "The previous contribution draft expired; your selected edits were preserved. Preview again and complete GitHub write authorization."
+          : "原贡献草稿已过期，所选改动已保留。请重新预览并完成 GitHub 写授权。"}
+      </p>
+    )}
+    {review && sameAccount && <section className={`market-pub-card${created ? " market-pub-card--success" : ""}`} aria-label={result ? (en ? "Submission result" : "提交结果") : (en ? "Submission preview" : "送审预览")}>
+      <h3>{created && result?.pr_number ? (en ? `✓ ${heading} (PR #${result.pr_number})` : `✓ ${heading}（PR #${result.pr_number}）`) : heading}</h3>
       <p className="market-pin"><code>{review.item_id}</code> v{review.version} · {review.repository}</p>
-      {draftUrl && <p className="market-pin">稿号 <code>{review.id}</code></p>}
-      {contribution && review.path && <p className="market-pin">目标目录 <code>{review.path}</code></p>}
-      {review.base && <p className="market-pin">封存基线 v{review.base.version} · <code title={review.base.content_sha256}>{review.base.commit}</code></p>}
+      {draftUrl && <p className="market-pin">{en ? "Draft ID " : "稿号 "}<code>{review.id}</code></p>}
+      {contribution && review.path && <p className="market-pin">{en ? "Target path " : "目标目录 "}<code>{review.path}</code></p>}
+      {review.base && <p className="market-pin">{en ? "Sealed baseline " : "封存基线 "}v{review.base.version} · <code title={review.base.content_sha256}>{review.base.commit}</code></p>}
       {created && (
         <p className="market-pub-success-note">
           {contribution
-            ? "改进建议 PR 已提交给原作者。等待原作者审核并合入后，原市场条目会自动升级版本，不会在市场多出重复条目。"
-            : "已为你提交市场审核 PR。审核通过并合入后才会正式上架出现在市场列表中，你可以点击下方按钮在 GitHub 查看审核进度。"}
+            ? (en
+              ? "Your improvement PR was sent to the original author. Once reviewed and merged, the original Market entry will upgrade cleanly without duplicates."
+              : "改进建议 PR 已提交给原作者。等待原作者审核并合入后，原市场条目会自动升级版本，不会在市场多出重复条目。")
+            : (en
+              ? "A Market review PR has been opened. It will appear in the public catalog after review and merge. Track progress on GitHub below."
+              : "已为你提交市场审核 PR。审核通过并合入后才会正式上架出现在市场列表中，你可以点击下方按钮在 GitHub 查看审核进度。")}
         </p>
       )}
       {created && opaqueScenarioRef && (opaqueScenarioRef.privateScenarioId || opaqueScenarioRef.prNumber) && (
         <div className="market-pin" role="status" style={{ marginTop: 6 }}>
           {opaqueScenarioRef.privateScenarioId && (
             <div>
-              ✓ 关联试岗考题已封存至云端私题库（ID: <code>{opaqueScenarioRef.privateScenarioId.slice(0, 8)}</code>）
+              {en
+                ? <>✓ Companion scenario sealed to private cloud bank (ID: <code>{opaqueScenarioRef.privateScenarioId.slice(0, 8)}</code>)</>
+                : <>✓ 关联试岗考题已封存至云端私题库（ID: <code>{opaqueScenarioRef.privateScenarioId.slice(0, 8)}</code>）</>}
             </div>
           )}
           {opaqueScenarioRef.prNumber && (
             <div>
-              ✓ 关联公开考题审核 PR：<strong>PR #{opaqueScenarioRef.prNumber}</strong>{" "}
+              {en
+                ? <>✓ Companion public scenario PR: <strong>PR #{opaqueScenarioRef.prNumber}</strong>{" "}</>
+                : <>✓ 关联公开考题审核 PR：<strong>PR #{opaqueScenarioRef.prNumber}</strong>{" "}</>}
               {opaqueScenarioRef.prUrl && bridge?.openExternal && (
                 <Button
                   size="small"
                   variant="quiet"
                   onClick={() => void bridge.openExternal?.(opaqueScenarioRef.prUrl!)}
                 >
-                  查看公开考题 PR
+                  {en ? "View Scenario PR" : "查看公开考题 PR"}
                 </Button>
               )}
             </div>
@@ -950,76 +1087,100 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
         </div>
       )}
       {result ? <>
-        {pendingPR && resultLink && <p className="market-pin">分支已推送至 <code>{result.forkRepo}</code> · <code>{result.branch}</code></p>}
-        {!resultLink && <p className="market-issue" role="alert">服务端尚未返回可核对的 GitHub 链接，请读回草稿。</p>}
+        {pendingPR && resultLink && (
+          <p className="market-pin">
+            {en ? "Branch pushed to " : "分支已推送至 "}<code>{result.forkRepo}</code> · <code>{result.branch}</code>
+          </p>
+        )}
+        {!resultLink && (
+          <p className="market-issue" role="alert">
+            {en ? "Server has not returned a verifiable GitHub link yet. Reload the draft." : "服务端尚未返回可核对的 GitHub 链接，请读回草稿。"}
+          </p>
+        )}
       </> : <>
-        <ReviewFiles review={review}/>
+        <ReviewFiles review={review} en={en}/>
         {!!review.issues?.length && <ul className="market-issue">{review.issues.map((issue, index) => <li key={index}>
           <code>{issue.path}</code> {issue.message}
         </li>)}</ul>}
       </>}
-      {!created && authorization && <p role="status">{writeAuthorizationText[authorization]}</p>}
+      {!created && authorization && <p role="status">{authText[authorization]}</p>}
       {!reviewOnly && !result && (
         <TextField
-          label="本次改动说明（选填，将写入 PR 描述与提交记录）"
+          label={en ? "Change Note (optional, included in PR description and commit)" : "本次改动说明（选填，将写入 PR 描述与提交记录）"}
           value={changeNote}
           maxLength={400}
           hint={`${changeNote.length} / 400`}
           onChange={(next) => setChangeNote(next.slice(0, 400))}
           placeholder={contribution || revision
-            ? "用一句话说明这次改了什么、为什么改（不填则自动根据改动内容生成）"
-            : "可补充给审稿人的备注（不填则自动使用上方的用途说明）"}
+            ? (en ? "One sentence explaining what changed and why (auto-generated if blank)" : "用一句话说明这次改了什么、为什么改（不填则自动根据改动内容生成）")
+            : (en ? "Optional note for reviewers (defaults to the summary above)" : "可补充给审稿人的备注（不填则自动使用上方的用途说明）")}
         />
       )}
       <div className="market-actions">
         {created && !reviewOnly && (
           <Button variant="primary" busy={busy} disabled={busy} onClick={finishAndExit}>
-            完成并{returnLabel || "返回"}
+            {en ? `Done & ${returnLabel || "Return"}` : `完成并${returnLabel || "返回"}`}
           </Button>
         )}
         {result && resultLink && (
           <Button variant={pendingPR ? "primary" : undefined} disabled={busy || !bridge?.openExternal}
             onClick={() => void run(async () => { await bridge?.openExternal?.(resultLink); })}>
-            {created ? `在 GitHub 查看 PR #${result.pr_number}` : "在 GitHub 比较并创建 PR"}
+            {created
+              ? (en ? `View PR #${result.pr_number} on GitHub` : `在 GitHub 查看 PR #${result.pr_number}`)
+              : (en ? "Compare & Open PR on GitHub" : "在 GitHub 比较并创建 PR")}
           </Button>
         )}
         {pendingPR && resultLink && navigator.clipboard && (
           <Button size="small" variant="quiet" disabled={busy} onClick={() => void run(async () => {
             await navigator.clipboard.writeText(resultLink);
             setCopiedLink(resultLink);
-          })}>{copiedLink === resultLink ? "已复制比较链接" : "复制比较链接"}</Button>
+          })}>{copiedLink === resultLink ? (en ? "Copied compare URL" : "已复制比较链接") : (en ? "Copy compare URL" : "复制比较链接")}</Button>
         )}
         {!created && authorization && authorization !== "ready" && <Button variant="primary" busy={busy}
           disabled={busy || !!review.issues?.length} onClick={() => void action("authorize")}>
-          {authorization === "required" ? "授权 GitHub 仓库写入" : "重新授权 GitHub 仓库写入"}
+          {authorization === "required"
+            ? (en ? "Authorize GitHub Repository Write" : "授权 GitHub 仓库写入")
+            : (en ? "Re-authorize GitHub Repository Write" : "重新授权 GitHub 仓库写入")}
         </Button>}
         {!reviewOnly && (!result || contribution && pendingPR) && <Button variant="primary" busy={busy}
           disabled={busy || !!review.issues?.length || (contribution && authorization !== "ready")}
           onClick={() => void action("confirm", changeNote.trim() ? { changeNote: changeNote.trim() } : undefined)}>
-          {pendingPR ? "确认并核对 PR" : contribution ? "确认提交改进 PR" : "确认并提交审核"}
+          {pendingPR
+            ? (en ? "Confirm & Verify PR" : "确认并核对 PR")
+            : contribution
+              ? (en ? "Submit Improvement PR" : "确认提交改进 PR")
+              : (en ? "Confirm & Submit for Review" : "确认并提交审核")}
         </Button>}
-        {!created && <Button variant="quiet" disabled={busy} onClick={() => void action("review")}>读回草稿</Button>}
+        {!created && <Button variant="quiet" disabled={busy} onClick={() => void action("review")}>{en ? "Reload Draft" : "读回草稿"}</Button>}
         {draftUrl && bridge?.openExternal && <Button variant="quiet" disabled={busy} onClick={() => void run(async () => {
           await bridge.openExternal?.(draftUrl);
-        })}>在网页打开草稿</Button>}
+        })}>{en ? "Open Draft in Browser" : "在网页打开草稿"}</Button>}
         {!contribution && remote && review.kind === "submissions" && <PublicationDownloadButton
-          bridge={bridge} method={base + "saveFiles"} busy={busy} run={run}
+          bridge={bridge} method={base + "saveFiles"} busy={busy} run={run} en={en}
           binding={{ origin: remote.origin, accountId: remote.accountId, draftId: review.id }} onSaved={setDownload}/>}
         {!reviewOnly && <Button variant="quiet" disabled={busy} onClick={() => void action(result ? "new" : "editAgain")}>
-          {result ? (contribution ? "继续提另一份改进" : revision ? "继续更新另一个" : "继续发布另一个") : "返回编辑"}
+          {result
+            ? (contribution
+              ? (en ? "Propose another improvement" : "继续提另一份改进")
+              : revision
+                ? (en ? "Update another item" : "继续更新另一个")
+                : (en ? "Publish another item" : "继续发布另一个"))
+            : (en ? "Back to Edit" : "返回编辑")}
         </Button>}
       </div>
       {savedFiles && <p className="market-pin" role="status">
-        已保存 {savedFiles.fileCount} 件草稿原件至 <code>{savedFiles.directory}</code>
+        {en
+          ? <>Saved {savedFiles.fileCount} draft file(s) to <code>{savedFiles.directory}</code></>
+          : <>已保存 {savedFiles.fileCount} 件草稿原件至 <code>{savedFiles.directory}</code></>}
       </p>}
     </section>}
-    {telegramDraft && !remote && <section aria-label="Telegram 本人试签">
-      <p>选择 .tar.gz 归档，并将试签文件放在归档同一目录。预览保存在当前账号的私稿中。</p>
+    {telegramDraft && !remote && <section aria-label={en ? "Telegram self-signed test" : "Telegram 本人试签"}>
+      <p>{en ? "Select a .tar.gz archive with the signature file in the same folder. Preview is saved as a private draft under your account." : "选择 .tar.gz 归档，并将试签文件放在归档同一目录。预览保存在当前账号的私稿中。"}</p>
       {telegramDraft.selected && <p className="market-pin">Telegram {telegramDraft.selected.version} · {telegramDraft.selected.target}</p>}
       <div className="market-actions">
-        <Button disabled={busy || !sameAccount || !chooseTelegram} onClick={chooseTelegram}>选择 Telegram 试签归档</Button>
+        <Button disabled={busy || !sameAccount || !chooseTelegram} onClick={chooseTelegram}>{en ? "Choose Telegram Archive" : "选择 Telegram 试签归档"}</Button>
         <Button variant="primary" busy={busy} disabled={busy || !sameAccount || !telegramDraft.selected}
-          onClick={() => void action("preview")}>预览私稿</Button>
+          onClick={() => void action("preview")}>{en ? "Preview Private Draft" : "预览私稿"}</Button>
       </div>
     </section>}
     {skill && !remote && <SkillPublicationForm draft={skill} sources={sources} taxonomy={taxonomy} busy={busy} signedIn={sameAccount} slugConflict={slugConflict}
@@ -1034,7 +1195,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
         <div className="market-pub-form">
           <div className="market-actions" style={{ marginTop: 0 }}>
             <Button size="small" variant="quiet" disabled={busy} onClick={() => setRepickingDiff(true)}>
-              重新选择本机 Skill 副本或改动
+              {en ? "Choose a different Skill copy or edits" : "重新选择本机 Skill 副本或改动"}
             </Button>
           </div>
           <SkillContributionForm draft={skillContribution} busy={busy} signedIn={sameAccount}
@@ -1047,21 +1208,25 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
             }}/>
         </div>
       ) : (
-        <section className="market-pub-card" aria-label="选择要更新的 Skill 副本">
-          <h3>选择本机已关联 Skill 并勾选改动</h3>
+        <section className="market-pub-card" aria-label={en ? "Select Skill copy to update" : "选择要更新的 Skill 副本"}>
+          <h3>{en ? "Select a local Skill copy and pick changes" : "选择本机已关联 Skill 并勾选改动"}</h3>
           {adoptedCopies.length === 0 ? (
-            <p className="market-field-note">本机暂未找到已从市场安装的 Skill 副本。若你是作者要发新版，可以直接切回「首次发布」，使用相同资源 ID 并调高版本号提交。</p>
+            <p className="market-field-note">
+              {en
+                ? "No Market-installed Skill copies found locally. If you are the author publishing a new version, switch to Publish New with the same resource ID and a higher version."
+                : "本机暂未找到已从市场安装的 Skill 副本。若你是作者要发新版，可以直接切回「首次发布」，使用相同资源 ID 并调高版本号提交。"}
+            </p>
           ) : (
             <>
               <SelectField
-                label="选择本机 Skill 副本"
+                label={en ? "Select local Skill copy" : "选择本机 Skill 副本"}
                 disabled={busy}
                 value={pickedRevisionCopy}
                 options={[
-                  { value: "", label: "请选择要更新的 Skill 副本…", disabled: true },
+                  { value: "", label: en ? "Choose a Skill copy to update…" : "请选择要更新的 Skill 副本…", disabled: true },
                   ...adoptedCopies.map(copy => ({
                     value: copy.localId,
-                    label: `${copy.name?.trim() || `${modes[publicationType(mode)]} 副本`} (v${copy.base.version})`,
+                    label: `${copy.name?.trim() || (en ? `${modes[publicationType(mode)]} copy` : `${modes[publicationType(mode)]} 副本`)} (v${copy.base.version})`,
                   })),
                 ]}
                 onChange={setPickedRevisionCopy}
@@ -1105,44 +1270,54 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
         license: template.form.license || (taxonomy?.allowedLicenses.includes("MIT") ? "MIT" : taxonomy?.allowedLicenses[0] ?? "MIT"),
       })} onReload={() => void load()}/>}
     {fieldContribution && !remote && (fieldContribution.selection && !repickingDiff ? (
-      <section className="market-pub-card" aria-label="待提交改进建议">
-        <h3>已选定向原作者提交的改进内容</h3>
-        <p className="market-pin"><code>{fieldContribution.selection.market_id}</code> · 本机副本 <code>{fieldContribution.selection.local_id}</code>
-          {" · 基于 v" + fieldContribution.selection.base.version}</p>
+      <section className="market-pub-card" aria-label={en ? "Selected improvement" : "待提交改进建议"}>
+        <h3>{en ? "Selected Improvements for Original Author" : "已选定向原作者提交的改进内容"}</h3>
+        <p className="market-pin">
+          <code>{fieldContribution.selection.market_id}</code> · {en ? "Local copy " : "本机副本 "}<code>{fieldContribution.selection.local_id}</code>
+          {(en ? " · Base v" : " · 基于 v") + fieldContribution.selection.base.version}
+        </p>
         <ul>{fieldContribution.selection.changes.map(({ path }) => <li key={JSON.stringify(path)}><code>{path.join(".")}</code></li>)}</ul>
-        {typeof contributedPurpose === "string" && <section className="market-purpose-preview" aria-label="贡献草稿预览（未发布）">
-          <h3>{PURPOSE_LABEL}</h3><p className="market-purpose-text">{templatePurpose(contributedPurpose).text}</p>
-        </section>}
-        {mcpContribution && <TextField label="建议的新版本号（高于当前版本）" value={mcpContribution.version ?? ""} onChange={version => {
+        {typeof contributedPurpose === "string" && (
+          <section className="market-purpose-preview" aria-label={en ? "Contribution draft preview (unpublished)" : "贡献草稿预览（未发布）"}>
+            <h3>{en ? "What you can delegate to it" : PURPOSE_LABEL}</h3><p className="market-purpose-text">{templatePurpose(contributedPurpose).text}</p>
+          </section>
+        )}
+        {mcpContribution && <TextField label={en ? "Suggested new version (higher than current)" : "建议的新版本号（高于当前版本）"} value={mcpContribution.version ?? ""} onChange={version => {
           setDraft({ ...mcpContribution, version, canClaimPreloginDraft: undefined });
           enqueueEdit("editVersion", { version }, showError);
         }}/>}
         <div className="market-pub-footer">
           <p className="market-pub-license-note">
             {!sameAccount
-              ? "请先在上方完成 GitHub 登录，再预览脱敏改进内容。"
-              : "预览后将引导你完成一次 GitHub 仓库写入授权，并以你的账号向原条目发起 PR（不会新增重复市场条目）。"}
+              ? (en ? "Sign in with GitHub above to preview redacted improvements." : "请先在上方完成 GitHub 登录，再预览脱敏改进内容。")
+              : (en ? "After previewing, you will grant a one-time GitHub write authorization to open a PR against the original listing (no duplicate created)." : "预览后将引导你完成一次 GitHub 仓库写入授权，并以你的账号向原条目发起 PR（不会新增重复市场条目）。")}
           </p>
           <div className="market-actions" style={{ marginTop: 0 }}>
-            <Button size="small" variant="quiet" disabled={busy} onClick={() => setRepickingDiff(true)}>重新选取改动</Button>
+            <Button size="small" variant="quiet" disabled={busy} onClick={() => setRepickingDiff(true)}>{en ? "Reselect Changes" : "重新选取改动"}</Button>
             <Button variant="primary" busy={busy} disabled={busy || !sameAccount || mcpContributionVersion === ""}
-              onClick={() => void action("preview", mcpContributionVersion === undefined ? undefined : { version: mcpContributionVersion })}>预览脱敏改进内容</Button>
+              onClick={() => void action("preview", mcpContributionVersion === undefined ? undefined : { version: mcpContributionVersion })}>
+              {en ? "Preview Redacted Improvements" : "预览脱敏改进内容"}
+            </Button>
           </div>
         </div>
       </section>
     ) : (
-      <section className="market-pub-card" aria-label="选择要改进的市场副本">
-        <h3>选择已安装的市场副本并勾选改动</h3>
+      <section className="market-pub-card" aria-label={en ? "Choose Market copy to improve" : "选择要改进的市场副本"}>
+        <h3>{en ? "Select an installed Market copy and pick changes" : "选择已安装的市场副本并勾选改动"}</h3>
         {adoptedCopies.length === 0 ? (
-          <p className="market-field-note">本机暂未找到已从市场安装的{modes[publicationType(mode)]}副本。你也可以切换上方卡片，直接发布为你的独立新模板。</p>
+          <p className="market-field-note">
+            {en
+              ? `No Market-installed ${modes[publicationType(mode)]} copies found locally. You can switch above to publish your own standalone template.`
+              : `本机暂未找到已从市场安装的${modes[publicationType(mode)]}副本。你也可以切换上方卡片，直接发布为你的独立新模板。`}
+          </p>
         ) : (
           <>
             <SelectField
-              label={`选择要改进的${modes[publicationType(mode)]}副本`}
+              label={en ? `Select ${modes[publicationType(mode)]} copy to improve` : `选择要改进的${modes[publicationType(mode)]}副本`}
               disabled={busy}
               value={pickedRevisionCopy}
               options={[
-                { value: "", label: `请选择要向原作者提改进的${modes[publicationType(mode)]}副本…`, disabled: true },
+                { value: "", label: en ? `Choose a ${modes[publicationType(mode)]} copy…` : `请选择要向原作者提改进的${modes[publicationType(mode)]}副本…`, disabled: true },
                 ...adoptedCopies.map(copy => ({
                   value: copy.localId,
                   label: `${copy.name || copy.base.id} · ${copy.localId} (v${copy.base.version})`,
@@ -1168,42 +1343,54 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
       </section>
     ))}
     {revision && !remote && (revision.selection && !repickingDiff ? (
-      <section className="market-pub-card" aria-label="待送审更新">
-        <h3>已选定更新内容</h3>
-        <p className="market-pin"><code>{revision.selection.market_id}</code> · 本机副本 <code>{revision.selection.local_id}</code>
-          {" · 基于 v" + revision.selection.base.version}</p>
+      <section className="market-pub-card" aria-label={en ? "Pending update" : "待送审更新"}>
+        <h3>{en ? "Selected Updates" : "已选定更新内容"}</h3>
+        <p className="market-pin">
+          <code>{revision.selection.market_id}</code> · {en ? "Local copy " : "本机副本 "}<code>{revision.selection.local_id}</code>
+          {(en ? " · Base v" : " · 基于 v") + revision.selection.base.version}
+        </p>
         <ul>{revision.selection.changes.map(({ path }) => <li key={JSON.stringify(path)}><code>{path.join(".")}</code></li>)}</ul>
-        {typeof revisedPurpose === "string" && <section className="market-purpose-preview" aria-label="作者草稿预览（未发布）">
-          <h3>{PURPOSE_LABEL}</h3><p className="market-purpose-text">{templatePurpose(revisedPurpose).text}</p>
-        </section>}
-        {mcpRevision && <TextField label="新版本号（高于当前版本）" value={mcpRevision.version ?? ""} onChange={version => {
+        {typeof revisedPurpose === "string" && (
+          <section className="market-purpose-preview" aria-label={en ? "Author draft preview (unpublished)" : "作者草稿预览（未发布）"}>
+            <h3>{en ? "What you can delegate to it" : PURPOSE_LABEL}</h3><p className="market-purpose-text">{templatePurpose(revisedPurpose).text}</p>
+          </section>
+        )}
+        {mcpRevision && <TextField label={en ? "New version (higher than current)" : "新版本号（高于当前版本）"} value={mcpRevision.version ?? ""} onChange={version => {
           setDraft({ ...mcpRevision, version, canClaimPreloginDraft: undefined });
           enqueueEdit("editVersion", { version }, showError);
         }}/>}
         <div className="market-pub-footer">
           <p className="market-pub-license-note">
-            {!sameAccount ? "请先在上方完成 GitHub 登录，再预览脱敏更新内容。" : "服务端将自动基于原版本递增版本号并生成审核 PR。"}
+            {!sameAccount
+              ? (en ? "Sign in with GitHub above to preview redacted updates." : "请先在上方完成 GitHub 登录，再预览脱敏更新内容。")
+              : (en ? "The server automatically bumps the version from your previous release and opens a review PR." : "服务端将自动基于原版本递增版本号并生成审核 PR。")}
           </p>
           <div className="market-actions" style={{ marginTop: 0 }}>
-            <Button size="small" variant="quiet" disabled={busy} onClick={() => setRepickingDiff(true)}>重新选取改动</Button>
+            <Button size="small" variant="quiet" disabled={busy} onClick={() => setRepickingDiff(true)}>{en ? "Reselect Changes" : "重新选取改动"}</Button>
             <Button variant="primary" busy={busy} disabled={busy || !sameAccount || mcpRevisionVersion === ""}
-              onClick={() => void action("preview", mcpRevisionVersion === undefined ? undefined : { version: mcpRevisionVersion })}>预览脱敏更新内容</Button>
+              onClick={() => void action("preview", mcpRevisionVersion === undefined ? undefined : { version: mcpRevisionVersion })}>
+              {en ? "Preview Redacted Update" : "预览脱敏更新内容"}
+            </Button>
           </div>
         </div>
       </section>
     ) : (
-      <section className="market-pub-card" aria-label="选择要更新的本机副本">
-        <h3>选择本机已发布副本并勾选改动</h3>
+      <section className="market-pub-card" aria-label={en ? "Choose local copy to update" : "选择要更新的本机副本"}>
+        <h3>{en ? "Select your published local copy and pick changes" : "选择本机已发布副本并勾选改动"}</h3>
         {adoptedCopies.length === 0 ? (
-          <p className="market-field-note">本机暂未找到已关联市场的{modes[publicationType(mode)]}副本。请先从市场安装对应版本，或在「首次发布」中作为全新资源发布。</p>
+          <p className="market-field-note">
+            {en
+              ? `No Market-linked ${modes[publicationType(mode)]} copies found locally. Install the release first, or publish as a new listing.`
+              : `本机暂未找到已关联市场的${modes[publicationType(mode)]}副本。请先从市场安装对应版本，或在「首次发布」中作为全新资源发布。`}
+          </p>
         ) : (
           <>
             <SelectField
-              label={`选择本机${modes[publicationType(mode)]}副本`}
+              label={en ? `Select local ${modes[publicationType(mode)]} copy` : `选择本机${modes[publicationType(mode)]}副本`}
               disabled={busy}
               value={pickedRevisionCopy}
               options={[
-                { value: "", label: `请选择要更新的${modes[publicationType(mode)]}副本…`, disabled: true },
+                { value: "", label: en ? `Choose a ${modes[publicationType(mode)]} copy to update…` : `请选择要更新的${modes[publicationType(mode)]}副本…`, disabled: true },
                 ...adoptedCopies.map(copy => ({
                   value: copy.localId,
                   label: `${copy.name || copy.base.id} · ${copy.localId} (v${copy.base.version})`,
@@ -1228,6 +1415,6 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
       </section>
     ))}
     {(!account || (reviewOnly || !contribution && !isRevision(mode) && account.state === "logged-in" && !taxonomy)) && failureMessage &&
-      <Button size="small" onClick={() => void load()}>重试连接</Button>}
+      <Button size="small" onClick={() => void load()}>{en ? "Retry Connection" : "重试连接"}</Button>}
   </>;
 }

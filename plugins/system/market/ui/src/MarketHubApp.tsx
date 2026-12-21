@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { normalizeScenarioRef, type ShellFocusPayload } from "@hikoo-core/ai-law-contracts";
 import { Button, PaperSegmented, PaperToastProvider, StatusBadge, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketCatalogItem, MarketCatalogView } from "@hikoo-plugins/system-shared/browser";
+import { pt } from "./i18n.js";
 import { clearConsumedHashFocus, marketHashFocus, readInstalledFocus } from "./market-intent.js";
 import { MarketAdopted, type InstalledFocusRequest } from "./components/MarketAdopted.js";
 import { MarketBrowsePanel, type PublishLaunchRequest } from "./components/MarketBrowsePanel.js";
@@ -88,9 +89,9 @@ function MarketHubAppInner() {
   const [platformOrigin, setPlatformOrigin] = useState(DEFAULT_PLATFORM_ORIGIN);
   const [catalogItems, setCatalogItems] = useState<MarketCatalogItem[]>([]);
   const [publishRequest, setPublishRequest] = useState<PublishLaunchRequest | null>(() => initialPublishRequest(navigateBack));
+  const [browseRefreshSeq, setBrowseRefreshSeq] = useState(0);
+  const [browseLoading, setBrowseLoading] = useState(false);
   const focusSeqRef = useRef(1);
-  const marketViewRef = useRef<MarketSubView>(initial.view);
-  marketViewRef.current = marketView;
   const catalogLoadedOnceRef = useRef(false);
 
   useEffect(() => {
@@ -114,9 +115,7 @@ function MarketHubAppInner() {
       void reloadAdopted(false);
     },
     () => {
-      if (marketViewRef.current === "installed") {
-        void reloadAdopted(false);
-      }
+      void reloadAdopted(false);
     },
   );
   const { reload: reloadInventory } = pluginInventory;
@@ -124,7 +123,8 @@ function MarketHubAppInner() {
   const handleCatalogLoaded = useCallback((next: MarketCatalogView) => {
     catalogLoadedOnceRef.current = true;
     setCatalogItems(next.items);
-  }, []);
+    void reloadAdopted(false);
+  }, [reloadAdopted]);
 
   const refreshCatalogItems = useCallback(async (refresh: boolean) => {
     if (!bridge) return;
@@ -262,15 +262,45 @@ function MarketHubAppInner() {
               </button>
             )}
           </div>
-          {bridge?.openExternal && (
-            <Button
-              size="small"
-              variant="quiet"
-              onClick={() => void bridge.openExternal?.(`${platformOrigin}/market`).catch(() => undefined)}
-            >
-              {en ? "Open Web Market ↗" : "在 Web 查看开源市场 ↗"}
-            </Button>
-          )}
+          <div className="path-market-subnav-right">
+            {marketView === "browse" && !publishRequest && (
+              <>
+                {updates.length > 0 && (
+                  <Button size="small" onClick={() => openInstalled()}>
+                    {pt("path.adopted.count", { count: updates.length })}
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  variant="quiet"
+                  disabled={adoptedBusy}
+                  onClick={() => setPublishRequest({ seq: Date.now(), mode: "identity" })}
+                >
+                  {en ? "Publish / Update" : "发布 / 更新"}
+                </Button>
+                <Button
+                  size="small"
+                  variant="quiet"
+                  data-action="refresh-catalog"
+                  busy={browseLoading}
+                  disabled={adoptedBusy}
+                  title={en ? "Fetch latest catalog from market" : "从市场拉取最新目录"}
+                  onClick={() => setBrowseRefreshSeq((n) => n + 1)}
+                >
+                  {browseLoading ? (en ? "Refreshing…" : "刷新中…") : en ? "Refresh catalog" : "刷新目录"}
+                </Button>
+              </>
+            )}
+            {bridge?.openExternal && (
+              <Button
+                size="small"
+                variant="quiet"
+                onClick={() => void bridge.openExternal?.(`${platformOrigin}/market`).catch(() => undefined)}
+              >
+                {en ? "Open Web Market ↗" : "在 Web 查看开源市场 ↗"}
+              </Button>
+            )}
+          </div>
         </div>
         <div className="path-market-view">
           {marketView === "installed" ? (
@@ -302,6 +332,9 @@ function MarketHubAppInner() {
               {...marketNavigation}
               publishRequest={publishRequest}
               onClearPublishRequest={() => setPublishRequest(null)}
+              externalRefreshSeq={browseRefreshSeq}
+              onLoadingChange={setBrowseLoading}
+              headerActionsMoved
               updates={updates}
               reloadAdopted={reloadAdopted}
               inventory={pluginInventory.inventory}

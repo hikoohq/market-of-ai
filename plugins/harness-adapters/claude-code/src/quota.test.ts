@@ -36,7 +36,8 @@ test("Claude usage refresh reads cache without spawning until explicitly authori
   assert.deepEqual((await readClaudeOfflineQuota(active))?.windows, [{ key: "5h", label: "5h", usedPercent: 50 }]);
   await rm(stamp);
   assert.equal((await readClaudeOfflineQuota(active))?.cooldownUntil, undefined);
-  assert.deepEqual(JSON.parse(await readFile(stamp, "utf8")), ["-p", "/usage", "--output-format", "json", "--tools", "", "--strict-mcp-config"]);
+  assert.deepEqual(JSON.parse(await readFile(stamp, "utf8")),
+    ["-p", "/usage", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence"]);
 });
 
 test("Claude model projections retain independent shared and family window resets", () => {

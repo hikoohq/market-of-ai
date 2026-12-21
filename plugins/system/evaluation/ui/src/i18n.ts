@@ -1,12 +1,12 @@
 import { i18n, tr, type MessageBundle, type TranslationValues } from "@hikoo-core/ai-weaver-ui";
 
 const PATH_MESSAGES = {
-  "path.app.title": { "zh-CN": "命途 · 本机引擎与自定义身份", en: "Path of AI · Local Engines & Identities" },
-  "path.app.nav": { "zh-CN": "命途导航", en: "Path of AI navigation" },
+  "path.app.title": { "zh-CN": "工具与身份 · 本机引擎与自定义身份", en: "Tools & Identities · Local Engines & Identities" },
+  "path.app.nav": { "zh-CN": "身份导航", en: "Identity navigation" },
   "path.app.noBridgeTitle": { "zh-CN": "宿主连接不可用", en: "Host bridge unavailable" },
   "path.app.noBridgeText": {
-    "zh-CN": "未检测到 Hikoo 宿主通信桥，请在 Hikoo 桌面端或受支持的远程壳中打开 命途。",
-    en: "No Hikoo host bridge detected. Open Path of AI inside Hikoo Desktop or a supported remote shell.",
+    "zh-CN": "未检测到 Hikoo 宿主通信桥，请在 Hikoo 桌面端或受支持的远程壳中打开本页面。",
+    en: "No Hikoo host bridge detected. Open this page inside Hikoo Desktop or a supported remote shell.",
   },
   "path.tab.identities": { "zh-CN": "身份", en: "Identities" },
   "path.tab.adopted": { "zh-CN": "已安装与更新", en: "Installed & Updates" },
@@ -14,7 +14,7 @@ const PATH_MESSAGES = {
   "path.adopted.count": { "zh-CN": "{count} 个副本有更新", en: "Updates for {count} copies" },
   "path.adopted.refresh": { "zh-CN": "检查更新", en: "Check for updates" },
   "path.adopted.unavailable": { "zh-CN": "暂时无法核对新版，已安装的副本可继续使用。", en: "Could not check for new versions. Your installed copies are still available." },
-  "path.adopted.empty": { "zh-CN": "尚未从市场安装资源副本", en: "No Market of AI copies installed yet" },
+  "path.adopted.empty": { "zh-CN": "尚未从市场安装资源副本", en: "No Market copies installed yet" },
   "path.adopted.preview": { "zh-CN": "预览此副本的更新", en: "Preview update for this copy" },
   "path.adopted.rebind": { "zh-CN": "新版改变了锁定依赖，请另装副本并核对绑定。", en: "The new release changes pinned dependencies. Install a separate copy and review its bindings." },
   "path.adopted.release": { "zh-CN": "查看新版发行", en: "View release" },
@@ -69,8 +69,8 @@ const PATH_MESSAGES = {
   "path.list.noMatchText": { "zh-CN": "试试清空搜索词或调整筛选条件。", en: "Try clearing the search query or adjusting filters." },
   "path.list.emptyTitle": { "zh-CN": "暂无身份", en: "No identities yet" },
   "path.list.emptyEmbedded": {
-    "zh-CN": "暂无身份；请在本页「命途」扫描登记本机 AI 引擎，或点击上方「新建身份」。",
-    en: "No identities yet. Scan local AI engines in Path of AI, or click “New Identity”.",
+    "zh-CN": "暂无身份；请在本页「本机引擎」扫描登记本机 AI 引擎，或点击上方「新建身份」。",
+    en: "No identities yet. Scan local AI engines under Local Engines, or click “New Identity”.",
   },
   "path.list.emptyStandalone": {
     "zh-CN": "暂无身份；请点击上方「扫描本机引擎」登记已装 AI 工具，或点击「新建身份」。",
@@ -78,15 +78,15 @@ const PATH_MESSAGES = {
   },
   "path.list.goHarness": { "zh-CN": "扫描本机引擎", en: "Scan Local Engines" },
   "path.list.emptyDetailEmbedded": {
-    "zh-CN": "在本页「命途」扫描登记本机 AI 引擎后，即可在此配置专属身份的模型、登录方式与工具。",
-    en: "Scan local AI engines in Path of AI to configure custom identities, model routes, and tools.",
+    "zh-CN": "在本页「本机引擎」扫描登记本机 AI 引擎后，即可在此配置专属身份的模型、登录方式与工具。",
+    en: "Scan local AI engines under Local Engines to configure custom identities, model routes, and tools.",
   },
   "path.list.emptyDetailStandalone": {
     "zh-CN": "在本页扫描登记本机 AI 引擎后，即可在此配置专属身份的模型、登录方式与工具。",
     en: "Scan local AI engines here to configure custom identities, model routes, and tools.",
   },
   "path.list.emptyDetailReady": {
-    "zh-CN": "从左侧选择一个身份查看与编辑它的 Harness、模型、提示词与工具，或新建一条专属命途。",
+    "zh-CN": "从左侧选择一个身份查看与编辑它的 Harness、模型、提示词与工具，或新建一个自定义身份。",
     en: "Select an identity from the list to inspect or edit its Harness, model route, prompt, and tools, or create a new one.",
   },
 
@@ -215,8 +215,8 @@ const PATH_MESSAGES = {
   "path.field.harness": { "zh-CN": "Harness 安装", en: "Harness Installation" },
   "path.field.harnessPlaceholder": { "zh-CN": "请选择 Harness", en: "Choose a Harness" },
   "path.field.noHarnessEmbedded": {
-    "zh-CN": "尚未登记本机 AI 引擎，请在本页「命途」扫描登记。",
-    en: "No local AI engine registered yet. Scan local AI engines in Path of AI.",
+    "zh-CN": "尚未登记本机 AI 引擎，请在本页「本机引擎」扫描登记。",
+    en: "No local AI engine registered yet. Scan local AI engines under Local Engines.",
   },
   "path.field.noHarnessStandalone": {
     "zh-CN": "尚未登记本机 AI 引擎，请在本页点击「扫描引擎」扫描登记。",
@@ -229,7 +229,7 @@ const PATH_MESSAGES = {
   "path.field.supplyModeAria": { "zh-CN": "选择身份供能与登录方式", en: "Choose identity supply and sign-in mode" },
   "path.field.supplyNative": { "zh-CN": "本机原装", en: "Native" },
   "path.field.supplyAccount": { "zh-CN": "Hikoo 官方账号", en: "Official Account" },
-  "path.field.supplyGateway": { "zh-CN": "万径通模型网关", en: "Model Gateway" },
+  "path.field.supplyGateway": { "zh-CN": "模型网关", en: "Model Gateway" },
   "path.field.supplyNativeHint": {
     "zh-CN": "沿用本机已登录 CLI / 桌面端原装登录态，零侵入原配置。",
     en: "Inherits your native local CLI or desktop sign-in without touching original configs.",
@@ -245,8 +245,8 @@ const PATH_MESSAGES = {
   "path.field.account": { "zh-CN": "选择该引擎的官方账号", en: "Select Official Account" },
   "path.field.accountPlaceholder": { "zh-CN": "请选择已登录账号，或点击右侧新增…", en: "Choose an account or click Add Account…" },
   "path.field.accountHint": {
-    "zh-CN": "同一官方账号可被多个同引擎身份复用；退出登录或删除账号请在本页「命途」对应本机引擎的「官方账号」标签中管理。",
-    en: "One official account can be shared across multiple identities on this engine. Sign out or delete accounts under the engine's Accounts tab in Path of AI.",
+    "zh-CN": "同一官方账号可被多个同引擎身份复用；退出登录或删除账号请在「工具与身份」对应本机引擎的「官方账号」标签中管理。",
+    en: "One official account can be shared across multiple identities on this engine. Sign out or delete accounts under the engine's Accounts tab in Tools & Identities.",
   },
   "path.field.accountEmpty": {
     "zh-CN": "当前引擎尚未托管官方账号，点击「+ 新增账号」即可就地登录并绑定。",
@@ -257,13 +257,13 @@ const PATH_MESSAGES = {
     en: "Select or add an official account before saving.",
   },
   "path.field.gatewayNeedSelect": {
-    "zh-CN": "请先选择一个万径通模型网关后再保存。",
-    en: "Select a Gate of AI model gateway before saving.",
+    "zh-CN": "请先选择一个模型网关后再保存。",
+    en: "Select a model gateway before saving.",
   },
   "path.field.gateway": { "zh-CN": "选择模型网关", en: "Select Model Gateway" },
   "path.field.gatewayHint": {
-    "zh-CN": "API Key 与订阅路由统一收口于「万径通」网关；与官方账号严格互斥，绝不静默回退。",
-    en: "API keys and subscription routes are managed in Gate of AI. Mutually exclusive with official accounts and never falls back silently.",
+    "zh-CN": "API Key 与订阅路由统一收口于「模型网关」；与官方账号严格互斥，绝不静默回退。",
+    en: "API keys and subscription routes are managed in Model Gateway. Mutually exclusive with official accounts and never falls back silently.",
   },
   "path.field.gatewayPlaceholder": { "zh-CN": "请选择模型网关…", en: "Choose a model gateway…" },
   "path.account.addBtn": { "zh-CN": "+ 新增账号", en: "+ Add Account" },
@@ -274,7 +274,7 @@ const PATH_MESSAGES = {
   "path.account.createdNotice": { "zh-CN": "已创建官方账号「{label}」，完成登录后将自动绑定；也可随时在账号列表中重试登录。", en: "Created account “{label}”. It will bind once sign-in finishes, or retry anytime from the pool." },
   "path.account.refreshed": { "zh-CN": "账号登录状态已刷新：{state}。", en: "Account sign-in status refreshed: {state}." },
   "path.account.missing": { "zh-CN": "绑定的官方账号「{id}」不存在，请改选其他账号或切换供能方式。", en: "Referenced official account “{id}” was not found. Pick another account or change supply mode." },
-  "path.account.noLogoutNote": { "zh-CN": "退出登录、改名与删除账号统一在「命途 → 官方账号」中操作。", en: "Sign out, rename, and delete accounts in Path of AI → Accounts." },
+  "path.account.noLogoutNote": { "zh-CN": "退出登录、改名与删除账号统一在「本机引擎 → 官方账号」中操作。", en: "Sign out, rename, and delete accounts in Local Engines → Accounts." },
   "path.field.tagsCreateHint": {
     "zh-CN": "仅本机生效，保存新身份时一并写入本机标签侧车。",
     en: "Local only. Written to the private tag sidecar when creating this identity.",
@@ -302,8 +302,8 @@ const PATH_MESSAGES = {
   "path.tools.filterAria": { "zh-CN": "筛选工具", en: "Filter tools" },
   "path.tools.groupAria": { "zh-CN": "工具选项", en: "Tool options" },
   "path.tools.emptyCatalog": {
-    "zh-CN": "开放目录中暂无可选工具，可在「AI之手」中导入。",
-    en: "No tools available in the open catalog yet. Import them in Hand of AI.",
+    "zh-CN": "开放目录中暂无可选工具，可在「工具库」中导入。",
+    en: "No tools available in the open catalog yet. Import them in Tools.",
   },
   "path.tools.noMatch": { "zh-CN": "没有匹配的工具。", en: "No matching tools." },
   "path.tools.followCatalog": { "zh-CN": "已挂载的工具将沿用开放目录中的当前内容。", en: "Mounted tools always resolve to the current open catalog content." },
@@ -327,8 +327,8 @@ const PATH_MESSAGES = {
     en: "Login mode, gateway, or Harness has unsaved changes. Save first before opening local launchers.",
   },
   "path.entrance.noteGateway": {
-    "zh-CN": "当前由模型网关接管；网关路由不适用本机 CLI 终端登录，请通过 Hikoo 会话使用或在「万径通」管理凭据。",
-    en: "Managed by a model gateway; CLI terminal login is not applicable. Use inside Hikoo sessions or manage credentials in Gate of AI.",
+    "zh-CN": "当前由模型网关接管；网关路由不适用本机 CLI 终端登录，请通过 Hikoo 会话使用或在「模型网关」管理凭据。",
+    en: "Managed by a model gateway; CLI terminal login is not applicable. Use inside Hikoo sessions or manage credentials in Model Gateway.",
   },
   "path.entrance.noteAccount": {
     "zh-CN": "「在终端里打开」将进入该身份独立的 MCP / Skill 隔离目录，并复用所绑定的 Hikoo 托管官方账号，绝不干扰本机默认 CLI 登录。",
@@ -344,7 +344,7 @@ const PATH_MESSAGES = {
   },
   "path.entrance.termTipCreate": { "zh-CN": "请先保存新建身份后再打开终端", en: "Save the new identity before opening a terminal" },
   "path.entrance.termTipDirty": { "zh-CN": "登录方式、模型网关或 Harness 尚有未保存修改，请先保存后再打开终端", en: "Save Harness, gateway, or login changes before opening a terminal" },
-  "path.entrance.termTipGateway": { "zh-CN": "已绑定模型网关：网关路由不适用本机 CLI 终端，请通过 Hikoo 会话使用或在「万径通」管理凭据", en: "Bound to a model gateway; CLI terminal login does not apply" },
+  "path.entrance.termTipGateway": { "zh-CN": "已绑定模型网关：网关路由不适用本机 CLI 终端，请通过 Hikoo 会话使用或在「模型网关」管理凭据", en: "Bound to a model gateway; CLI terminal login does not apply" },
   "path.entrance.desktopTipCreate": { "zh-CN": "请先保存新建身份后再打开桌面端", en: "Save the new identity before opening the desktop app" },
   "path.entrance.desktopTipDirty": { "zh-CN": "登录方式、模型网关或 Harness 尚有未保存修改，请先保存后再打开桌面端", en: "Save Harness, gateway, or login changes before opening the desktop app" },
 
@@ -387,7 +387,7 @@ const PATH_MESSAGES = {
   "path.native.noPlugins": { "zh-CN": "未发现引擎私有插件", en: "No engine-only plugins found" },
 
   "path.err.IDENTITY_LOGIN_UNSUPPORTED": { "zh-CN": "所选 Harness 适配器不支持 Hikoo 托管官方账号。", en: "The selected Harness adapter does not support managed official accounts." },
-  "path.err.LOGIN_REQUIRED": { "zh-CN": "所绑定的官方账号尚未完成登录，请先在「命途」完成登录后再启动会话。", en: "The bound official account is not signed in yet. Sign in under Path of AI before starting a session." },
+  "path.err.LOGIN_REQUIRED": { "zh-CN": "所绑定的官方账号尚未完成登录，请先在「本机引擎」完成登录后再启动会话。", en: "The bound official account is not signed in yet. Sign in under Local Engines before starting a session." },
   "path.err.GATEWAY_LOGIN_NOT_APPLICABLE": { "zh-CN": "该身份已绑定模型网关，不适用本机或官方账号登录。", en: "Bound to a model gateway; native or official account login does not apply." },
   "path.err.IDENTITY_DESKTOP_UNSUPPORTED": { "zh-CN": "绑定 Hikoo 官方账号的身份使用隔离配置，无法直接打开原生桌面端。", en: "Identities bound to a managed official account use an isolated profile and cannot launch the native desktop app." },
   "path.err.IDENTITY_TAGS_LIMIT": { "zh-CN": "旧标签与旧分类合并超过 32 项，请先在「我的标签」整理至 32 项以内后再保存。", en: "Combined legacy tags and categories exceed 32 items. Trim them to 32 or fewer in Private Tags before saving." },
@@ -396,7 +396,7 @@ const PATH_MESSAGES = {
   "path.err.ID_EXISTS": { "zh-CN": "身份没能保存，ID「{id}」已被使用。请换一个 ID 再保存。", en: "Could not save identity because ID “{id}” is already in use. Choose another ID and save again." },
   "path.err.ID_EXISTS_GENERIC": { "zh-CN": "身份没能保存，该 ID 已被使用。请换一个 ID 再保存。", en: "Could not save identity because this ID is already in use. Choose another ID and save again." },
 
-  "path.loginSource.gateway": { "zh-CN": "万径通网关（{name}）", en: "Gateway ({name})" },
+  "path.loginSource.gateway": { "zh-CN": "模型网关（{name}）", en: "Gateway ({name})" },
   "path.loginSource.account": { "zh-CN": "Hikoo 官方账号（{name}）", en: "Official Account ({name})" },
   "path.loginSource.accountUnset": { "zh-CN": "Hikoo 官方账号（待选择）", en: "Official Account (Unselected)" },
   "path.loginSource.native": { "zh-CN": "本机原装登录", en: "Native Harness login" },
@@ -404,14 +404,14 @@ const PATH_MESSAGES = {
   "path.issue.HARNESS_NOT_FOUND.title": { "zh-CN": "找不到所选 Harness", en: "Harness not found" },
   "path.issue.HARNESS_NOT_FOUND.text": { "zh-CN": "身份引用的 Harness「{id}」尚未在本机登记。请先登记该 Harness 或改选其他安装。", en: "Referenced Harness “{id}” is not registered locally. Register it or choose another." },
   "path.issue.TOOL_NOT_FOUND.title": { "zh-CN": "找不到引用的工具", en: "Referenced tool not found" },
-  "path.issue.TOOL_NOT_FOUND.text": { "zh-CN": "工具 {kind} / {id} 不在当前开放目录中。可在「AI之手」中导入或从下方移出。", en: "Tool {kind} / {id} is missing from the open catalog. Import it in Hand of AI or remove it below." },
+  "path.issue.TOOL_NOT_FOUND.text": { "zh-CN": "工具 {kind} / {id} 不在当前开放目录中。可在「工具库」中导入或从下方移出。", en: "Tool {kind} / {id} is missing from the open catalog. Import it in Tools or remove it below." },
   "path.issue.TOOL_VERSION_UNSUPPORTED.title": { "zh-CN": "暂不支持固定工具版本", en: "Pinned tool versions unsupported" },
   "path.issue.TOOL_VERSION_UNSUPPORTED.combo": { "zh-CN": "工具 {kind} / {id} 在组合「{combo}」中指定了固定版本「{version}」；当前版本仅支持运行时冻结，请到组合「{combo}」内移出该工具后重新勾选并保存。", en: "Tool {kind} / {id} in combo “{combo}” pins version “{version}”. Remove and re-select it in the combo." },
   "path.issue.TOOL_VERSION_UNSUPPORTED.single": { "zh-CN": "工具 {kind} / {id} 指定了固定版本「{version}」；当前版本仅支持运行时冻结，请移出该工具后重新勾选并保存。", en: "Tool {kind} / {id} pins version “{version}”. Remove and re-select it, then save." },
   "path.issue.TOOL_CONFLICT.title": { "zh-CN": "工具目标标识冲突", en: "Tool target key conflict" },
   "path.issue.TOOL_CONFLICT.text": { "zh-CN": "多个来源声明了相同的工具标识（{key}），请调整所选工具或组合。", en: "Multiple sources declare the same tool target key ({key}). Adjust selected tools or combos." },
   "path.issue.GATEWAY_NOT_FOUND.title": { "zh-CN": "找不到所选模型网关", en: "Model gateway not found" },
-  "path.issue.GATEWAY_NOT_FOUND.text": { "zh-CN": "身份引用的模型网关「{id}」不在当前开放目录中。请前往「万径通」创建该网关，或在上方改选其他网关。", en: "Gateway “{id}” is missing from the open catalog. Create it in Gate of AI or pick another." },
+  "path.issue.GATEWAY_NOT_FOUND.text": { "zh-CN": "身份引用的模型网关「{id}」不在当前开放目录中。请前往「模型网关」创建该网关，或在上方改选其他网关。", en: "Gateway “{id}” is missing from the open catalog. Create it in Model Gateway or pick another." },
   "path.issue.GATEWAY_PROTOCOL_INCOMPATIBLE.title": { "zh-CN": "Harness 与模型网关协议不兼容", en: "Incompatible gateway protocol" },
   "path.issue.GATEWAY_PROTOCOL_INCOMPATIBLE.text": { "zh-CN": "引擎 {targetId} 仅支持 {supported}，与所选网关协议 {protocol} 不匹配。请切换兼容的网关或 Harness。", en: "Engine {targetId} only supports {supported}, incompatible with gateway protocol {protocol}." },
   "path.issue.GATEWAY_PROTOCOL_NONE": { "zh-CN": "无（该引擎暂不支持模型网关）", en: "none (gateway unsupported)" },
@@ -430,7 +430,7 @@ const PATH_MESSAGES = {
 
   "path.diag.gwClearedAccount": { "zh-CN": "已取消模型网关绑定，保存后将切回所选 Hikoo 官方账号。修改将于下次启动或重启会话时生效。", en: "Gateway cleared; saving switches to the selected managed official account on next session start." },
   "path.diag.gwClearedHarness": { "zh-CN": "已取消模型网关绑定，保存后将切回 Harness 原装登录。修改将于下次启动或重启会话时生效。", en: "Gateway cleared; saving returns to native Harness login on next session start or restart." },
-  "path.diag.gwMissingText": { "zh-CN": "未在开放目录中找到网关「{id}」。请前往「万径通」创建该网关，或在上方改选其他网关。", en: "Gateway “{id}” not found in open catalog. Create it in Gate of AI or pick another." },
+  "path.diag.gwMissingText": { "zh-CN": "未在开放目录中找到网关「{id}」。请前往「模型网关」创建该网关，或在上方改选其他网关。", en: "Gateway “{id}” not found in open catalog. Create it in Model Gateway or pick another." },
   "path.diag.gwProtoTitle": { "zh-CN": "协议不兼容 · 无法以此组合启动", en: "Protocol mismatch · Cannot launch" },
   "path.diag.gwProtoText": { "zh-CN": "所选 Harness（{targetId}）仅支持 {supported}，与网关「{name}」的协议 {protocol} 不匹配。", en: "Harness ({targetId}) only supports {supported}, which does not match gateway “{name}” ({protocol})." },
   "path.diag.gwSelected": { "zh-CN": "已选择模型网关「{name}」（{protocol}）。{note}", en: "Selected gateway “{name}” ({protocol}). {note}" },
@@ -447,7 +447,7 @@ const PATH_MESSAGES = {
   "path.avatar.errNoBridge": { "zh-CN": "当前未连接到 Hikoo 底座，无法导入本地头像。", en: "Not connected to Hikoo host; cannot import local avatar." },
   "path.avatar.errEmptyUri": { "zh-CN": "头像导入未返回有效地址。", en: "Avatar import did not return a valid URI." },
 
-  "path.drawer.copyEyebrow": { "zh-CN": "派生身份声明 · 命途", en: "Duplicate Identity · Path of AI" },
+  "path.drawer.copyEyebrow": { "zh-CN": "派生身份声明", en: "Duplicate Identity" },
   "path.drawer.copyTitle": { "zh-CN": "复制「{name}」", en: "Duplicate “{name}”" },
   "path.drawer.copySuffix": { "zh-CN": "{name} 副本", en: "{name} Copy" },
   "path.drawer.copyNotice": { "zh-CN": "只复制身份声明字段。新身份不会继承原身份的浏览器资料或登录状态。", en: "Copies only declarative fields. Browser profiles and login sessions are never inherited." },
@@ -455,7 +455,7 @@ const PATH_MESSAGES = {
   "path.drawer.newIdPlaceholder": { "zh-CN": "例如 daily-dev-copy", en: "e.g. daily-dev-copy" },
   "path.drawer.copyName": { "zh-CN": "显示名称（可选）", en: "Display Name (Optional)" },
   "path.drawer.copySubmit": { "zh-CN": "创建副本", en: "Create Copy" },
-  "path.drawer.removeEyebrow": { "zh-CN": "删除身份声明 · 命途", en: "Delete Identity · Path of AI" },
+  "path.drawer.removeEyebrow": { "zh-CN": "删除身份声明", en: "Delete Identity" },
   "path.drawer.removeTitle": { "zh-CN": "删除「{name}」", en: "Delete “{name}”" },
   "path.drawer.removeConfirmTitle": { "zh-CN": "确认删除身份「{name}」？", en: "Delete identity “{name}”?" },
   "path.drawer.removeConfirmText": {
@@ -465,15 +465,15 @@ const PATH_MESSAGES = {
   "path.drawer.removeBrowsers": { "zh-CN": "同时删除此身份的独立浏览器配置目录（不勾选则保留登录态，同模板重装可复用）", en: "Also remove this identity's isolated browser profile (unchecked keeps web logins for reinstall)" },
   "path.drawer.removeSubmit": { "zh-CN": "确认删除身份", en: "Delete Identity" },
 
-  "path.market.sourceAria": { "zh-CN": "AI 市集", en: "Market of AI" },
-  "path.market.sourceMarket": { "zh-CN": "AI 市集", en: "Market of AI" },
+  "path.market.sourceAria": { "zh-CN": "市场", en: "Market" },
+  "path.market.sourceMarket": { "zh-CN": "市场", en: "Market" },
   "path.market.sourceIdentity": { "zh-CN": "身份模板市场", en: "Identity Template Market" },
-  "path.market.sourceOfficial": { "zh-CN": "AI 市集", en: "Market of AI" },
+  "path.market.sourceOfficial": { "zh-CN": "市场", en: "Market" },
   "path.market.title": { "zh-CN": "市场", en: "Market" },
-  "path.market.sub": { "zh-CN": "浏览并安装市场的公开身份模板，支持版本锁定、更新追踪与情景评测。", en: "Browse and install public identity templates from Market of AI with pinned versions, update tracking, and evaluations." },
+  "path.market.sub": { "zh-CN": "浏览并安装市场的公开身份模板，支持版本锁定、更新追踪与情景评测。", en: "Browse and install public identity templates from Market with pinned versions, update tracking, and evaluations." },
   "path.market.offlineNotice": {
     "zh-CN": "所有官方与社区身份模板统一在「市场」浏览安装。",
-    en: "Browse and install all official and community identity templates in Market of AI.",
+    en: "Browse and install all official and community identity templates in Market.",
   },
   "path.market.refresh": { "zh-CN": "刷新预设", en: "Refresh Presets" },
   "path.market.search": { "zh-CN": "搜索内置身份预设、简介或分类…", en: "Search built-in presets, descriptions, or categories…" },
@@ -481,7 +481,7 @@ const PATH_MESSAGES = {
   "path.market.allCats": { "zh-CN": "全部预设分类", en: "All categories" },
   "path.market.loading": { "zh-CN": "正在读取官方内置身份预设…", en: "Loading official built-in identity presets…" },
   "path.market.emptyTitle": { "zh-CN": "没有匹配的内置预设", en: "No matching built-in presets" },
-  "path.market.emptyText": { "zh-CN": "试试调整分类或搜索关键词，浏览更多市场公开身份。", en: "Adjust categories or search keywords to browse more Market of AI identities." },
+  "path.market.emptyText": { "zh-CN": "试试调整分类或搜索关键词，浏览更多市场公开身份。", en: "Adjust categories or search keywords to browse more Market identities." },
   "path.market.idFallback": { "zh-CN": "模板标识：{id}", en: "Template ID: {id}" },
   "path.market.forkHasUpdate": { "zh-CN": "本地副本有更新", en: "Update available" },
   "path.market.forkCount": { "zh-CN": "已有 {count} 份本地副本", en: { one: "{count} local fork", other: "{count} local forks" } },
@@ -559,7 +559,7 @@ const PATH_MESSAGES = {
   "path.publish.stripPermissionMode": { "zh-CN": "本机执行权限（permissionMode，防止模板向下载者暗带高权限）", en: "Local execution permission (permissionMode — prevents privilege escalation on download)" },
   "path.publish.stripAvatar": { "zh-CN": "本机私有头像（avatar://），零触碰账号凭据与浏览器目录", en: "Local private avatar (avatar://); never touches account credentials or browser data" },
 
-  "path.guide.title": { "zh-CN": "命途 · 速查指引", en: "Path of AI · Quick Guide" },
+  "path.guide.title": { "zh-CN": "身份与引擎 · 速查指引", en: "Identities & Engines · Quick Guide" },
   "path.guide.subtitle": {
     "zh-CN": "管理本机 AI 工具与自定义身份，点右侧按钮即可直达操作。",
     en: "Manage local AI tools and custom identities with one click.",

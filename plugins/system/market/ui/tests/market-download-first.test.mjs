@@ -158,7 +158,7 @@ test("MarketAdopted renders native-page actions, tabular version numbers, and su
   const identityHtml = renderAdopted({ ...baseProps, selected: copies[0] });
   assert.equal(identityHtml.includes("mup-num"), false);
   assert.equal(identityHtml.includes("market-num"), true);
-  assert.equal(identityHtml.includes("前往命途查看"), true);
+  assert.equal(identityHtml.includes("前往身份查看"), true);
   assert.equal(identityHtml.includes(">卸载<"), true);
   assert.equal(identityHtml.includes("v1.0.0"), true);
   assert.equal(identityHtml.includes("v1.0.1"), true);
@@ -168,7 +168,7 @@ test("MarketAdopted renders native-page actions, tabular version numbers, and su
   assert.equal(templateHtml.includes(">卸载<"), true);
 
   const presetHtml = renderAdopted({ ...baseProps, selected: copies[2] });
-  assert.equal(presetHtml.includes("前往万径通查看"), true);
+  assert.equal(presetHtml.includes("前往网关查看"), true);
   assert.equal(presetHtml.includes(">卸载<"), true);
 
   const secretaryHtml = renderAdopted({ ...baseProps, selected: copies[3] });
@@ -176,7 +176,7 @@ test("MarketAdopted renders native-page actions, tabular version numbers, and su
   assert.equal(secretaryHtml.includes(">卸载<"), true);
 
   const mcpHtml = renderAdopted({ ...baseProps, selected: copies[4] });
-  assert.equal(mcpHtml.includes("前往 AI之手 查看"), true);
+  assert.equal(mcpHtml.includes("前往工具查看"), true);
   assert.equal(mcpHtml.includes(">卸载<"), true);
 });
 
@@ -352,12 +352,12 @@ test("MarketInstallPanel passes onUninstallLocal for all package types, protects
     ]);
 
     const resultSamples = [
-      { type: "identity_template", targets: [{ kind: "identity", id: "neko" }], expect: "前往命途配置引擎" },
+      { type: "identity_template", targets: [{ kind: "identity", id: "neko" }], expect: "前往身份配置引擎" },
       { type: "group_template", targets: [{ kind: "group-template", id: "flagship" }], expect: "前往模板页查看与配置" },
       { type: "secretary_template", targets: [{ kind: "secretary", id: "assistant" }], expect: "前往秘书页配置并启用" },
-      { type: "provider_preset", targets: [{ kind: "gateway", id: "anthropic" }], expect: "前往万径通配置密钥并启用" },
+      { type: "provider_preset", targets: [{ kind: "gateway", id: "anthropic" }], expect: "前往网关配置密钥并启用" },
       { type: "channel", targets: [{ kind: "plugin", id: "demo" }], expect: "前往外部渠道配置" },
-      { type: "mcp", targets: [{ kind: "mcp", id: "audit" }], expect: "前往 AI之手 查看" },
+      { type: "mcp", targets: [{ kind: "mcp", id: "audit" }], expect: "前往工具查看" },
     ];
     for (const sample of resultSamples) {
       const html = renderNode(shared.renderResultActions({

@@ -287,8 +287,12 @@ export function buildCatalogFilters<T extends CatalogItemWithUpstream>(
   english = false,
   filter?: FilterState,
 ): FilterField[] {
+  const groupTitles = Object.fromEntries(
+    MARKET_MAJOR_GROUP_ORDER.map((group) => [group, majorGroupLabel(group, english)]),
+  );
   const typeTitles = Object.fromEntries(MARKET_FINE_TYPE_ORDER.map((type) => [type, fineTypeLabel(type, english)]));
-  const fields: { id: string; label: string; titles?: Record<string, string> }[] = [
+  const fields: { id: string; label: string; titles?: Record<string, string>; hidden?: boolean }[] = [
+    { id: "group", label: english ? "Group" : "分类大组", titles: groupTitles, hidden: true },
     { id: "type", label: english ? "Type" : "资源类型", titles: typeTitles },
     {
       id: "install",
@@ -323,7 +327,7 @@ export function buildCatalogFilters<T extends CatalogItemWithUpstream>(
   const taxonomy = catalog.taxonomy?.officialCategories;
 
   return fields
-    .map(({ id, label, titles }) => {
+    .map(({ id, label, titles, hidden }) => {
       const scopedItems = filterExcluding(catalog.items, filter, [id], true);
       const counts = new Map<string, number>();
       for (const item of scopedItems) {
@@ -336,18 +340,21 @@ export function buildCatalogFilters<T extends CatalogItemWithUpstream>(
       }
       const keys = [...counts.keys()];
       const ordered =
-        id === "type"
-          ? [...new Set([...MARKET_FINE_TYPE_ORDER.filter((v) => counts.has(v)), ...keys])]
-          : id === "install"
-            ? [...new Set([...MARKET_INSTALL_ORDER.filter((v) => counts.has(v)), ...keys])]
-            : id === "category" && Array.isArray(taxonomy)
-              ? [...new Set([...taxonomy.filter((v): v is string => typeof v === "string" && counts.has(v)), ...keys])]
-              : keys;
+        id === "group"
+          ? [...new Set([...MARKET_MAJOR_GROUP_ORDER.filter((v) => counts.has(v)), ...keys])]
+          : id === "type"
+            ? [...new Set([...MARKET_FINE_TYPE_ORDER.filter((v) => counts.has(v)), ...keys])]
+            : id === "install"
+              ? [...new Set([...MARKET_INSTALL_ORDER.filter((v) => counts.has(v)), ...keys])]
+              : id === "category" && Array.isArray(taxonomy)
+                ? [...new Set([...taxonomy.filter((v): v is string => typeof v === "string" && counts.has(v)), ...keys])]
+                : keys;
       return {
         id,
         label,
         multiple: true,
         quick: id === quickField,
+        ...(hidden ? { hidden: true } : {}),
         options: ordered.map((value) => ({ value, label: titles?.[value] ?? value, count: counts.get(value) })),
       };
     })

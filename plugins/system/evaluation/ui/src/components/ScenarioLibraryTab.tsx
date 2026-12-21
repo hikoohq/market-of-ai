@@ -12,6 +12,7 @@ import {
   applyFilterState,
   useCardDensity,
   useUiBridge,
+  useUiLocale,
   useViewportTier,
   type FilterField,
   type FilterState,
@@ -78,6 +79,7 @@ export function ScenarioLibraryTab({
   onSelectedPublicIdChange,
 }: Props) {
   const bridge = useUiBridge();
+  const en = useUiLocale().startsWith("en");
   const tier = useViewportTier();
   const [desktopMode, setDesktopMode] = useState<ListDetailMode>("split");
   const [mobileView, setMobileView] = useState<"list" | "detail">("list");
@@ -777,7 +779,10 @@ export function ScenarioLibraryTab({
                           label="市场分类"
                           value={publicCategory}
                           disabled={cloudBusy}
-                          options={SCENARIO_PUBLIC_CATEGORIES.map(c => ({ value: c, label: c }))}
+                          options={SCENARIO_PUBLIC_CATEGORIES.map(c => ({
+                            value: c,
+                            label: c === "忆庭" ? (en ? "Knowledge" : "知识库") : c,
+                          }))}
                           onChange={val => {
                             setPublicCategory(val);
                             setPublicPreview(null);

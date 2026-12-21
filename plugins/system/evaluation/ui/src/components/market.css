@@ -273,12 +273,12 @@
   line-height: 1.5;
 }
 .market-pub-card--success {
-  border-color: color-mix(in srgb, var(--sp-ok, #2b7a4b) 42%, var(--sp-line));
-  background: color-mix(in srgb, var(--sp-ok, #2b7a4b) 6%, var(--sp-paper-raised));
-  box-shadow: inset 4px 0 0 var(--sp-ok, #2b7a4b);
+  border-color: color-mix(in srgb, var(--sp-ok, var(--sp-tone-ok)) 42%, var(--sp-line));
+  background: color-mix(in srgb, var(--sp-ok, var(--sp-tone-ok)) 6%, var(--sp-paper-raised));
+  box-shadow: inset 4px 0 0 var(--sp-ok, var(--sp-tone-ok));
 }
 .market-pub-card--success h3 {
-  color: var(--sp-ok, #2b7a4b);
+  color: var(--sp-ok, var(--sp-tone-ok));
 }
 .market-pub-success-note {
   margin: 0;
@@ -348,7 +348,7 @@
   color: var(--sp-ink-2);
 }
 .market-rec-tag.is-tested {
-  border-color: color-mix(in srgb, var(--sp-ok, #2b7a4b) 40%, var(--sp-line));
-  color: var(--sp-ok, #2b7a4b);
+  border-color: color-mix(in srgb, var(--sp-ok, var(--sp-tone-ok)) 40%, var(--sp-line));
+  color: var(--sp-ok, var(--sp-tone-ok));
 }
 .market-rec-card small { color: var(--sp-ink-2); font-size: var(--sp-text-meta); }

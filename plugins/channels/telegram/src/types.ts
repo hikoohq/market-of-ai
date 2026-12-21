@@ -42,8 +42,8 @@ export interface TelegramTestResponse {
   botDisplayName: string;
 }
 
-const tokenSchema = z.string().trim().min(10, "Bot token appears too short.").max(256)
-  .refine((value) => !/[\s\x00-\x1f]/.test(value), "Bot token must not contain whitespace or control characters.");
+const tokenSchema = z.string().trim().max(256)
+  .regex(/^\d+:[A-Za-z0-9_-]{10,}$/, "Bot Token 格式应为「数字:密钥」。");
 export const configSaveInputSchema = z.object({
   enabled: z.boolean().optional(),
   fields: z.strictObject({}).optional(),

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, link, lstat, open, readdir, readFile, realpath, rename, rm, rmdir, stat, utimes } from "node:fs/promises";
+import { copyFile, link, lstat, open, readdir, readFile, realpath, rename, rm, rmdir, stat, utimes, type FileHandle } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -479,6 +479,75 @@ export class ClaudeTurnStream {
 function parseLine(line: string) {
   try { return asRecord(JSON.parse(line)); } catch { return null; }
 }
+
+const localCommandTags = "local-command-caveat|command-name|command-message|command-args|local-command-stdout|local-command-stderr";
+const leadingLocalCommandBlock = new RegExp("^\\s*<(" + localCommandTags + ")\\s*(?:/>|>([\\s\\S]*?)</\\1\\s*>)", "i");
+
+function cleanLocalCommandText(text: string, includeCommandOutput = false) {
+  let rest = text;
+  const fields = new Map<string, string>(), output: string[] = [];
+  for (let block = leadingLocalCommandBlock.exec(rest); block; block = leadingLocalCommandBlock.exec(rest)) {
+    const kind = block[1].toLowerCase(), value = block[2]?.trim() ?? "";
+    fields.set(kind, value);
+    if (includeCommandOutput && (kind === "local-command-stdout" || kind === "local-command-stderr")) output.push(value);
+    rest = rest.slice(block[0].length);
+  }
+  const body = rest.trim();
+  // A leading caveat can precede normal dialogue. Otherwise the whole text must be a command record.
+  if (!fields.size || (!fields.has("local-command-caveat") && (body || (fields.size === 1 && fields.has("command-args"))))) {
+    return { text, usage: false, otherCommand: false };
+  }
+  const name = fields.get("command-name") || fields.get("command-message") || "";
+  const usage = /^\/?usage$/i.test(name);
+  const otherCommand = !!name && !usage;
+  const command = includeCommandOutput && otherCommand ? [name, fields.get("command-args")].filter(Boolean).join(" ") : "";
+  return { text: [command, ...output, body].filter(Boolean).join("\n"), usage, otherCommand };
+}
+
+async function scanClaudeSession(file: FileHandle, cwd?: string) {
+  let directory: string | undefined, createdAt: string | undefined, title: string | undefined;
+  let sawUsage = false, sawConversation = false;
+  for await (const line of file.readLines({ autoClose: false })) {
+    const entry = parseLine(line);
+    if (!entry) continue;
+    if (!directory) {
+      directory = asString(entry.cwd) ?? undefined;
+      if (directory) {
+        if (cwd && (!isAbsolute(directory) || !isPathWithin(cwd, directory))) return;
+        createdAt = asString(entry.timestamp) ?? undefined;
+      }
+    }
+    if ((entry.type === "user" || entry.type === "assistant") && entry.parent_tool_use_id == null) {
+      const body = asRecord(entry.message);
+      const conversational = entry.isMeta !== true && (entry.type === "user" || body?.model !== "<synthetic>");
+      if (conversational && Array.isArray(body?.content)) {
+        sawConversation ||= body.content.some(raw => {
+          const type = asRecord(raw)?.type;
+          return type === "image" || type === "document";
+        });
+      }
+      for (const part of extractParts(body?.content)) {
+        if (part.type !== "text") {
+          sawConversation ||= conversational;
+          continue;
+        }
+        const cleaned = cleanLocalCommandText(part.text);
+        const text = asString(cleaned.text);
+        const bareUsage = entry.type === "user" && text?.toLowerCase() === "/usage";
+        sawUsage ||= cleaned.usage || bareUsage;
+        sawConversation ||= cleaned.otherCommand;
+        if (conversational && text && !bareUsage) {
+          sawConversation = true;
+          if (!title && entry.type === "user") title = text.replace(/\s+/g, " ").slice(0, 120);
+        }
+      }
+    }
+    if (directory && title) break;
+  }
+  if ((cwd && !directory) || (sawUsage && !sawConversation)) return;
+  return { cwd: directory, createdAt, ...(title && { title }) };
+}
+
 async function projectDirs(configDir: string, allowMissing = true) {
   const projects = join(configDir, "projects");
   const dirs = await readdir(projects, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
@@ -559,7 +628,9 @@ export async function readClaudeHistory(configDir: string, nativeSessionId: stri
         const tool = tools.get(result.callId);
         if (tool) Object.assign(tool, result);
       }
-      const parts = extractParts(body?.content);
+      const parts = extractParts(body?.content).map(part => part.type === "text"
+        ? { ...part, text: cleanLocalCommandText(part.text, true).text } : part)
+        .filter(part => part.type !== "text" || part.text);
       for (const part of parts) if (part.type === "tool" && part.callId) tools.set(part.callId, part);
       if (parts.length) {
         const modelId = asString(body?.model) ?? undefined;
@@ -590,19 +661,13 @@ export async function listClaudeSessions({ environment, limit = 50, cwd }: Harne
     try { checkNativeSessionId(row.nativeSessionId); } catch { continue; }
     const fd = await open(row.file, "r").catch(() => undefined);
     if (!fd) continue;
-    let entry: Record<string, unknown> | null = null;
+    let summary: Awaited<ReturnType<typeof scanClaudeSession>>;
     try {
-      const buffer = Buffer.alloc(256 * 1024);
-      const { bytesRead } = await fd.read(buffer);
-      for (const line of buffer.subarray(0, bytesRead).toString("utf8").split("\n")) {
-        const parsed = parseLine(line);
-        if (asString(parsed?.cwd)) { entry = parsed; break; }
-      }
+      summary = await scanClaudeSession(fd, cwd);
     } finally { await fd.close(); }
-    const directory = asString(entry?.cwd) ?? undefined;
-    if (cwd && (!directory || !isAbsolute(directory) || !isPathWithin(cwd, directory))) continue;
-    items.push({ targetId: CLAUDE_TARGET_ID, nativeSessionId: row.nativeSessionId, cwd: directory,
-      createdAt: asString(entry?.timestamp) ?? undefined, updatedAt: new Date(row.mtime).toISOString(), sourceDir: dirname(row.file) });
+    if (!summary) continue;
+    items.push({ targetId: CLAUDE_TARGET_ID, nativeSessionId: row.nativeSessionId, ...summary,
+      updatedAt: new Date(row.mtime).toISOString(), sourceDir: dirname(row.file) });
   }
   return items;
 }

@@ -251,7 +251,7 @@ export function pluginStatusBadge(
   if (hasUpdate) {
     return { tone: "waiting", label: en ? "Update available" : "可更新" };
   }
-  return { tone: "ok", label: en ? "Active" : "运行中" };
+  return { tone: "ok", label: en ? "Enabled" : "已启用" };
 }
 
 export function classifyInventoryPlugin(

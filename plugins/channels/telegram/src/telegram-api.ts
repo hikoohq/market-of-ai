@@ -244,11 +244,11 @@ export class TelegramApi {
       ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
     };
 
-    if (status === 401 || errCode === 401) {
+    if (status === 401 || status === 404 || errCode === 401 || errCode === 404) {
       throw new VortexError(
         "UNAUTHORIZED",
         "Telegram 拒绝了当前 Bot Token。请在「外部渠道 → Telegram → 加密凭据」核对或更新 Token，再点「测试连接」。",
-        { ...baseDetails, deliveryUncertain: false },
+        { ...baseDetails, deliveryUncertain: false, userFacing: true },
       );
     }
     if (status === 403 || errCode === 403) {
