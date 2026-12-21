@@ -284,37 +284,130 @@ export async function notifySyncWebhook(webhookUrl, webhookSecret, snapshot) {
   if (!res.ok) {
     throw Error(`市场同步 webhook 失败 (HTTP ${res.status}): ${text}`);
   }
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // Non-JSON 200 response from a custom receiver.
+  }
+  if (parsed && typeof parsed === "object") {
+    if (snapshot?.catalog_revision != null && parsed.catalog_revision != null) {
+      check(
+        Number.isSafeInteger(parsed.catalog_revision) && parsed.catalog_revision >= snapshot.catalog_revision,
+        `市场同步 webhook 返回过期修订: 期望 >= ${snapshot.catalog_revision}, 实际 ${parsed.catalog_revision} (head_sha=${parsed.head_sha})`,
+      );
+    }
+    if (snapshot?.head_sha && typeof parsed.head_sha === "string" && parsed.head_sha.length > 0) {
+      const sameRev =
+        parsed.catalog_revision == null ||
+        snapshot.catalog_revision == null ||
+        parsed.catalog_revision === snapshot.catalog_revision;
+      if (sameRev) {
+        check(
+          parsed.head_sha === snapshot.head_sha,
+          `市场同步 webhook 返回过期快照: 期望 head_sha=${snapshot.head_sha}, 实际 ${parsed.head_sha}`,
+        );
+      }
+    }
+  }
   return { status: res.status, body: text };
 }
 
-export async function verifyPublicReadback(origin, releaseAssetsManifest) {
+export async function verifyPublicReadback(origin, releaseAssetsManifest, snapshot = null) {
   const base = origin.trim().replace(/\/+$/, "");
+  const expectedRevision = snapshot?.catalog_revision ?? releaseAssetsManifest?.catalog_revision ?? null;
+  const expectedHeadSha = snapshot?.head_sha ?? releaseAssetsManifest?.head_sha ?? null;
+
   const taxRes = await fetch(`${base}/api/market/taxonomy`, { headers: { Accept: "application/json" } });
   const taxText = await taxRes.text();
   check(taxRes.ok, `回读 /api/market/taxonomy 失败: HTTP ${taxRes.status} ${taxText}`);
   const taxJson = JSON.parse(taxText);
   check(taxJson.catalog_ready === true, `/api/market/taxonomy 返回 catalog_ready=${taxJson.catalog_ready}`);
+  if (expectedRevision != null) {
+    check(
+      Number.isSafeInteger(taxJson.catalog_revision) && taxJson.catalog_revision > 0,
+      `回读 /api/market/taxonomy 缺少有效 catalog_revision (期望 >= ${expectedRevision}, 实际 ${taxJson.catalog_revision})`,
+    );
+    check(
+      taxJson.catalog_revision >= expectedRevision,
+      `回读 /api/market/taxonomy 发现线上 catalog_revision 落后: 期望 >= ${expectedRevision}, 实际 ${taxJson.catalog_revision} (head_sha=${taxJson.head_sha})`,
+    );
+  }
+  if (expectedHeadSha) {
+    check(
+      typeof taxJson.head_sha === "string" && taxJson.head_sha.length > 0,
+      `回读 /api/market/taxonomy 缺少有效 head_sha (期望 ${expectedHeadSha})`,
+    );
+    const sameRevision = expectedRevision == null || taxJson.catalog_revision === expectedRevision;
+    if (sameRevision) {
+      check(
+        taxJson.head_sha === expectedHeadSha,
+        `回读 /api/market/taxonomy 发现线上 head_sha 不一致: 期望 ${expectedHeadSha}, 实际 ${taxJson.head_sha}`,
+      );
+    }
+  }
+
+  const singleEntries = releaseAssetsManifest.entries.filter((e) => e.kind === "native_file" || e.kind === "skill_file");
+  const sampleFirstSingle = singleEntries[0] || null;
+  let sampleLatestSingle = null;
+  if (expectedHeadSha) {
+    sampleLatestSingle = singleEntries.find((e) => e.commit_sha === expectedHeadSha) || null;
+  }
+  if (!sampleLatestSingle && Array.isArray(snapshot?.items) && snapshot.items.length > 0) {
+    const activeKeys = new Set(snapshot.items.map((it) => `${it.id}|${it.version}|${it.commit_sha}`));
+    const activeSingles = singleEntries.filter((e) => activeKeys.has(`${e.id}|${e.version}|${e.commit_sha}`));
+    if (sampleFirstSingle) {
+      sampleLatestSingle =
+        activeSingles.find((e) => e.id === sampleFirstSingle.id && e.commit_sha !== sampleFirstSingle.commit_sha) ||
+        activeSingles.find((e) => e.commit_sha !== sampleFirstSingle.commit_sha) ||
+        null;
+    } else {
+      sampleLatestSingle = activeSingles[0] || null;
+    }
+  }
+  if (!sampleLatestSingle && sampleFirstSingle) {
+    const sameId = singleEntries.filter((e) => e.id === sampleFirstSingle.id);
+    if (sameId.length > 1) {
+      sampleLatestSingle = sameId[sameId.length - 1];
+    }
+  }
+  const sampleZip = releaseAssetsManifest.entries.find((e) => e.kind === "skill_zip") || null;
+
+  const seenSamples = new Set();
+  const samples = [];
+  for (const sample of [sampleFirstSingle, sampleLatestSingle, sampleZip].filter(Boolean)) {
+    const k = `${sample.id}|${sample.version}|${sample.commit_sha}`;
+    if (!seenSamples.has(k)) {
+      seenSamples.add(k);
+      samples.push(sample);
+    }
+  }
 
   const checked = [];
-  const sampleSingle = releaseAssetsManifest.entries.find((e) => e.kind === "native_file" || e.kind === "skill_file");
-  const sampleZip = releaseAssetsManifest.entries.find((e) => e.kind === "skill_zip");
-  for (const sample of [sampleSingle, sampleZip].filter(Boolean)) {
+  for (const sample of samples) {
     const query = new URLSearchParams({
       id: sample.id,
       commit: sample.commit_sha,
       version: sample.version,
     });
     const res = await fetch(`${base}/api/market/download?${query.toString()}`);
-    check(res.ok, `回读下载 ${sample.id}@${sample.version} 失败: HTTP ${res.status}`);
+    check(res.ok, `回读下载 ${sample.id}@${sample.version} (${sample.commit_sha.slice(0, 12)}) 失败: HTTP ${res.status}`);
     const bytes = Buffer.from(await res.arrayBuffer());
     const digest = sha256(bytes);
     check(
       bytes.length === sample.size && digest === sample.sha256,
       `回读下载 ${sample.id}@${sample.version} 校验失败: size=${bytes.length}/${sample.size}, sha256=${digest}/${sample.sha256}`,
     );
-    checked.push({ id: sample.id, version: sample.version, kind: sample.kind, size: bytes.length, sha256: digest });
+    checked.push({ id: sample.id, version: sample.version, commit_sha: sample.commit_sha, kind: sample.kind, size: bytes.length, sha256: digest });
   }
-  return { ok: true, origin: base, catalog_ready: true, checked };
+  return {
+    ok: true,
+    origin: base,
+    catalog_ready: true,
+    catalog_revision: taxJson.catalog_revision ?? null,
+    head_sha: taxJson.head_sha ?? null,
+    checked,
+  };
 }
 
 function parseCli(argv) {
@@ -498,7 +591,7 @@ async function main() {
   let readbackResult = null;
   const verifyOrigin = opts["verify-origin"] || process.env.MARKET_VERIFY_ORIGIN || "";
   if (verifyOrigin && !opts["dry-run"]) {
-    readbackResult = await verifyPublicReadback(verifyOrigin, builtManifest);
+    readbackResult = await verifyPublicReadback(verifyOrigin, builtManifest, snapshot);
   }
 
   console.log(

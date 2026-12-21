@@ -138,9 +138,13 @@ test("loadReceiptsFile handles missing file and structured JSON", () => {
 test("notifySyncWebhook and verifyPublicReadback verify HMAC signature and asset digests", async () => {
   const secret = "test-webhook-secret";
   const singleBody = Buffer.from('{"hello":"world"}\n');
+  const singleBodyV2 = Buffer.from('{"hello":"world-v2"}\n');
   const zipBody = Buffer.from("PK\x05\x06" + "\0".repeat(18));
+  const COMMIT_V2 = "1111111111111111111111111111111111111111";
   let receivedSig = "";
   let receivedBody = "";
+  let mockTaxonomy = { catalog_ready: true, catalog_revision: 2, head_sha: COMMIT_V2 };
+  let mockSyncResp = { synced_items: 2, catalog_revision: 2, head_sha: COMMIT_V2 };
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -151,19 +155,20 @@ test("notifySyncWebhook and verifyPublicReadback verify HMAC signature and asset
       req.on("end", () => {
         receivedBody = Buffer.concat(chunks).toString("utf8");
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ synced_items: 2 }));
+        res.end(JSON.stringify(mockSyncResp));
       });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/market/taxonomy") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ catalog_ready: true }));
+      res.end(JSON.stringify(mockTaxonomy));
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/market/download") {
       const id = url.searchParams.get("id");
+      const version = url.searchParams.get("version");
       res.writeHead(200, { "Content-Type": "application/octet-stream" });
-      res.end(id === "skills/first-batch-notes" ? zipBody : singleBody);
+      res.end(id === "skills/first-batch-notes" ? zipBody : version === "1.0.1" ? singleBodyV2 : singleBody);
       return;
     }
     res.writeHead(404);
@@ -174,17 +179,30 @@ test("notifySyncWebhook and verifyPublicReadback verify HMAC signature and asset
   try {
     const { port } = server.address();
     const origin = `http://127.0.0.1:${port}`;
-    const snapshot = { repo: "hikoohq/market-of-ai", head_sha: COMMIT, catalog_revision: 1 };
+    const snapshot = {
+      repo: "hikoohq/market-of-ai",
+      head_sha: COMMIT_V2,
+      catalog_revision: 2,
+      items: [{ id: "mcps/github", version: "1.0.1", commit_sha: COMMIT_V2 }],
+    };
 
     const syncRes = await notifySyncWebhook(`${origin}/api/internal/market/sync`, secret, snapshot);
     assert.equal(syncRes.status, 200);
     assert.equal(receivedSig, signWebhookBody(secret, receivedBody));
     assert.equal(JSON.parse(receivedBody).repo, "hikoohq/market-of-ai");
 
-    const samplePayload = buildSyncPayload(snapshot, "2026-12-07T00:00:00.000Z");
-    assert.equal(JSON.parse(samplePayload).catalog_revision, 1);
+    // Stale webhook response must be rejected even on HTTP 200.
+    mockSyncResp = { synced_items: 2, catalog_revision: 1, head_sha: COMMIT };
+    await assert.rejects(() => notifySyncWebhook(`${origin}/api/internal/market/sync`, secret, snapshot), /过期修订/);
+    mockSyncResp = { synced_items: 2, catalog_revision: 2, head_sha: COMMIT };
+    await assert.rejects(() => notifySyncWebhook(`${origin}/api/internal/market/sync`, secret, snapshot), /过期快照/);
+    mockSyncResp = { synced_items: 2, catalog_revision: 2, head_sha: COMMIT_V2 };
 
-    const readback = await verifyPublicReadback(origin, {
+    const samplePayload = buildSyncPayload(snapshot, "2026-12-07T00:00:00.000Z");
+    assert.equal(JSON.parse(samplePayload).catalog_revision, 2);
+
+    const releaseAssets = {
+      head_sha: COMMIT_V2,
       entries: [
         {
           id: "mcps/github",
@@ -195,6 +213,14 @@ test("notifySyncWebhook and verifyPublicReadback verify HMAC signature and asset
           sha256: sha256(singleBody),
         },
         {
+          id: "mcps/github",
+          version: "1.0.1",
+          commit_sha: COMMIT_V2,
+          kind: "native_file",
+          size: singleBodyV2.length,
+          sha256: sha256(singleBodyV2),
+        },
+        {
           id: "skills/first-batch-notes",
           version: "1.0.0",
           commit_sha: COMMIT,
@@ -203,9 +229,21 @@ test("notifySyncWebhook and verifyPublicReadback verify HMAC signature and asset
           sha256: sha256(zipBody),
         },
       ],
-    });
+    };
+
+    const readback = await verifyPublicReadback(origin, releaseAssets, snapshot);
     assert.equal(readback.ok, true);
-    assert.equal(readback.checked.length, 2);
+    assert.equal(readback.catalog_revision, 2);
+    assert.equal(readback.head_sha, COMMIT_V2);
+    assert.equal(readback.checked.length, 3);
+
+    // Fake-green prevention: lagging taxonomy revision or mismatched head_sha must fail even if download returns 200.
+    mockTaxonomy = { catalog_ready: true, catalog_revision: 1, head_sha: COMMIT };
+    await assert.rejects(() => verifyPublicReadback(origin, releaseAssets, snapshot), /catalog_revision 落后/);
+    mockTaxonomy = { catalog_ready: true, catalog_revision: 2, head_sha: COMMIT };
+    await assert.rejects(() => verifyPublicReadback(origin, releaseAssets, snapshot), /head_sha 不一致/);
+    mockTaxonomy = { catalog_ready: true };
+    await assert.rejects(() => verifyPublicReadback(origin, releaseAssets, snapshot), /缺少有效 catalog_revision/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

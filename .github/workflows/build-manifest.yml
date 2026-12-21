@@ -138,10 +138,22 @@ jobs:
               headers: { "Content-Type": "application/json", "X-Market-Signature": "sha256=" + sig },
               body: payload
             }).then(async (r) => {
+              const body = await r.text();
               if (!r.ok) {
-                console.error("Webhook failed:", r.status, await r.text());
+                console.error("Webhook failed:", r.status, body);
                 process.exit(1);
               }
-              console.log("Sync triggered:", r.status);
+              try {
+                const parsed = JSON.parse(body);
+                if (parsed.catalog_revision != null && parsed.catalog_revision < index.catalog_revision) {
+                  console.error("Webhook returned stale revision:", body, "expected >=", index.catalog_revision);
+                  process.exit(1);
+                }
+                if (parsed.head_sha && (parsed.catalog_revision == null || parsed.catalog_revision === index.catalog_revision) && parsed.head_sha !== index.head_sha) {
+                  console.error("Webhook returned stale head_sha:", body, "expected:", index.head_sha);
+                  process.exit(1);
+                }
+              } catch {}
+              console.log("Sync triggered:", r.status, body);
             });
           '
