@@ -1051,7 +1051,9 @@ export class AntigravityDesktopSession implements HarnessSession {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    if (this._nativeSessionId && this.managedPermissionMode !== undefined) this.host.unregisterManagedSession(this._nativeSessionId, this.id);
+    if (this._nativeSessionId && this.managedPermissionMode !== undefined) {
+      void this.host.releaseManagedSessionWhenIdle(this._nativeSessionId, this.id);
+    }
     const turn = this.activeTurnStop;
     turn?.controller.abort();
     this.bgTaskScan = undefined;

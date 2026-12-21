@@ -14,6 +14,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { failedPrecondition, isVortexError, timeoutError, unavailable, type ExecutionPermissionMode, type HostMcpCatalog, type HostMcpSyncResult } from "@hikoo-core/ai-law-contracts";
@@ -29,6 +30,8 @@ import {
 
 const SIDECAR_ID = "hikoo-antigravity-bridge";
 const APPROVAL_HOOK_ID = "hikoo-approval-guard";
+const MANAGED_CLOSE_TIMEOUT_MS = 180_000;
+const MANAGED_CLOSE_POLL_MS = 1_000;
 const LIST_CHANGED = JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\n";
 const bridgeMessages = new Set([
   desktopDeliveryTimeout, desktopDeliveryUnconfirmed, desktopDisconnected, desktopNotConnected, desktopNotSubmitted,
@@ -109,7 +112,9 @@ export class AntigravityBridgeHost {
   private bridgeServer?: Server;
   private hookServer?: Server;
   private readonly hookClients = new Set<Socket>();
-  private readonly managedSessions = new Map<string, { permissionMode: ExecutionPermissionMode; owner: string; mcpProxy?: StdioMcpProxy }>();
+  private readonly managedSessions = new Map<string, {
+    permissionMode: ExecutionPermissionMode; owner: string; mcpProxy?: StdioMcpProxy; pendingSends: number;
+  }>();
   private bridgePeer?: JsonRpcPeer;
   private bridgeSocket?: Socket;
   private sidecar?: { socket: Socket; version?: string; userInput: boolean };
@@ -163,11 +168,28 @@ export class AntigravityBridgeHost {
   }
 
   registerManagedSession(conversationId: string, permissionMode: ExecutionPermissionMode, owner: string, mcpProxy?: StdioMcpProxy) {
-    this.managedSessions.set(conversationId, { permissionMode, owner, mcpProxy });
+    this.managedSessions.set(conversationId, { permissionMode, owner, mcpProxy, pendingSends: 0 });
   }
 
   unregisterManagedSession(conversationId: string, owner: string) {
     if (this.managedSessions.get(conversationId)?.owner === owner) this.managedSessions.delete(conversationId);
+  }
+
+  async releaseManagedSessionWhenIdle(conversationId: string, owner: string): Promise<void> {
+    const session = this.managedSessions.get(conversationId);
+    if (session?.owner !== owner) return;
+    const deadline = Date.now() + MANAGED_CLOSE_TIMEOUT_MS;
+    while (this.managedSessions.get(conversationId) === session && Date.now() < deadline) {
+      // An idle snapshot taken before a pending send arrives says nothing about that turn.
+      if (session.pendingSends === 0 && this.connected) {
+        const status = await this.callBridge<{ state?: { runState?: string } } | null>(
+          "conversation.get", { conversationId }, Math.min(MANAGED_CLOSE_POLL_MS, deadline - Date.now()),
+        ).catch(() => undefined);
+        if (status?.state?.runState === "RUN_STATE_IDLE") break;
+      }
+      await delay(Math.min(MANAGED_CLOSE_POLL_MS, Math.max(0, deadline - Date.now())), undefined, { ref: false });
+    }
+    this.unregisterManagedSession(conversationId, owner);
   }
 
   private hookDecision(value: unknown) {
@@ -527,6 +549,9 @@ export class AntigravityBridgeHost {
     if (!peer || peer.isClosed) {
       throw unavailable(desktopNotConnected, sending ? { code: "NOT_SENT" } : undefined);
     }
+    const managed = method === "conversation.send" && typeof params.conversationId === "string"
+      ? this.managedSessions.get(params.conversationId) : undefined;
+    if (managed) managed.pendingSends++;
     try {
       return await peer.call<T>(method, params, timeoutMs);
     } catch (error) {
@@ -552,6 +577,8 @@ export class AntigravityBridgeHost {
         ...(notSent ? { code: "NOT_SENT" } : message === desktopRefused && code === "ECONNREFUSED" ? { code: "ECONNREFUSED" } : {}),
       };
       throw unavailable(message ?? desktopRequestFailed, Object.keys(details).length ? details : undefined);
+    } finally {
+      if (managed) managed.pendingSends--;
     }
   }
 

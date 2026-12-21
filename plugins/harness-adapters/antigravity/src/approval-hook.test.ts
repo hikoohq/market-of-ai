@@ -175,29 +175,38 @@ test("Antigravity leaves a user-owned hook and a concurrent hooks.json change in
   assert.equal((await stat(file)).mode & 0o777, 0o640);
 });
 
-test("Antigravity registers policy before the first input and on resume", { skip: process.platform === "win32", timeout: 10_000 }, async t => {
+test("Antigravity keeps managed policy from first input through native completion after close", { skip: process.platform === "win32", timeout: 10_000 }, async t => {
   const root = await tempDir(t);
   const adapter = new AntigravityDesktopAdapter({ configDir: root, runtimeDir: root, homeDir: root, pollIntervalMs: 60_000 });
   t.after(() => adapter.dispose());
   await adapter.prepare();
   const host = adapter["bridge"];
+  const releases = t.mock.method(host, "releaseManagedSessionWhenIdle");
   const socket = connect(host.bridgeSocketPath);
   await once(socket, "connect");
   const peer = new JsonRpcPeer(new LineTransport({ input: socket, output: socket }));
   t.after(() => socket.destroy());
   peer.notify("bridge.hello", { userInput: true });
-  let newInput: unknown;
+  let newInput: unknown, runState = "RUN_STATE_IDLE", sawRunning!: () => void;
+  const running = new Promise<void>(resolve => { sawRunning = resolve; });
   peer.onRequest("conversation.create", params => { newInput = params.prompt; return { conversationId: "new-conversation" }; });
-  peer.onRequest("conversation.get", () => ({ state: { runState: "RUN_STATE_RUNNING" } }));
+  peer.onRequest("conversation.get", () => {
+    if (runState === "RUN_STATE_RUNNING") sawRunning();
+    return { state: { runState } };
+  });
   peer.onRequest("conversation.transcript", () => ({ size: 0 }));
   peer.onRequest("conversation.nativeTranscriptCursor", () => null);
   const submissions: { asUser: unknown; write: unknown }[] = [];
-  let submitted!: () => void;
+  let submitted!: () => void, acknowledge!: () => void;
   const sending = new Promise<void>(resolve => { submitted = resolve; });
+  const allowSubmitReply = new Promise<void>(resolve => { acknowledge = resolve; });
+  t.after(() => acknowledge());
   peer.onRequest("conversation.send", async params => {
     const write = await askHookSocket(host.hookSocketPath, payload(String(params.conversationId), "write_file"));
     submissions.push({ asUser: params.asUser, write: write.decision });
     submitted();
+    await allowSubmitReply;
+    runState = "RUN_STATE_RUNNING";
     return { submitted: true };
   });
 
@@ -222,11 +231,20 @@ test("Antigravity registers policy before the first input and on resume", { skip
   assert.deepEqual(events.find(event => event.type === "turn-failed"),
     { type: "turn-failed", messageId: "first", error: reason.message });
   await session.close();
-  assert.equal(await runHook(command, payload(conversationId, "write_file")), "{}\n");
+  const ask = (id: string) => askHookSocket(host.hookSocketPath, payload(id, "write_file"));
+  assert.equal((await ask(conversationId)).decision, "deny");
+  assert.deepEqual(await ask("independent"), {});
+  acknowledge();
+  await running;
+  assert.equal((await ask(conversationId)).decision, "deny");
+  runState = "RUN_STATE_IDLE";
+  await releases.mock.calls[0].result;
+  assert.deepEqual(await ask(conversationId), {});
 
   const resumed = await adapter.openSession({ ...launch, action: "resume", nativeSessionId: conversationId, permissionMode: "edits" });
   t.after(() => resumed.close());
   assert.deepEqual(JSON.parse(await runHook(command, payload(conversationId, "write_file"))), { decision: "allow" });
   await resumed.close();
+  await releases.mock.calls[1].result;
   assert.equal(await runHook(command, payload(conversationId, "run_command")), "{}\n");
 });

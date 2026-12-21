@@ -465,7 +465,7 @@ test("Antigravity attributes a scoped quota error to the latest model and preser
       async start() {},
       async ensureDesktopSetup() { return { conflictedChannels: new Set() }; },
       registerManagedSession() {},
-      unregisterManagedSession() {},
+      releaseManagedSessionWhenIdle() {},
       unregisterMcp() {},
       async callBridge(method: string, params: { asUser?: boolean; text?: string; offset?: number; statOnly?: boolean;
         turnInput?: AntigravityTurnInput; turnPayload: string; turnInputSeen: boolean; payload: string; allowIncomplete?: boolean }) {
@@ -631,7 +631,7 @@ for (const action of ["new", "resume"]) {
     const original = deferred<{ conversationId: string; submitted: boolean }>();
     const posted = deferred<void>(), polling = deferred<void>();
     const calls: string[] = [];
-    const host = { connected: true, registerManagedSession() {}, unregisterManagedSession() {},
+    const host = { connected: true, registerManagedSession() {}, releaseManagedSessionWhenIdle() {},
       async callBridge(method: string, params: { text?: string; statOnly?: boolean }) {
         if (method === "conversation.create" || method === "conversation.send") {
           calls.push(method);
