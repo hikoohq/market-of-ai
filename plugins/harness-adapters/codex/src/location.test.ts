@@ -145,12 +145,21 @@ read((msg) => {
 test("Codex Desktop queue streams a matched turn without repeating tool or text updates", { timeout: 8_000 }, async (t) => {
   const root = await temporary(t);
   const sessions = join(root, "config", "sessions");
+  const rollout = join(sessions, "rollout-test-desktop.jsonl");
   await mkdir(sessions, { recursive: true });
-  await writeFile(join(sessions, "rollout-test-desktop.jsonl"), [
+  const usage = { input_tokens: 25, output_tokens: 6 };
+  const receipt = (turn_id: string) => [
+    { type: "event_msg", payload: { type: "task_started", turn_id } },
+    { type: "token_usage_record", payload: { turn_id, thread_id: "desktop", response_id: turn_id + "-reply", usage, turn_token_usage: usage } },
+  ];
+  await writeFile(rollout, [
     { type: "session_meta", payload: { id: "desktop" } },
     { type: "turn_context", payload: { turn_id: "old", model: "earlier-model" } },
     { type: "turn_context", payload: { turn_id: "queued", model: "actual-queued-model" } },
-  ].map(row => JSON.stringify(row)).join("\n"));
+    ...receipt("queued"),
+    { type: "event_msg", payload: { type: "task_complete", turn_id: "queued" } },
+    ...receipt("stopped"),
+  ].map(row => JSON.stringify(row)).join("\n") + "\n");
   const entryPath = await appServer(root, `
 const stateFile = "queued.json";
 if (process.argv[2] === "queue") {
@@ -165,9 +174,10 @@ read((msg) => {
   const turns = [{ id: "old", status: "completed", items: [{ type: "agentMessage", text: "old reply" }] }];
   if (fs.existsSync(stateFile)) {
     const state = JSON.parse(fs.readFileSync(stateFile));
-    const done = ++state.polls >= 3;
+    const stopped = state.text === "stop queued";
+    const done = ++state.polls >= 3 && !stopped;
     fs.writeFileSync(stateFile, JSON.stringify(state));
-    turns.push({ id: "queued", status: done ? "completed" : "interrupted", items: [
+    turns.push({ id: stopped ? "stopped" : "queued", status: done ? "completed" : "interrupted", items: [
       { type: "userMessage", content: [{ type: "text", text: state.text }] },
       { id: "reason", type: "reasoning", summary: ["checking files"] },
       { id: "edit", type: "fileChange", status: done ? "completed" : "inProgress", changes: [{ path: "README.md" }] },
@@ -175,7 +185,7 @@ read((msg) => {
       { id: "reply", type: "agentMessage", text: done ? "desktop-reply" : "desktop-" },
     ] });
   }
-  reply(msg, { thread: { id: msg.params.threadId, turns } });
+  reply(msg, { thread: { id: msg.params.threadId, turns, path: ${JSON.stringify(rollout)} } });
 });
 `);
   const adapter = new CodexAdapter({ pollIntervalMs: 20 });
@@ -194,6 +204,10 @@ read((msg) => {
   session.onEvent((event) => events.push(event));
   const text = `hello ${entryPath}`, result = await session.send(text, { attachments: [{ path: entryPath, mimeType: "image/png" }] });
   assert.equal(result.observedModel, "actual-queued-model");
+  const metering = (id: string) => ({ source: "codex_native_jsonl_dedup_response_id", responseIds: [id + "-reply"],
+    inputTokens: 25, outputTokens: 6 });
+  assert.deepEqual(result.turnUsage, metering("queued"));
+  assert.equal(result.toolObservable, undefined);
   assert.deepEqual([result.text, JSON.parse(await readFile(join(root, "queued.json"), "utf8")).text], ["desktop-reply", text]);
   assert.deepEqual(events.filter((e) => e.type === "text-delta").map((e) => e.delta), ["desktop-", "reply"]);
   assert.deepEqual(events.filter((e) => e.type === "reasoning-delta").map((e) => e.delta), ["checking files"]);
@@ -202,6 +216,16 @@ read((msg) => {
   assert.deepEqual(tools.filter((e) => e.callId === "search").map((e) => e.input), ["project docs"]);
   const parts = (await session.history!()).messages.flatMap(message => message.parts).filter(part => part.type === "tool");
   assert.deepEqual(parts.map(({ callId, input }) => [callId, input]), [["edit", "README.md"], ["search", "project docs"]]);
+  await rm(join(root, "queued.json"));
+  const matched = new Promise<void>(resolve => session.onEvent(event => {
+    if (event.type === "text-delta" && event.messageId === "stopped") resolve();
+  }));
+  const sending = assert.rejects(session.send("stop queued", { messageId: "stopped" }), /Codex session is closed/);
+  await matched;
+  await Promise.all([sending, session.close()]);
+  const terminal = events.filter(event => event.type === "turn-failed" || event.type === "session-closed");
+  assert.deepEqual(terminal.map(event => [event.type, event.type === "turn-failed" && event.turnUsage]),
+    [["turn-failed", metering("stopped")], ["session-closed", false]]);
 });
 
 test("Codex MCP channels route only to the matching thread and preserve user config", { timeout: 8_000 }, async (t) => {

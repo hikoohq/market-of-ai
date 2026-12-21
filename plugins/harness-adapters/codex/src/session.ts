@@ -164,7 +164,7 @@ export class CodexAppServerSession implements HarnessSession {
   private acquiringConn: Promise<AppServerConn> | null = null;
   private pendingAcquiringInterrupt = false;
   private pendingTurn: PendingTurn | null = null;
-  private externalSending = false;
+  private externalSending: Promise<void> | null = null;
   private externalQueueReady: Promise<boolean> | null = null;
   private externalSteerTail = Promise.resolve();
   private threadState: "idle" | "error" = "idle";
@@ -340,7 +340,7 @@ export class CodexAppServerSession implements HarnessSession {
         const reason = `Codex app-server exited (code=${String(code)}, signal=${String(signal)})`;
         this.threadState = "error";
         this.threadErrorReason = reason;
-        turn.reject(unavailable(reason));
+        void this.rejectTurn(turn, unavailable(reason));
       }
     });
   }
@@ -627,6 +627,9 @@ export class CodexAppServerSession implements HarnessSession {
           this.clearPendingTurn();
           this.lastMetrics = rollbackSpeed(this.lastMetrics, pending.prevMetrics);
           this.flushMetrics();
+          await this.rejectTurn(pending, error);
+        } else {
+          await turnPromise.catch(() => undefined);
         }
         throw error;
       }
@@ -778,34 +781,42 @@ export class CodexAppServerSession implements HarnessSession {
   ): Promise<HarnessTurnResult> {
     let resolveQueueReady!: (queued: boolean) => void;
     this.externalQueueReady = new Promise((resolveReady) => { resolveQueueReady = resolveReady; });
-    this.externalSending = true;
+    let finishQueue!: () => void;
+    this.externalSending = new Promise(resolve => { finishQueue = resolve; });
     this.acquiringConn = null;
+    const fail = (error: string, nativeTurnId?: string, turnUsage?: HarnessTurnResult["turnUsage"]) => {
+      this.emit({ type: "turn-failed", messageId, error,
+        ...(turnUsage && { turnUsage, nativeSessionId: this.nativeSessionId, nativeTurnId, servedModel: this.servedModel }) });
+    };
     try {
       const { result, interrupted } = await readQueuedTurn(peer, this.launch, this.nativeSessionId, text, messageId,
-        this.pollIntervalMs, options.signal, () => this.closed, () => resolveQueueReady(true), event => this.emit(event));
+        this.pollIntervalMs, options.signal, () => this.closed, () => resolveQueueReady(true), event => this.emit(event), fail);
       this.threadState = result.complete || interrupted ? "idle" : "error";
       this.threadErrorReason = result.complete || interrupted ? undefined : result.error;
-      if (result.error) this.emit({ type: "turn-failed", messageId, error: result.error });
+      if (result.error) fail(result.error, result.nativeTurnId, result.turnUsage);
       else this.emit({ type: "turn-completed", result });
       return result;
     } finally {
       resolveQueueReady(false);
       this.externalQueueReady = null;
-      this.externalSending = false;
+      this.externalSending = null;
+      finishQueue();
     }
   }
 
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    const externalSending = this.externalSending;
     const aborted = this.clearPendingTurn();
     if (aborted) {
       this.lastMetrics = rollbackSpeed(this.lastMetrics, aborted.prevMetrics);
-      aborted.reject(unavailable("Codex session is closed."));
     }
     this.flushMetrics();
     try {
       await this.releaseConn();
+      await externalSending;
+      if (aborted) await this.rejectTurn(aborted, unavailable("Codex session is closed."));
       await this.commandSkillsRefresh;
     } finally {
       await this.onCloseCleanup?.().catch(() => undefined);
@@ -832,6 +843,21 @@ export class CodexAppServerSession implements HarnessSession {
     return pending;
   }
 
+  private readTurnEvidence(turnId: string, allowIncomplete: boolean) {
+    return codexTurnEvidence(codexHistoryHome({ env: this.launch.env }), this.rolloutPath, this.nativeSessionId,
+      turnId, this.configuredMcpServers, { allowIncomplete });
+  }
+
+  private async rejectTurn(pending: PendingTurn, error: unknown) {
+    const failure = error instanceof Error ? error : new Error(String(error));
+    if (pending.turnId) {
+      const { turnUsage } = await this.readTurnEvidence(pending.turnId, true);
+      this.emit({ type: "turn-failed", messageId: pending.messageId, error: failure.message,
+        ...(turnUsage && { turnUsage, nativeSessionId: this.nativeSessionId, nativeTurnId: pending.turnId, servedModel: this.servedModel }) });
+    }
+    pending.reject(failure);
+  }
+
   private async finishTurn(status: string, detail?: string): Promise<void> {
     const pending = this.pendingTurn;
     if (!pending || pending.settling) return;
@@ -843,13 +869,14 @@ export class CodexAppServerSession implements HarnessSession {
     this.threadErrorReason = complete || interrupted ? undefined : errorMessage;
     let observedModel: string | undefined;
     let evidence: Awaited<ReturnType<typeof codexTurnEvidence>> = {};
+    if (pending.turnId) {
+      evidence = await this.readTurnEvidence(pending.turnId, !complete);
+    }
     if (complete && pending.turnId) {
-      const home = codexHistoryHome({ env: this.launch.env });
-      evidence = await codexTurnEvidence(home, this.rolloutPath, this.nativeSessionId, pending.turnId, this.configuredMcpServers);
       if (pending.observation?.turnId === pending.turnId) {
         observedModel = pending.observation.model;
       } else {
-        const models = await codexTurnModels(home, this.rolloutPath, this.nativeSessionId, pending.rolloutStart);
+        const models = await codexTurnModels(codexHistoryHome({ env: this.launch.env }), this.rolloutPath, this.nativeSessionId, pending.rolloutStart);
         observedModel = models.final.get(pending.turnId);
       }
     }
@@ -879,7 +906,9 @@ export class CodexAppServerSession implements HarnessSession {
       ...turnEvidence,
     };
     if (errorMessage) {
-      this.emit({ type: "turn-failed", messageId: pending.messageId, error: errorMessage });
+      this.emit({ type: "turn-failed", messageId: pending.messageId, error: errorMessage,
+        ...(result.turnUsage && { turnUsage: result.turnUsage, nativeSessionId: this.nativeSessionId,
+          nativeTurnId: result.nativeTurnId, servedModel: this.servedModel }) });
     } else {
       this.emit({ type: "turn-completed", result });
     }

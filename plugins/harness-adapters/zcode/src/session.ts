@@ -322,7 +322,10 @@ export class ZcodeSession implements HarnessSession {
     };
     if ("error" in outcome) {
       result.error = outcome.error;
-      this.emit({ type: "turn-failed", messageId: turn.messageId, error: outcome.error });
+      const turnUsage = turn.accepted ? turn.evidence.partialUsage() : undefined;
+      if (turnUsage) result.turnUsage = turnUsage;
+      this.emit({ type: "turn-failed", messageId: turn.messageId, error: outcome.error,
+        ...(turnUsage && { turnUsage, nativeSessionId: this.nativeSessionId, nativeTurnId: turn.nativeTurnId }) });
     } else {
       const { payload } = outcome;
       const final = typeof payload.response === "string" ? payload.response : undefined;

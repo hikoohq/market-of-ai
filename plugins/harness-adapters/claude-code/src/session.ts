@@ -362,6 +362,7 @@ export class ClaudeStreamSession implements HarnessSession {
           this.lastMetrics = rollbackSpeed(this.lastMetrics, pending.prevMetrics);
           this.pendingTurn = null;
           pending.signalCleanup?.();
+          this.emitFailedUsage(pending, "Turn aborted.");
           void this.close().catch(() => {});
           rejectTurn(new Error("Turn aborted."));
         };
@@ -373,6 +374,7 @@ export class ClaudeStreamSession implements HarnessSession {
         if (this.pendingTurn === pending) {
           this.pendingTurn = null;
           pending.signalCleanup?.();
+          this.emitFailedUsage(pending, error instanceof Error ? error.message : String(error));
         }
         rejectTurn(error instanceof Error ? error : new Error(String(error)));
       };
@@ -533,10 +535,11 @@ export class ClaudeStreamSession implements HarnessSession {
   }
 
   private clearPending(reason: string): void {
-    this.turnStream.reset();
     const error = unavailable(reason);
     const turn = this.pendingTurn;
     this.pendingTurn = null;
+    if (turn) this.emitFailedUsage(turn, reason);
+    this.turnStream.reset();
     turn?.signalCleanup?.();
     turn?.reject(error);
     this.writtenSteers.clear();
@@ -545,6 +548,12 @@ export class ClaudeStreamSession implements HarnessSession {
     this.followUp = { text: "" };
     for (const settle of [...this.pendingSteers.values()]) settle(UNVERIFIED_STEER);
     for (const control of [...this.pendingControls.values()]) control.settle(error);
+  }
+
+  private emitFailedUsage(turn: PendingTurn, error: string) {
+    const { turnUsage } = this.turnStream.terminalEvidence({}, { allowIncomplete: true });
+    if (turnUsage) this.emit({ type: "turn-failed", messageId: turn.messageId, error,
+      turnUsage, nativeSessionId: this.nativeSessionId, servedModel: turn.servedModel ?? this.servedModel });
   }
 
   private emit(event: HarnessTurnEvent): void {
@@ -723,8 +732,9 @@ export class ClaudeStreamSession implements HarnessSession {
     if (!messageId) return;
     const subtype = asString(msg.subtype);
     const isError = msg.is_error === true || (subtype !== null && subtype !== "success");
-    const evidence = !isError && messageId === activeId && idSet.size <= 1
-      ? this.turnStream.terminalEvidence(msg) : {};
+    const allowIncomplete = isError || idSet.size > 1;
+    const evidence = messageId === activeId
+      ? this.turnStream.terminalEvidence(msg, { allowIncomplete }) : {};
     if (messageId === activeId || !this.isBusy()) this.turnStream.reset();
 
     const settledTurn = matchesPending ? pending : null;
@@ -735,7 +745,7 @@ export class ClaudeStreamSession implements HarnessSession {
     const text = (settledTurn?.text || followUpBuffer?.text) || resultText;
     const turnModel = settledTurn?.servedModel ?? followUpBuffer?.servedModel;
     const servedModel = turnModel ?? this.servedModel;
-    const observedModel = !isError ? turnModel : undefined;
+    const observedModel = allowIncomplete ? undefined : turnModel;
     const errorText = !isError ? undefined
       : asString(msg.terminal_reason)?.startsWith("aborted_") ? "Turn interrupted."
       : resultText || subtype || "Claude Code turn failed.";
@@ -815,7 +825,8 @@ export class ClaudeStreamSession implements HarnessSession {
       settledTurn.signalCleanup?.();
       this.pendingTurn = null;
     }
-    if (errorText) this.emit({ type: "turn-failed", messageId, error: errorText });
+    if (errorText) this.emit({ type: "turn-failed", messageId, error: errorText,
+      ...(result.turnUsage && { turnUsage: result.turnUsage, nativeSessionId: this.nativeSessionId, servedModel }) });
     else this.emit({ type: "turn-completed", result });
     settledTurn?.resolve(result);
   }

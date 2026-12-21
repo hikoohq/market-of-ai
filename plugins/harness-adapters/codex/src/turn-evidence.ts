@@ -50,6 +50,13 @@ function aggregate(responses: Map<string, Usage>): Usage | undefined {
   return usage;
 }
 
+function usageEvidence(responses: Map<string, Usage>): Pick<Evidence, "turnUsage"> {
+  const usage = responses.size ? aggregate(responses) : undefined;
+  if (!usage || !Object.keys(usage).length) return {};
+  return { turnUsage: { source, responseIds: [...responses.keys()],
+    ...Object.fromEntries(Object.entries(usage).map(([key, value]) => [counters[key as keyof Usage], value])) } };
+}
+
 // An exec wrapper can attest one MCP call when its entire input is a literal
 // invocation of a configured server and the native tool output contains a MCP result.
 function wrappedMcpName(input: unknown, servers: ReadonlySet<string>) {
@@ -70,7 +77,8 @@ function wrappedMcpResult(output: unknown) {
 }
 
 // A null result means the app-server may still be flushing this turn. An empty result is inconclusive evidence.
-async function readTurn(path: string, threadId: string, turnId: string, servers: ReadonlySet<string>): Promise<Evidence | null> {
+async function readTurn(path: string, threadId: string, turnId: string, servers: ReadonlySet<string>,
+  { allowIncomplete, lastAttempt }: { allowIncomplete: boolean; lastAttempt: boolean }): Promise<Evidence | null> {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await file.stat();
@@ -81,12 +89,18 @@ async function readTurn(path: string, threadId: string, turnId: string, servers:
     const wrapped = new Map<string, string>();
     const effort = new Map<string, number>();
     let header = false, started = false, certainTools = true, lineNumber = 0;
+    let unreadableTail = false;
     let finalAnswer: string | undefined;
     for await (const line of file.readLines({ autoClose: false })) {
       lineNumber++;
       if (!line.trim()) continue;
+      if (unreadableTail) return {};
       let entry;
-      try { entry = JSON.parse(line); } catch { return {}; }
+      try { entry = JSON.parse(line); } catch {
+        if (!allowIncomplete) return {};
+        unreadableTail = true;
+        continue;
+      }
       const value = asRecord(entry?.payload);
       if (!header) {
         if (entry?.type !== "session_meta" || value?.id !== threadId) return {};
@@ -96,18 +110,20 @@ async function readTurn(path: string, threadId: string, turnId: string, servers:
       if (!value) continue;
       if (entry.type === "session_meta") return {};
       if (entry.type === "event_msg" && value.type === "task_started") {
-        if (started) return {};
+        if (started) return allowIncomplete ? usageEvidence(responses) : {};
         started = value.turn_id === turnId;
         continue;
       }
       if (!started) continue;
-      if (entry.type === "turn_context" && value.turn_id === turnId &&
+      if (allowIncomplete && entry.type === "event_msg" && (value.type === "turn_aborted" || value.type === "error") &&
+          (value.turn_id === turnId || value.turn_id === undefined)) return usageEvidence(responses);
+      if (!allowIncomplete && entry.type === "turn_context" && value.turn_id === turnId &&
           typeof value.effort === "string" && /^[a-z][a-z_-]{0,31}$/.test(value.effort)) {
         if (!effort.has(value.effort)) effort.set(value.effort, lineNumber);
       }
       if (entry.type === "event_msg" && value.type === "task_complete") {
         if (value.turn_id !== turnId) return {};
-        const usage = responses.size ? aggregate(responses) : undefined;
+        if (allowIncomplete) return usageEvidence(responses);
         const toolCalls = [...tools.values()].flatMap(call => {
           const result = results.get(call.callId);
           return result ? [{ ...call, name: result.wrapped ? wrapped.get(call.callId) ?? call.name : call.name,
@@ -119,10 +135,7 @@ async function readTurn(path: string, threadId: string, turnId: string, servers:
           ...(effort.size === 1 && { nativeReasoningEffort: {
             value: native[0], source: "codex_native_turn_context", sourceLine: native[1],
           } }),
-          ...(usage && Object.keys(usage).length && {
-            turnUsage: { source, responseIds: [...responses.keys()],
-              ...Object.fromEntries(Object.entries(usage).map(([key, value]) => [counters[key as keyof Usage], value])) },
-          }),
+          ...usageEvidence(responses),
           ...(certainTools && toolCalls.length === tools.size && results.size === tools.size &&
             { toolObservable: true, toolCalls }),
         };
@@ -135,7 +148,7 @@ async function readTurn(path: string, threadId: string, turnId: string, servers:
         responses.set(id, current);
         if (!isDeepStrictEqual(aggregate(responses), cumulative)) return {};
       }
-      if (entry.type !== "response_item") continue;
+      if (allowIncomplete || entry.type !== "response_item") continue;
       const kind = asString(value.type) ?? "";
       if (kind === "message" && value.role === "assistant" && value.phase === "final_answer") {
         finalAnswer = Array.isArray(value.content) ? value.content.map(asRecord)
@@ -158,12 +171,12 @@ async function readTurn(path: string, threadId: string, turnId: string, servers:
         certainTools = false;
       }
     }
-    return null;
+    return allowIncomplete && lastAttempt && started ? usageEvidence(responses) : null;
   } finally { await file.close(); }
 }
 
 export async function codexTurnEvidence(home: string, hint: string | undefined, threadId: string, turnId: string,
-  servers: ReadonlySet<string> = new Set()): Promise<Evidence> {
+  servers: ReadonlySet<string> = new Set(), { allowIncomplete = false } = {}): Promise<Evidence> {
   try {
     for (let attempt = 0; attempt < 9; attempt++) {
       const path = hint ?? await findCodexRolloutFile(home, threadId);
@@ -172,11 +185,11 @@ export async function codexTurnEvidence(home: string, hint: string | undefined, 
         if (canonical) {
           const root = await realpath(home);
           if (!isPathWithin(join(root, "sessions"), canonical) || !basename(path).endsWith("-" + threadId + ".jsonl")) return {};
-          const evidence = await readTurn(path, threadId, turnId, servers);
+          const evidence = await readTurn(path, threadId, turnId, servers, { allowIncomplete, lastAttempt: attempt === 8 });
           if (evidence) return evidence;
         }
       }
-      await delay(50);
+      if (attempt < 8) await delay(50);
     }
   } catch {
     // Missing native evidence leaves optional fields absent.

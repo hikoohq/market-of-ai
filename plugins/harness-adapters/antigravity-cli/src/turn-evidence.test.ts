@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { HarnessSession, HarnessTurnEvent } from "@hikoo-core/ai-law-contracts";
 import { createAntigravityCliAdapter } from "./index.js";
+import { readUsage } from "./usage.js";
 import {
   ANTIGRAVITY_CLI_TURN_USAGE_SOURCE, readAntigravityCliBaseline, readAntigravityCliTurnEvidence, wrapAntigravityCliSession,
   type AntigravityCliTranscriptCursor, type ReadTurnEvidenceOptions,
@@ -55,7 +56,7 @@ test("attributes multi-step usage to one USER_INPUT and advances the transcript 
     planner(2), { step_index: 3, type: "GENERIC" },
     planner(4, { model: ` ${model} `, input_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, output_tokens: 4 }));
   assert.deepEqual(await readAntigravityCliTurnEvidence(sessionId, dataDir, payload, baseline, noRetry),
-    { observedModel: model, turnUsage: usage([2, 4], 23, 7, 7) });
+    { observedModel: model, turnUsage: { ...usage([2, 4], 23, 7, 7), cacheWriteInputTokens: 0 } });
 
   const cursor = await readAntigravityCliBaseline(sessionId, dataDir);
   assert.ok(cursor);
@@ -70,12 +71,15 @@ test("rechecks a DONE snapshot when another planner step or checkpoint is append
   const { dataDir, file } = await fixture(t);
   for (const [late, expected] of [
     [planner(3), { observedModel: model, turnUsage: usage([1, 3], 36, 14, 6) }],
-    [{ step_index: 3, type: "CHECKPOINT" }, { observedModel: model }],
+    [{ ...planner(3, { cache_write_tokens: 4 }), type: "CHECKPOINT", model: undefined },
+      { observedModel: model, turnUsage: { ...usage([1, 3], 40, 14, 6), cacheWriteInputTokens: 4 } }],
   ] as const) {
-    await writeTranscript(file, user(0, "prompt"), planner(1), { step_index: 2, type: "GENERIC" });
+    const rows = [user(0, "prompt"), planner(1), { step_index: 2, type: "GENERIC" }];
+    const checkpoint = late.type === "CHECKPOINT";
+    await writeTranscript(file, ...rows, ...(checkpoint ? [{ ...late, status: "RUNNING" }] : []));
     const [evidence] = await Promise.all([
       readAntigravityCliTurnEvidence(sessionId, dataDir, "prompt", undefined, { retryDelayMs: 60 }),
-      delay(15).then(() => appendFile(file, jsonl([late]))),
+      delay(15).then(() => checkpoint ? writeTranscript(file, ...rows, late) : appendFile(file, jsonl([late]))),
     ]);
     assert.deepEqual(evidence, expected);
   }
@@ -84,13 +88,12 @@ test("rechecks a DONE snapshot when another planner step or checkpoint is append
 test("omits uncertain counters while retaining model evidence from DONE steps", async t => {
   const { dataDir, file } = await fixture(t);
   const cases = {
-    checkpoint: [planner(1), { step_index: 2, type: "CHECKPOINT" }],
-    "cache writes": [planner(1, { cache_write_tokens: 1 })],
-    "missing counter": [planner(1, { cache_read_tokens: undefined })],
-    "negative counter": [planner(1, { output_tokens: -1 })],
+    checkpoint: { step_index: 2, type: "CHECKPOINT" },
+    "missing counter": planner(2, { cache_read_tokens: undefined }),
+    "negative counter": planner(2, { output_tokens: -1 }),
   };
-  for (const [name, rows] of Object.entries(cases)) {
-    await writeTranscript(file, user(0, "prompt"), ...rows);
+  for (const [name, step] of Object.entries(cases)) {
+    await writeTranscript(file, user(0, "prompt"), planner(1), step);
     assert.deepEqual(await readAntigravityCliTurnEvidence(sessionId, dataDir, "prompt", undefined, noRetry), { observedModel: model }, name);
   }
   await writeTranscript(file, user(0, "prompt"), planner(1), planner(2, { model: "other-model" }));
@@ -98,7 +101,7 @@ test("omits uncertain counters while retaining model evidence from DONE steps", 
     { turnUsage: usage([1, 2], 36, 14, 6) });
 });
 
-test("rejects unattributable or failed transcript steps", async t => {
+test("rejects unattributable transcripts and meters failed model steps without model evidence", async t => {
   const { dataDir, file } = await fixture(t);
   const cases = {
     "a second user input": [user(0, "prompt"), user(1, "another"), planner(2)],
@@ -106,13 +109,15 @@ test("rejects unattributable or failed transcript steps", async t => {
     "a suffix without the blank line": [user(0, "prefix\nprompt"), planner(1)],
     "an earlier assistant step": [planner(0), user(1, "prompt"), planner(2)],
     "a repeated step index": [user(0, "prompt"), planner(0)],
-    "a canceled step": [user(0, "prompt"), planner(1), planner(2, { status: "CANCELED" })],
-    "a failed step": [user(0, "prompt"), planner(1, { status: "ERROR" }), planner(2)],
   };
   for (const [name, rows] of Object.entries(cases)) {
     await writeTranscript(file, ...rows);
     assert.deepEqual(await readAntigravityCliTurnEvidence(sessionId, dataDir, "prompt", undefined, noRetry), {}, name);
   }
+  await writeTranscript(file, user(0, "prompt"), planner(1, { status: "CANCELED" }), planner(2, { status: "ERROR" }),
+    planner(3, { status: "RUNNING" }));
+  assert.deepEqual(await readAntigravityCliTurnEvidence(sessionId, dataDir, "prompt", undefined, { ...noRetry, allowIncomplete: true }),
+    { turnUsage: usage([1, 2], 36, 14, 6) });
 });
 
 test("refuses unusable baselines, rewritten history, and unsafe paths", async t => {
@@ -157,22 +162,26 @@ const { invalidArgument } = await import(${JSON.stringify(import.meta.resolve("@
 const peer = new JsonRpcPeer(new LineTransport({ input: process.stdin, output: process.stdout }));
 const sessionId = ${JSON.stringify(sessionId)};
 const file = join(process.env.HOME, ".gemini", "antigravity-cli", "brain", sessionId, ".system_generated", "logs", "transcript_full.jsonl");
-let step = 0;
+let step = 0, finishPrompt;
+peer.onNotification("session/cancel", () => finishPrompt?.());
 peer.onRequest("initialize", () => ({ protocolVersion: 1, agentCapabilities: { loadSession: true }, authMethods: [] }));
 peer.onRequest("session/new", () => ({ sessionId }));
 peer.onRequest("session/load", () => {
   step = JSON.parse(readFileSync(file, "utf8").trimEnd().split("\\n").at(-1)).step_index + 1;
   return { sessionId };
 });
-peer.onRequest("session/prompt", ({ prompt }) => {
+peer.onRequest("session/prompt", async ({ prompt }) => {
   const payload = prompt[0].text;
   mkdirSync(dirname(file), { recursive: true });
   const input = { step_index: step++, type: "USER_INPUT", content: "<USER_REQUEST>\\n" + payload + "\\n</USER_REQUEST>" };
   const response = { ...${JSON.stringify(planner(0))}, step_index: step++ };
+  if (payload === "cancel" || payload === "close active") response.status = "CANCELED";
   appendFileSync(file, JSON.stringify(input) + "\\n" + JSON.stringify(response) + "\\n");
+  if (payload === "native failure") appendFileSync(file, JSON.stringify({ step_index: step++, type: "STEP_ERROR" }) + "\\n");
   peer.notify("session/update", { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "fixture reply" } } });
+  if (payload === "close active") await new Promise(resolve => { finishPrompt = resolve; });
   if (payload === "rpc error" || payload.endsWith("\\n\\nrpc error")) throw invalidArgument("fixture RPC failure");
-  return { stopReason: payload === "cancel" ? "cancelled" : "end_turn" };
+  return { stopReason: response.status === "CANCELED" ? "cancelled" : "end_turn" };
 });
 `, { mode: 0o700 });
   return { entryPath, cwd: root, environment: { env: { HOME: home }, configDir: join(root, "config") } };
@@ -230,7 +239,8 @@ test("ACP cancellation and RPC failure publish only turn-failed even when a tran
   try {
     const events = captureEvents(session);
     await assert.rejects(session.send("rpc error", { messageId: "rpc" }), { code: "INVALID_ARGUMENT", message: "fixture RPC failure" });
-    assert.deepEqual(terminalEvents(events.splice(0)), [{ type: "turn-failed", messageId: "rpc", error: "fixture RPC failure" }]);
+    assert.deepEqual(terminalEvents(events.splice(0)), [{ type: "turn-failed", messageId: "rpc",
+      error: "fixture RPC failure", nativeSessionId: sessionId, turnUsage: usage([1]) }]);
 
     const recovered = await session.send("after the RPC error");
     assert.deepEqual(recovered.turnUsage, usage([3]));
@@ -238,17 +248,36 @@ test("ACP cancellation and RPC failure publish only turn-failed even when a tran
 
     const cancelled = await session.send("cancel", { messageId: "cancel" });
     assert.equal(cancelled.complete, false);
-    assert.equal(cancelled.turnUsage, undefined);
+    assert.deepEqual(cancelled.turnUsage, usage([5]));
     assert.equal(cancelled.observedModel, undefined);
-    assert.deepEqual(terminalEvents(events), [{ type: "turn-failed", messageId: "cancel", error: "Turn interrupted." }]);
+    assert.deepEqual(terminalEvents(events.splice(0)), [{ type: "turn-failed", messageId: "cancel",
+      error: "Turn interrupted.", nativeSessionId: sessionId, turnUsage: usage([5]) }]);
+    const failed = await session.send("native failure", { messageId: "native-failure" });
+    assert.deepEqual([failed.complete, failed.observedModel, failed.turnUsage], [false, undefined, usage([7])]);
+    assert.deepEqual(terminalEvents(events), [{ type: "turn-failed", messageId: "native-failure", error: failed.error,
+      nativeSessionId: sessionId, turnUsage: usage([7]) }]);
   } finally {
     await session.close();
   }
 });
 
+test("close cancels a dispatched ACP prompt and publishes its usage before the session closes", async t => {
+  const session = await createAntigravityCliAdapter().openSession({ ...await fakeAgy(t), action: "new" });
+  t.after(() => session.close());
+  const events = captureEvents(session);
+  const streamed = new Promise<void>(resolve => session.onEvent(event => { if (event.type === "text-delta") resolve(); }));
+  const sending = session.send("close active", { messageId: "stopped" });
+  await streamed;
+  const [result] = await Promise.all([sending, session.close()]);
+  assert.deepEqual([result.complete, result.observedModel, result.turnUsage], [false, undefined, usage([1])]);
+  assert.deepEqual(events.slice(-2).map(event => event.type), ["turn-failed", "session-closed"]);
+  assert.equal(terminalEvents(events).length, 1);
+});
+
 const closedEvent = { type: "session-closed", reason: "fixture disconnect" } as const;
 
-function mockSession(dataDir: string, dispatch: (text: string) => Promise<boolean>, evidenceOptions: ReadTurnEvidenceOptions = noRetry) {
+function mockSession(dataDir: string, dispatch: (text: string) => Promise<boolean | "rejected">,
+  evidenceOptions: ReadTurnEvidenceOptions = noRetry, onClose?: () => void) {
   let listener: ((event: HarnessTurnEvent) => void) | undefined;
   let disconnected = false;
   let rawCompleted!: () => void;
@@ -260,6 +289,7 @@ function mockSession(dataDir: string, dispatch: (text: string) => Promise<boolea
     async send(text, options) {
       const complete = await dispatch(text);
       assert.ok(options?.messageId);
+      if (complete === "rejected") return { messageId: options.messageId, nativeSessionId: sessionId, accepted: false, complete: false };
       const result = { messageId: options.messageId, nativeSessionId: sessionId, accepted: true, complete };
       if (!complete) {
         const error = "Turn interrupted.";
@@ -271,7 +301,7 @@ function mockSession(dataDir: string, dispatch: (text: string) => Promise<boolea
       return result;
     },
     onEvent(next) { listener = next; return () => { listener = undefined; }; },
-    async close() { disconnect(); },
+    async close() { onClose?.(); disconnect(); },
   }, { dataDir, evidenceOptions });
   return { session, rawDone, disconnect };
 }
@@ -307,6 +337,44 @@ test("a same-text retry at an unconfirmed cursor omits late transcript evidence 
   assert.equal(retried.complete, true);
   assert.equal(retried.turnUsage, undefined);
   assert.equal(retried.observedModel, undefined);
+});
+
+test("an unaccepted prompt leaves the same-text retry eligible for transcript evidence", async t => {
+  const { dataDir, file } = await fixture(t);
+  let attempts = 0;
+  const { session } = mockSession(dataDir, async text => {
+    if (++attempts === 1) throw new Error("not dispatched");
+    if (attempts === 2) return "rejected";
+    await writeTranscript(file, user(0, text), planner(1));
+    return true;
+  });
+  const events = captureEvents(session);
+  await assert.rejects(session.send("prompt"), /not dispatched/);
+  assert.equal((await session.send("prompt")).accepted, false);
+  assert.deepEqual(events, []);
+  assert.deepEqual((await session.send("prompt")).turnUsage, usage([1]));
+});
+
+test("close without interrupt settles the active prompt and leaves cursorless recovery to the scanner", { timeout: 2_000 }, async t => {
+  const { dataDir, file } = await fixture(t);
+  const created_at = "2026-01-02T03:04:05.000Z";
+  await writeTranscript(file, user(0, "prompt"), planner(1, { created_at }));
+  await truncate(file, Buffer.byteLength(jsonl([user(0, "prompt"), planner(1, { created_at })])) - 1);
+  let dispatched!: () => void, release!: () => void;
+  const ready = new Promise<void>(resolve => { dispatched = resolve; });
+  const ended = new Promise<void>(resolve => { release = resolve; });
+  const { session } = mockSession(dataDir, async text => {
+    await appendFile(file, "\n" + jsonl([user(2, text), planner(3, { created_at, status: "CANCELED" })]));
+    dispatched();
+    await ended;
+    return false;
+  }, noRetry, release);
+  const sending = session.send("prompt");
+  await ready;
+  const [result] = await Promise.all([sending, session.close()]);
+  assert.deepEqual([result.complete, result.turnUsage], [false, undefined]);
+  assert.deepEqual((await readUsage("antigravity-cli", dataDir)).scannedFiles.flatMap(row => row.records.map(record => record.responseId)),
+    ["step-1", "step-3"]);
 });
 
 async function delayedSession(t: TestContext) {

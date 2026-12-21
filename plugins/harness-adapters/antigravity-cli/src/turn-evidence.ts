@@ -4,16 +4,18 @@ import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  conflict, type HarnessSession, type HarnessTurnEvent, type HarnessTurnResult, type HarnessTurnUsage,
+  conflict, type HarnessSession, type HarnessTurnEvent, type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
 import { isPathWithin, readJsonlWindow } from "@hikoo-core/ai-tide-core";
 import { checkNativeSessionId } from "@hikoo-core/ai-tide-core/adapter";
 
-export const ANTIGRAVITY_CLI_TURN_USAGE_SOURCE = "antigravity_cli_native_transcript_planner_steps" as const;
+import { nativeTurnUsage } from "./usage.js";
+export { ANTIGRAVITY_CLI_TURN_USAGE_SOURCE } from "./usage.js";
 
 const MAX_NATIVE_BYTES = 32 * 1024 * 1024;
 const CURSOR_WINDOW_BYTES = 512 * 1024;
 const RETRY = Symbol("retry transcript read");
+const TURN_ERRORS = new Set(["ERROR", "ERROR_MESSAGE", "STEP_ERROR", "RESOURCE_EXHAUSTED"]);
 type Row = Record<string, unknown>;
 type Step = { row: Row; step: number };
 
@@ -31,6 +33,7 @@ export type AntigravityCliTurnEvidence = Pick<HarnessTurnResult, "observedModel"
 export interface ReadTurnEvidenceOptions {
   maxAttempts?: number;
   retryDelayMs?: number;
+  allowIncomplete?: boolean;
 }
 
 function isCount(value: unknown): value is number {
@@ -89,11 +92,13 @@ function parseRow(line: string): Row | undefined {
   } catch {}
 }
 
-export async function readAntigravityCliBaseline(
+async function transcriptBaseline(
   conversationId: string, dataDir: string,
-): Promise<AntigravityCliTranscriptCursor | undefined> {
+) {
+  let hasTranscript = false;
   const cursor = await withTranscript(conversationId, dataDir, async (file, info) => {
     const offset = info.size;
+    hasTranscript = offset > 0;
     if (!offset || (await readBytes(file, offset - 1, offset))[0] !== 0x0a) return;
     let window = await readJsonlWindow(file, offset, CURSOR_WINDOW_BYTES);
     if (!window.lines.length) window = await readJsonlWindow(file, offset, MAX_NATIVE_BYTES);
@@ -106,7 +111,13 @@ export async function readAntigravityCliBaseline(
     if (!isCount(lastStep)) return;
     return { offset, lastStep, prefixOffset, prefixDigest: digest(prefix), device: info.dev, inode: info.ino };
   });
-  return cursor === RETRY ? undefined : cursor;
+  return { cursor: cursor === RETRY ? undefined : cursor, hasTranscript };
+}
+
+export async function readAntigravityCliBaseline(
+  conversationId: string, dataDir: string,
+): Promise<AntigravityCliTranscriptCursor | undefined> {
+  return (await transcriptBaseline(conversationId, dataDir)).cursor;
 }
 
 function nativeSteps(text: string, lastStep: number): Step[] | undefined {
@@ -130,47 +141,52 @@ function submittedText(row: Row): string {
   return content.startsWith(openingTag) && end >= openingTag.length ? content.slice(openingTag.length, end).trim() : content;
 }
 
-function nativeUsage(planners: Step[]): HarnessTurnUsage | undefined {
-  let inputTokens = 0;
-  let cachedInputTokens = 0;
-  let outputTokens = 0;
-  for (const { row } of planners) {
-    const { input_tokens: input, cache_read_tokens: cached, cache_write_tokens: written, output_tokens: output } = row;
-    if (!isCount(input) || !isCount(cached) || !isCount(output) || (written !== undefined && written !== 0)) return;
-    inputTokens += input + cached;
-    cachedInputTokens += cached;
-    outputTokens += output;
-  }
-  if (!isCount(inputTokens) || !isCount(cachedInputTokens) || !isCount(outputTokens)) return;
-  return { source: ANTIGRAVITY_CLI_TURN_USAGE_SOURCE, responseIds: planners.map(({ step }) => `step-${step}`),
-    inputTokens, cachedInputTokens, outputTokens };
-}
-
-function evidenceFor(steps: Step[], userText: string): AntigravityCliTurnEvidence | typeof RETRY | undefined {
+function evidenceFor(steps: Step[], userText: string, allowIncomplete: boolean) {
   const inputs = steps.filter(({ row }) => row.type === "USER_INPUT");
-  const [input] = inputs;
+  const [input, nextInput] = inputs;
   if (steps.some(({ row, step }) => (!input || step < input.step) && (row.type === "PLANNER_RESPONSE" || row.type === "GENERIC"))) return;
   if (!input) return RETRY;
   const submitted = submittedText(input.row);
-  if (inputs.length !== 1 || (submitted !== userText && !submitted.endsWith(`\n\n${userText}`))) return;
+  if ((!allowIncomplete && nextInput) || (submitted !== userText && !submitted.endsWith(`\n\n${userText}`))) return;
 
-  const after = steps.filter(({ step }) => step > input.step);
+  const after = steps.filter(({ step }) => step > input.step && step < (nextInput?.step ?? Infinity));
   const planners = after.filter(({ row }) => row.type === "PLANNER_RESPONSE");
-  if (planners.some(({ row }) => row.status !== "DONE" && row.status !== "RUNNING" && row.status !== "PENDING")) return;
-  if (!planners.length || planners.some(({ row }) => row.status !== "DONE")) return RETRY;
-
-  const model = string(planners[0].row.model)?.trim();
-  const observedModel = model && planners.every(({ row }) => string(row.model)?.trim() === model) ? model : undefined;
-  const turnUsage = after.some(({ row }) => row.type === "CHECKPOINT") ? undefined : nativeUsage(planners);
-  return { ...(observedModel && { observedModel }), ...(turnUsage && { turnUsage }) };
+  let failed = false;
+  for (const { row } of after) {
+    if (row.type === "PLANNER_RESPONSE" && row.status === "DONE") failed = false;
+    else if ((row.type === "PLANNER_RESPONSE" && typeof row.status === "string" && row.status !== "RUNNING" && row.status !== "PENDING") ||
+        (row.type === "CHECKPOINT" && (row.status === "CANCELED" || row.status === "ERROR")) ||
+        (typeof row.type === "string" && TURN_ERRORS.has(row.type))) failed = true;
+  }
+  const complete = planners.length > 0 && planners.every(({ row }) => row.status === "DONE") &&
+    !after.some(({ row }) => row.type === "CHECKPOINT" && (row.status === "CANCELED" || row.status === "ERROR"));
+  const pending = after.some(({ row }) => (row.type === "PLANNER_RESPONSE" || row.type === "CHECKPOINT") &&
+    (row.status === "RUNNING" || row.status === "PENDING"));
+  const model = string(planners[0]?.row.model)?.trim();
+  const observedModel = !allowIncomplete && !failed && !pending && complete && model &&
+    planners.every(({ row }) => string(row.model)?.trim() === model) ? model : undefined;
+  const turnUsage = nativeTurnUsage(after.map(({ row }) => row), { allowIncomplete: allowIncomplete || failed });
+  return {
+    evidence: { ...(observedModel && { observedModel }), ...(turnUsage && { turnUsage }) },
+    failed,
+    pending: pending || (!allowIncomplete && !failed && !planners.length),
+  };
 }
 
 export async function readAntigravityCliTurnEvidence(
   conversationId: string, dataDir: string, userText: string, cursor: AntigravityCliTranscriptCursor | undefined,
-  { maxAttempts = 5, retryDelayMs = 25 }: ReadTurnEvidenceOptions = {},
+  options?: ReadTurnEvidenceOptions,
 ): Promise<AntigravityCliTurnEvidence> {
+  return (await scanTurn(conversationId, dataDir, userText, cursor, options)).evidence;
+}
+
+async function scanTurn(
+  conversationId: string, dataDir: string, userText: string, cursor: AntigravityCliTranscriptCursor | undefined,
+  { maxAttempts = 5, retryDelayMs = 25, allowIncomplete = false }: ReadTurnEvidenceOptions = {},
+): Promise<{ evidence: AntigravityCliTurnEvidence; matchedInput: boolean; failed?: boolean }> {
   const offset = cursor?.offset ?? 0;
   let previousFingerprint: string | undefined;
+  let matchedInput = false;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const candidate = await withTranscript(conversationId, dataDir, async (file, info) => {
       if (info.size < offset || info.size - offset > MAX_NATIVE_BYTES) return;
@@ -178,27 +194,37 @@ export async function readAntigravityCliTurnEvidence(
           digest(await readBytes(file, cursor.prefixOffset, offset)) !== cursor.prefixDigest)) return;
       if (info.size === offset) return RETRY;
       const bytes = await readBytes(file, offset, info.size);
-      if (bytes.at(-1) !== 0x0a) return RETRY;
-      const text = decode(bytes);
+      const end = bytes.lastIndexOf(0x0a) + 1;
+      if (!end || (!allowIncomplete && end !== bytes.length)) return RETRY;
+      const text = decode(bytes.subarray(0, end));
       const steps = text === undefined ? undefined : nativeSteps(text, cursor?.lastStep ?? -1);
-      const evidence = steps && evidenceFor(steps, userText);
-      if (evidence === undefined || evidence === RETRY) return evidence;
-      return { evidence, fingerprint: `${info.dev}:${info.ino}:${info.size}:${digest(bytes)}` };
+      const snapshot = steps && evidenceFor(steps, userText, allowIncomplete);
+      if (snapshot === undefined || snapshot === RETRY) return snapshot;
+      return { ...snapshot, fingerprint: `${info.dev}:${info.ino}:${info.size}:${digest(bytes)}` };
     });
-    if (candidate === undefined) return {};
-    if (candidate !== RETRY && (maxAttempts <= 1 || candidate.fingerprint === previousFingerprint)) return candidate.evidence;
+    if (candidate === undefined) return { evidence: {}, matchedInput };
+    if (candidate !== RETRY) {
+      matchedInput = true;
+      const stable = maxAttempts <= 1 || candidate.fingerprint === previousFingerprint;
+      if ((stable && !candidate.pending) || (attempt === maxAttempts && (allowIncomplete || (stable && candidate.failed))))
+        return { evidence: candidate.evidence, matchedInput, failed: candidate.failed };
+    }
     previousFingerprint = candidate === RETRY ? undefined : candidate.fingerprint;
     if (attempt < maxAttempts) await delay(retryDelayMs);
   }
-  return {};
+  return { evidence: {}, matchedInput };
 }
 
 type SessionClosed = Extract<HarnessTurnEvent, { type: "session-closed" }>;
+type TurnFailed = Extract<HarnessTurnEvent, { type: "turn-failed" }>;
 type ActiveTurn = {
+  messageId: string;
   finished: Promise<void>;
   rawDispatched?: true;
   preDispatchCancelled?: true;
+  accepted?: true;
   heldTurnCompleted?: true;
+  heldTurnFailed?: TurnFailed;
   deferredClosed?: SessionClosed;
 };
 
@@ -208,6 +234,7 @@ export function wrapAntigravityCliSession(
 ): HarnessSession {
   let inFlight: ActiveTurn | undefined;
   let closedEvent: SessionClosed | undefined;
+  let closing: Promise<void> | undefined;
   let sawTranscript = false;
   let lastUnconfirmed: { userText: string; cursorKey: string } | undefined;
   const listeners = new Set<(event: HarnessTurnEvent) => void>();
@@ -224,12 +251,23 @@ export function wrapAntigravityCliSession(
     unsubscribe?.();
   }
   unsubscribe = session.onEvent(event => {
-    if (event.type === "turn-completed" && inFlight) {
-      inFlight.heldTurnCompleted = true;
-      return;
+    const turn = inFlight;
+    if (turn?.rawDispatched) {
+      if (event.type === "turn-completed" && event.result.messageId === turn.messageId) {
+        turn.heldTurnCompleted = turn.accepted = true;
+        return;
+      }
+      if ("messageId" in event && event.messageId === turn.messageId) {
+        if (event.type === "turn-started" || event.type === "text-delta" || event.type === "reasoning-delta" ||
+            event.type === "tool-update" || event.type === "turn-failed") turn.accepted = true;
+        if (event.type === "turn-failed") {
+          turn.heldTurnFailed = event;
+          return;
+        }
+      }
     }
     if (event.type === "session-closed") {
-      if (inFlight?.heldTurnCompleted) inFlight.deferredClosed = event;
+      if (inFlight?.rawDispatched) inFlight.deferredClosed = event;
       else finishClose(event);
       return;
     }
@@ -246,19 +284,20 @@ export function wrapAntigravityCliSession(
       return status.state === "idle" && inFlight ? { ...status, state: "running" } : status;
     },
     async send(text, options = {}) {
+      if (closing) throw conflict("Antigravity CLI session is closing.");
       if (inFlight) throw conflict("Antigravity CLI session already has an active turn.");
       const userText = text.trim();
       const messageId = options.messageId ?? randomUUID();
       let finishTurn!: () => void;
-      const turn: ActiveTurn = { finished: new Promise<void>(resolve => { finishTurn = resolve; }) };
+      const turn: ActiveTurn = { messageId, finished: new Promise<void>(resolve => { finishTurn = resolve; }) };
       inFlight = turn;
       try {
         const nativeSessionId = session.nativeSessionId ?? "";
-        const baseline = await readAntigravityCliBaseline(nativeSessionId, dataDir);
+        const { cursor: baseline, hasTranscript } = await transcriptBaseline(nativeSessionId, dataDir);
+        sawTranscript ||= hasTranscript;
         const cursorKey = baseline ? `${baseline.device}:${baseline.inode}:${baseline.offset}:${baseline.lastStep}:${baseline.prefixDigest}` : "";
         const skipEvidence = (!baseline && sawTranscript) ||
           (lastUnconfirmed?.userText === userText && lastUnconfirmed.cursorKey === cursorKey);
-        if (baseline) sawTranscript = true;
         if (turn.preDispatchCancelled) {
           const error = "Turn interrupted.";
           emit({ type: "turn-failed", messageId, error });
@@ -266,14 +305,48 @@ export function wrapAntigravityCliSession(
         }
 
         turn.rawDispatched = true;
+        const previousUnconfirmed = lastUnconfirmed;
         lastUnconfirmed = { userText, cursorKey };
-        const result = await session.send(text, { ...options, messageId });
-        if (!result.complete || result.error) return result;
-        lastUnconfirmed = undefined;
-
-        const evidence = skipEvidence ? {} : await readAntigravityCliTurnEvidence(nativeSessionId, dataDir, userText, baseline, evidenceOptions);
-        if (evidence.observedModel || evidence.turnUsage) sawTranscript = true;
-        const enriched = { ...result, ...evidence };
+        const readEvidence = async (allowIncomplete: boolean, sessionId = nativeSessionId) => {
+          if (skipEvidence) return;
+          const snapshot = await scanTurn(sessionId, dataDir, userText, baseline, { ...evidenceOptions, allowIncomplete });
+          if (snapshot.matchedInput) {
+            sawTranscript = true;
+            lastUnconfirmed = undefined;
+          }
+          return snapshot;
+        };
+        const fail = (error: string, sessionId: string, evidence: AntigravityCliTurnEvidence, servedModel?: string) => {
+          emit({ ...turn.heldTurnFailed, type: "turn-failed", messageId, error,
+            nativeSessionId: sessionId, ...(servedModel && { servedModel }), ...(evidence.turnUsage && { turnUsage: evidence.turnUsage }) });
+        };
+        let result: HarnessTurnResult;
+        try {
+          result = await session.send(text, { ...options, messageId });
+        } catch (error) {
+          if (!turn.accepted) {
+            lastUnconfirmed = previousUnconfirmed;
+            throw error;
+          }
+          const sessionId = session.nativeSessionId ?? nativeSessionId;
+          const snapshot = await readEvidence(true, sessionId);
+          fail(turn.heldTurnFailed?.error ?? (error instanceof Error ? error.message : String(error)), sessionId, snapshot?.evidence ?? {});
+          throw error;
+        }
+        if (!result.accepted && !turn.accepted) {
+          lastUnconfirmed = previousUnconfirmed;
+          return result;
+        }
+        const incomplete = !result.accepted || !result.complete || Boolean(result.error);
+        const snapshot = result.accepted ? await readEvidence(incomplete, result.nativeSessionId) : undefined;
+        const enriched = { ...result, ...snapshot?.evidence };
+        if (incomplete || snapshot?.failed) {
+          const error = result.error ?? turn.heldTurnFailed?.error ??
+            (snapshot?.failed ? "Antigravity CLI transcript reported a failed turn." : "Turn interrupted.");
+          fail(error, result.nativeSessionId, snapshot?.evidence ?? {}, result.servedModel);
+          const { observedModel: _model, toolObservable: _observable, toolCalls: _calls, ...failed } = enriched;
+          return { ...failed, complete: false, error };
+        }
         emit({ type: "turn-completed", result: enriched });
         return enriched;
       } finally {
@@ -298,8 +371,26 @@ export function wrapAntigravityCliSession(
     history: session.history?.bind(session),
     fileSize: session.fileSize?.bind(session),
     async close() {
-      if (inFlight?.heldTurnCompleted) await inFlight.finished;
-      return session.close();
+      return closing ??= (async () => {
+        const turn = inFlight;
+        if (turn?.rawDispatched && !turn.heldTurnCompleted && !turn.heldTurnFailed) {
+          let interrupted = false;
+          try {
+            if (session.interrupt) {
+              await session.interrupt();
+              interrupted = true;
+            }
+          } catch { /* Closing the transport settles an interrupted or unsupported prompt. */ }
+          if (!interrupted) {
+            await session.close();
+            await turn.finished;
+            return;
+          }
+        }
+        if (turn && !turn.rawDispatched) turn.preDispatchCancelled = true;
+        await turn?.finished;
+        await session.close();
+      })();
     },
   };
 }

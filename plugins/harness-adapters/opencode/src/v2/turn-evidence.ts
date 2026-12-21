@@ -1,4 +1,5 @@
 import type { HarnessTurnResult, HarnessTurnToolCall, HarnessTurnUsage } from "@hikoo-core/ai-law-contracts";
+import { usageCount } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord, asString } from "../shared.js";
 
 type NativeMessage = Record<string, unknown>;
@@ -7,7 +8,7 @@ const tokenFields = [
   ["reasoningOutputTokens", "reasoning"], ["cachedInputTokens", "read"], ["cacheWriteInputTokens", "write"],
 ] as const;
 
-export function readOpenCodeTurnEvidence(before: unknown[], after: unknown[] | undefined, prompt: string):
+export function readOpenCodeTurnEvidence(before: unknown[], after: unknown[] | undefined, prompt: string, { allowIncomplete = false } = {}):
   Pick<HarnessTurnResult, "nativeTurnId" | "observedModel" | "turnUsage" | "toolObservable" | "toolCalls"> | undefined {
   const priorIds = before.map(message => asString(asRecord(message)?.id));
   const rows = after?.map(asRecord);
@@ -20,11 +21,19 @@ export function readOpenCodeTurnEvidence(before: unknown[], after: unknown[] | u
   const users = turn.filter(row => row?.type === "user");
   const user = users[0];
   const nativeTurnId = asString(user?.id);
-  if (!nativeTurnId || users.length !== 1 || user?.text !== prompt) return;
+  if (!nativeTurnId || (!allowIncomplete && users.length !== 1) || user?.text !== prompt) return;
 
   const userIndex = turn.indexOf(user);
   if (turn.slice(0, userIndex).some(row => row?.type === "assistant")) return;
-  const assistants = turn.slice(userIndex + 1).filter((row): row is NativeMessage => row?.type === "assistant");
+  const steps = turn.slice(userIndex + 1, users[1] ? turn.indexOf(users[1]) : undefined);
+  const assistants = steps.filter((row): row is NativeMessage => row?.type === "assistant");
+  if (allowIncomplete) {
+    const billable = assistants.filter(row => tokenCount(row, "input") !== undefined &&
+      (tokenCount(row, "output") !== undefined || tokenCount(row, "reasoning") !== undefined) &&
+      tokenFields.some(([, key]) => (tokenCount(row, key) ?? 0) > 0));
+    const turnUsage = readUsage(billable, false);
+    return { nativeTurnId, ...(turnUsage && { turnUsage }) };
+  }
   if (assistants.some(row => {
     const completed = asRecord(row.time)?.completed;
     return typeof completed !== "number" || !Number.isFinite(completed) || completed <= 0 || row.error != null;
@@ -33,7 +42,6 @@ export function readOpenCodeTurnEvidence(before: unknown[], after: unknown[] | u
 
   const model = asRecord(assistants.at(-1)?.model);
   const observedModel = asString(model?.id) ?? asString(model?.modelID);
-  const steps = turn.slice(userIndex + 1);
   const onlyObservedSteps = userIndex === 0 &&
     steps.every(row => row?.type === "assistant" || row?.type === "idle");
   const turnUsage = readUsage(assistants, onlyObservedSteps);
@@ -61,26 +69,38 @@ function readNativeEstimate(assistants: NativeMessage[]): HarnessTurnUsage["esti
   }
 }
 
+function tokenCount(assistant: NativeMessage, key: typeof tokenFields[number][1]) {
+  const tokens = asRecord(assistant.tokens);
+  return usageCount(key === "read" || key === "write" ? asRecord(tokens?.cache)?.[key] : tokens?.[key]);
+}
+
+function stepOutput(assistant: NativeMessage) {
+  const output = tokenCount(assistant, "output"), reasoning = tokenCount(assistant, "reasoning");
+  if (output === undefined && reasoning === undefined) return;
+  const included = Math.max(output ?? 0, reasoning ?? 0);
+  const total = tokenCount(assistant, "total"), input = tokenCount(assistant, "input");
+  if (total === undefined || input === undefined) return included;
+  const context = input + (tokenCount(assistant, "read") ?? 0) + (tokenCount(assistant, "write") ?? 0);
+  const separate = (output ?? 0) + (reasoning ?? 0);
+  return Math.abs(context + separate - total) < Math.abs(context + included - total) ? separate : included;
+}
+
 function readUsage(assistants: NativeMessage[], onlyObservedSteps: boolean): HarnessTurnUsage | undefined {
+  if (!assistants.length) return;
   const usage: HarnessTurnUsage = { source: "opencode_native_completed_assistant_messages" };
   for (const [field, key] of tokenFields) {
-    let total = 0;
-    for (const assistant of assistants) {
-      const tokens = asRecord(assistant.tokens);
-      const value = key === "read" || key === "write" ? asRecord(tokens?.cache)?.[key] : tokens?.[key];
-      if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-        total = NaN;
-        break;
-      }
-      total += value;
-    }
+    const values = assistants.map(assistant => key === "output" ? stepOutput(assistant) : tokenCount(assistant, key))
+      .filter(value => value !== undefined);
+    const requireAll = key === "input" || key === "output" || key === "total";
+    if (!values.length || (requireAll && values.length !== assistants.length)) continue;
+    const total = values.reduce((sum, value) => sum + value, 0);
     if (Number.isSafeInteger(total)) usage[field] = total;
   }
   if (onlyObservedSteps) {
     const estimate = readNativeEstimate(assistants);
     if (estimate) usage.estimatedCost = estimate;
   }
-  if (Object.keys(usage).length > 1) return usage;
+  if (Object.keys(usage).length > 1) return { ...usage, responseIds: assistants.map(assistant => asString(assistant.id)!) };
 }
 
 function readCalls(assistants: NativeMessage[]): HarnessTurnToolCall[] | undefined {

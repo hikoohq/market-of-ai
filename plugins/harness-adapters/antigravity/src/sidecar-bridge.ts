@@ -200,6 +200,7 @@ function bindHandlers(peer: JsonRpcPeer): void {
     if (!isAntigravityTurnInput(p.input) || typeof p.payload !== "string") return {};
     return (await readAntigravityTurnEvidence(
       String(p.conversationId ?? ""), typeof p.dataDir === "string" ? p.dataDir : undefined, p.input, p.payload, p.baseline,
+      { allowIncomplete: p.allowIncomplete === true },
     ).catch(() => undefined)) ?? {};
   });
 }

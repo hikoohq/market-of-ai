@@ -36,6 +36,7 @@ import {
 } from "@hikoo-core/ai-tide-core/adapter";
 import { AntigravityAuthController, hasIsolatedAntigravityCredentials } from "./auth.js";
 import { wrapAntigravityCliSession } from "./turn-evidence.js";
+import { readUsage } from "./usage.js";
 
 export const ANTIGRAVITY_CLI_TARGET_ID = "antigravity-cli" as const;
 
@@ -401,6 +402,10 @@ export function appendAntigravityMcpMappingPrompt(
 }
 
 export class AntigravityCliAdapter extends BaseHarnessAdapter implements HarnessAdapter {
+  readUsage(options?: Parameters<typeof readUsage>[2]) {
+    return readUsage(this.targetId, resolve(process.env.HIKOO_NATIVE_ANTIGRAVITY_CLI_DIR || NATIVE_DIR), options);
+  }
+
   protected override resolveCustomModelQuotaBuckets(model: string): readonly string[] | undefined {
     return resolveAgyModelQuotaBuckets(model);
   }
@@ -652,7 +657,7 @@ export const antigravityCliAdapterPlugin: PluginModule = {
     version: createRequire(import.meta.url)("../plugin.json").version,
     description: "Harness adapter plugin for Google Antigravity CLI (agy) via ACP stdio.",
     kind: "harness-adapter",
-    capabilities: [{ name: HARNESS_ADAPTER_CAPABILITY, version: 1, methods: [...adapterMethods, "adapter.session.fileSize", "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.quota.readOffline", "adapter.quota.resolveModelBuckets"] }],
+    capabilities: [{ name: HARNESS_ADAPTER_CAPABILITY, version: 1, methods: [...adapterMethods, "adapter.session.fileSize", "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.usage.read", "adapter.quota.readOffline", "adapter.quota.resolveModelBuckets"] }],
   },
   activate(context) {
     return serveHarnessAdapter(createAntigravityCliAdapter(), context);

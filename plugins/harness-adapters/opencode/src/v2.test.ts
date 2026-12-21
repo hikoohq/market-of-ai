@@ -163,10 +163,28 @@ test("OpenCode uses only the completed assistant steps for the same request, kee
     nativeTurnId: input.id, observedModel: "test-model", toolObservable: true,
     toolCalls: [{ callId: "native-call", name: "read", status: "completed" }],
     turnUsage: { source: "opencode_native_completed_assistant_messages", inputTokens: 12, outputTokens: 6,
-      cachedInputTokens: 9, cacheWriteInputTokens: 0, reasoningOutputTokens: 0 },
+      cachedInputTokens: 9, cacheWriteInputTokens: 0, reasoningOutputTokens: 0, responseIds: ["reply-1", "reply-2"] },
   });
   assert.equal(readOpenCodeTurnEvidence(previous, [input, readStep], input.text), undefined);
   assert.equal(readOpenCodeTurnEvidence(previous, [...previous, input, readStep, { ...input, id: "other" }], input.text), undefined);
+});
+
+test("OpenCode meters a cancelled assistant receipt without attesting its model, tools or cost", () => {
+  const tokens = { input: 13, output: 4, cache: { read: 3, write: 1 } };
+  const stopped = { ...assistant("billed", tokens, [read]), time: {}, error: { type: "aborted" }, cost: 0.03 };
+  const placeholder = { ...stopped, id: "placeholder", tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } };
+  const next = { ...input, id: "next" };
+  const rows = [input, stopped, placeholder, assistant("unbilled", { input: -1, output: 2 }), next, assistant("other", tokens)];
+  assert.deepEqual(readOpenCodeTurnEvidence([], rows, input.text, { allowIncomplete: true }), { nativeTurnId: input.id,
+    turnUsage: { source: "opencode_native_completed_assistant_messages", responseIds: ["billed"],
+      inputTokens: 13, outputTokens: 4, cachedInputTokens: 3, cacheWriteInputTokens: 1 },
+  });
+  const first = assistant("first", { input: 5, output: 4, cache: { write: 2 } });
+  const second = assistant("second", { input: 7, reasoning: 6 });
+  assert.deepEqual(readOpenCodeTurnEvidence([], [input, first, second], input.text)?.turnUsage, {
+    source: "opencode_native_completed_assistant_messages", responseIds: ["first", "second"],
+    inputTokens: 12, outputTokens: 10, reasoningOutputTokens: 6, cacheWriteInputTokens: 2,
+  });
 });
 
 test("OpenCode distinguishes a recorded zero from missing usage or an unpaired tool", () => {

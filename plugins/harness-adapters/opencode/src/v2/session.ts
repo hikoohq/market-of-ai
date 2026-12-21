@@ -17,6 +17,7 @@ type Turn = {
   messageId: string;
   stream: OpenCodeAcpTurn;
   response: Promise<unknown>;
+  finished: Promise<void>;
   submitted: boolean;
   toolCallNames: Map<string, string>;
   watchdog?: ActivityWatchdog;
@@ -86,10 +87,15 @@ export class OpenCodeAcpSession implements HarnessSession {
       return { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } };
     });
     connection.peer.onClose(error => {
-      this.activeTurn?.watchdog?.clear();
+      const turn = this.activeTurn;
+      turn?.watchdog?.clear();
       const reason = this.closing ? undefined : [error?.message ?? "OpenCode ACP disconnected.", connection.failureContext()].filter(Boolean).join(" ");
-      this.emit({ type: "session-closed", reason });
-      this.listeners.clear();
+      const closed = () => {
+        this.emit({ type: "session-closed", reason });
+        this.listeners.clear();
+      };
+      if (turn) void turn.finished.then(closed);
+      else closed();
     });
   }
 
@@ -136,8 +142,10 @@ export class OpenCodeAcpSession implements HarnessSession {
     const messageId = options.messageId ?? randomUUID();
     const stream = new OpenCodeAcpTurn(messageId, event => this.emit(event));
     const before = exportOpenCodeV2Turn(this.historyOptions).catch(() => undefined);
+    let finish!: () => void;
     const turn: Turn = {
       messageId, stream, submitted: false, toolCallNames: new Map(),
+      finished: new Promise<void>(resolve => { finish = resolve; }),
       response: before.then(() => {
         if (turn.cancellation || this.closing || options.signal?.aborted) return { stopReason: "cancelled" };
         turn.submitted = true;
@@ -155,21 +163,29 @@ export class OpenCodeAcpSession implements HarnessSession {
     this.activeTurn = turn;
     const onAbort = () => { void this.interrupt().catch(() => {}); };
     options.signal?.addEventListener("abort", onAbort, { once: true });
+    const readEvidence = async (allowIncomplete: boolean) => {
+      const prior = turn.submitted ? await before : undefined;
+      if (prior) return readOpenCodeTurnEvidence(prior, await exportOpenCodeV2Turn(this.historyOptions).catch(() => undefined),
+        text.trim(), { allowIncomplete });
+    };
+    const fail = (error: string, evidence: Awaited<ReturnType<typeof readEvidence>>) => {
+      this.emit({ type: "turn-failed", messageId, error,
+        ...(evidence?.turnUsage && { turnUsage: evidence.turnUsage, nativeSessionId: this.nativeSessionId,
+          nativeTurnId: evidence.nativeTurnId, servedModel: this.servedModel }) });
+    };
     try {
       this.emit({ type: "turn-started", messageId });
       const response = asRecord(await turn.response);
       const reason = asString(response?.stopReason);
       const error = reason === "cancelled" ? "Turn interrupted." :
         !reason || !completeStops.has(reason) ? "OpenCode did not report a completed turn." : undefined;
-      const prior = await before;
-      const evidence = !error && prior
-        ? readOpenCodeTurnEvidence(prior, await exportOpenCodeV2Turn(this.historyOptions).catch(() => undefined), text.trim())
-        : undefined;
+      const evidence = await readEvidence(Boolean(error));
       const result: HarnessTurnResult = {
         messageId, nativeSessionId: this.nativeSessionId, accepted: true, complete: !error,
         text: stream.text.join("") || undefined, servedModel: this.servedModel, ...evidence, ...(error ? { error } : {}),
       };
-      this.emit(error ? { type: "turn-failed", messageId, error } : { type: "turn-completed", result });
+      if (error) fail(error, evidence);
+      else this.emit({ type: "turn-completed", result });
       return result;
     } catch (error) {
       const wrapped = isVortexError(error)
@@ -189,13 +205,14 @@ export class OpenCodeAcpSession implements HarnessSession {
             ? { code: "DELIVERY_UNVERIFIED", engineName: "OpenCode", deliveryUncertain: true }
             : { deliveryUncertain: false },
         );
-      this.emit({ type: "turn-failed", messageId, error: wrapped.message });
-      if ((error as { code?: string })?.code === "TIMEOUT") await this.connection.stop();
+      if ((error as { code?: string })?.code === "TIMEOUT") await this.connection.stop().catch(() => undefined);
+      fail(wrapped.message, await readEvidence(true));
       throw wrapped;
     } finally {
       turn.watchdog?.clear();
       options.signal?.removeEventListener("abort", onAbort);
       this.activeTurn = undefined;
+      finish();
     }
   }
 
@@ -254,7 +271,8 @@ export class OpenCodeAcpSession implements HarnessSession {
   }
 
   private async closeConnection() {
-    this.activeTurn?.watchdog?.clear();
+    const turn = this.activeTurn;
+    turn?.watchdog?.clear();
     const { peer, closeSession, stop } = this.connection;
     try {
       if (!peer.isClosed && closeSession) await peer.call("session/close", { sessionId: this.nativeSessionId }, 3_000);
@@ -262,6 +280,7 @@ export class OpenCodeAcpSession implements HarnessSession {
       // Always release the owned process, including a hung ACP server.
     } finally {
       await stop();
+      await turn?.finished;
     }
   }
 

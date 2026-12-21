@@ -35,7 +35,8 @@ export async function readUsage(targetId: string, configDir: string, options: Ha
       const usage = usageObject(data?.usage);
       const message = usageObject(data?.message);
       const source = usageObject(message?.source);
-      const itemKey = usageText(message?.id) ?? (typeof row.seq === "number" ? String(row.seq) : undefined);
+      const responseId = usageText(message?.id)?.trim();
+      const itemKey = responseId ?? (typeof row.seq === "number" ? String(row.seq) : undefined);
       const id = usageId(root, sessionId, itemKey);
       const ts = usageTime(row.time);
       const freshInputTokens = usageCount(usage?.inputTokens);
@@ -44,6 +45,7 @@ export async function readUsage(targetId: string, configDir: string, options: Ha
       yield {
         id,
         ts, nativeSessionId: sessionId,
+        ...(responseId && { responseId }),
         ...(workspacePath && { workspacePath }),
         model: usageText(source?.model),
         freshInputTokens,
@@ -52,5 +54,5 @@ export async function readUsage(targetId: string, configDir: string, options: Ha
         cacheWriteTokens: usageCount(usage?.cacheWriteTokens),
       };
     }
-  });
+  }, 3);
 }

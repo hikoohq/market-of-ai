@@ -15,17 +15,17 @@ import { daimonConversations, openDaimonFile, type DaimonConversation } from "./
 import { daimonPromptWithInstructions, readDaimonWire, type DaimonTurn, type DaimonWire } from "./daimon-wire.js";
 import { KIMI_TARGET_ID } from "./shared.js";
 
-type ActiveTurn = { child?: ChildProcess; cancelled: boolean };
+type ActiveTurn = { child?: ChildProcess; cancelled: boolean; finished: Promise<void> };
 
 export async function readDaimonHistory(conversation: DaimonConversation, options: HarnessHistoryOptions) {
   const wire = await readDaimonWire(conversation);
   return pageHistory(wire?.turns.flatMap(turn => turn.messages) ?? [], options);
 }
 
-function findSubmittedTurn(wire: DaimonWire, prompt: string, previous?: DaimonWire): DaimonTurn | undefined {
+function findSubmittedTurn(wire: DaimonWire, prompt: string, previous: DaimonWire | undefined, allowIncomplete: boolean): DaimonTurn | undefined {
   const added = wire.turns.filter(turn => turn.line > (previous?.cursor.lines ?? 0));
   const [turn] = added;
-  if (added.length !== 1 || turn.prompt !== prompt || !turn.complete || !turn.text
+  if (added.length !== 1 || turn.prompt !== prompt || (!allowIncomplete && (!turn.complete || !turn.text))
       || previous?.turns.some(old => old.promptId === turn.promptId)) return;
   return turn;
 }
@@ -101,15 +101,31 @@ export class KimiDaimonSession implements HarnessSession {
     if (this.active) throw conflict("Kimi session already has an active turn.");
     const prompt = !this.conversation && this.systemPrompt ? daimonPromptWithInstructions(userText, this.systemPrompt) : userText;
     const messageId = options.messageId ?? randomUUID();
-    const active: ActiveTurn = { cancelled: false };
+    let finish!: () => void;
+    const active: ActiveTurn = { cancelled: false, finished: new Promise<void>(resolve => { finish = resolve; }) };
     this.active = active;
     const onAbort = () => { void this.interrupt(); };
     options.signal?.addEventListener("abort", onAbort, { once: true });
     let promptDir: string | undefined;
     let configPath: string | undefined;
+    const { env, cwd } = this.plan;
+    const resumed = this.conversation;
+    let previous: DaimonWire | undefined;
+    let prior: Set<string>;
+    const readTurn = async (allowIncomplete: boolean) => {
+      const candidates = resumed ? [resumed]
+        : (await daimonConversations(env.KIMI_SHARE_DIR, cwd)).filter(item => !prior.has(item.key));
+      const matches = [];
+      for (const conversation of candidates) {
+        const wire = await readDaimonWire(conversation, previous?.cursor, { allowIncomplete })
+          .catch(error => { if (!allowIncomplete) throw error; });
+        const turn = wire && findSubmittedTurn(wire, prompt, previous, allowIncomplete);
+        if (turn) matches.push({ conversation, turn });
+      }
+      return matches.length === 1 ? matches[0] : undefined;
+    };
     this.emit({ type: "turn-started", messageId });
     try {
-      const { env, cwd } = this.plan;
       const config = await readDaimonConfig(env.DAIMON_CONFIG_PATH);
       const modelSection = config && typeof config.model === "object" && config.model !== null
         ? config.model as { current?: unknown }
@@ -121,9 +137,9 @@ export class KimiDaimonSession implements HarnessSession {
           { code: hasModel ? "LOGIN_REQUIRED" : "MODEL_REQUIRED", engineName: "Kimi", deliveryUncertain: false },
         );
       }
-      const previous = this.conversation && await readDaimonWire(this.conversation);
-      if (this.conversation && !previous) throw unavailable("Could not confirm the existing Kimi Daimon turn history.");
-      const prior = new Set(this.conversation ? [] : (await daimonConversations(env.KIMI_SHARE_DIR, cwd)).map(item => item.key));
+      previous = resumed && await readDaimonWire(resumed);
+      if (resumed && !previous) throw unavailable("Could not confirm the existing Kimi Daimon turn history.");
+      prior = new Set(resumed ? [] : (await daimonConversations(env.KIMI_SHARE_DIR, cwd)).map(item => item.key));
       const managed = this.managedTempRoot;
       if (managed && (!env.TMPDIR || !(await lstat(managed)).isDirectory() || await realpath(managed) !== managed ||
           await realpath(env.TMPDIR) !== managed))
@@ -138,15 +154,8 @@ export class KimiDaimonSession implements HarnessSession {
         ...(this.model ? ["--model", this.model] : []),
         ...(this.thinking && this.thinking !== "default" ? ["--thinking", this.thinking] : []),
       ], configPath);
-      const candidates = this.conversation ? [this.conversation]
-        : (await daimonConversations(env.KIMI_SHARE_DIR, cwd)).filter(item => !prior.has(item.key));
-      const matches = [];
-      for (const conversation of candidates) {
-        const wire = await readDaimonWire(conversation, previous?.cursor);
-        const turn = wire && findSubmittedTurn(wire, prompt, previous);
-        if (turn) matches.push({ conversation, turn });
-      }
-      if (matches.length !== 1) {
+      const match = await readTurn(false);
+      if (!match) {
         throw unavailable("Could not confirm a single completed reply for this Kimi Daimon prompt.", {
           code: "REPLY_UNVERIFIED",
           engineName: "Kimi",
@@ -154,7 +163,7 @@ export class KimiDaimonSession implements HarnessSession {
         });
       }
       if (active.cancelled || this.closed) throw unavailable("Kimi Daimon turn was interrupted.");
-      const [{ conversation, turn }] = matches;
+      const { conversation, turn } = match;
       if (!this.conversation) {
         this.conversation = conversation;
         for (const listener of this.nativeListeners) {
@@ -180,13 +189,17 @@ export class KimiDaimonSession implements HarnessSession {
       this.emit({ type: "turn-completed", result });
       return result;
     } catch (error) {
-      this.emit({ type: "turn-failed", messageId, error: error instanceof Error ? error.message : String(error) });
+      const match = active.child ? await readTurn(true).catch(() => undefined) : undefined;
+      this.emit({ type: "turn-failed", messageId, error: error instanceof Error ? error.message : String(error),
+        ...(match?.turn.turnUsage && { turnUsage: match.turn.turnUsage, nativeSessionId: match.conversation.key,
+          nativeTurnId: match.turn.promptId, servedModel: match.turn.servedModel ?? this.model }) });
       throw error;
     } finally {
       options.signal?.removeEventListener("abort", onAbort);
       if (configPath) await rm(configPath, { force: true }).catch(() => {});
       if (promptDir) await rm(promptDir, { recursive: true, force: true }).catch(() => {});
       this.active = undefined;
+      finish();
     }
   }
 
@@ -220,7 +233,9 @@ export class KimiDaimonSession implements HarnessSession {
   async close() {
     if (this.closed) return;
     this.closed = true;
+    const active = this.active;
     await this.interrupt();
+    await active?.finished;
     await this.cleanup?.().catch(() => undefined);
     this.emit({ type: "session-closed" });
     this.listeners.clear();

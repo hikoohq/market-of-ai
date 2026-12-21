@@ -10,7 +10,7 @@ import { createDshAdapter, DSH_TARGET_ID, isSupportedDshVersion, parseDshVersion
 import { listDshSessions, readDshHistory } from "./history.js";
 import { buildDshPatchEntries } from "./launch.js";
 import { dshExtraDirs } from "./shared.js";
-import { completedDshTurn } from "./turn-evidence.js";
+import { completedDshTurn, partialDshTurn } from "./turn-evidence.js";
 import { readDshLogAppend, readDshLogBaseline } from "./turn-log.js";
 import { mapDshSessionEvents } from "./transcript.js";
 import { readUsage as readDshUsage } from "./usage.js";
@@ -249,12 +249,24 @@ test("dsh only attributes a new closed v4 turn and treats usage and tool evidenc
   const denied = reconcile([{ used: 5 }], true);
   assert.equal(denied.turnUsage?.totalTokens, 5);
   assert.equal(denied.toolObservable, undefined);
+  const billed = log.appended.slice(0, 4);
+  const partial = partialDshTurn({ ...log, appended: billed }, "test");
+  assert.deepEqual(partial, {
+    turnUsage: { source: "dsh_native_session_v4_assistant_messages", responseIds: ["response"], inputTokens: 3,
+      cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 2, totalTokens: 5 },
+  });
+  const capped = { ...log.appended.at(-1)!, data: { turn: 1, reason: { kind: "max_tokens" } } };
+  assert.deepEqual(completedDshTurn({ ...log, appended: [...billed, capped] }, "test",
+    { usage: [], tools: [], permissionDenied: false }), partial);
+  const conflict = { ...billed[3], seq: 4, data: { ...billed[3].data, usage: { inputTokens: 50, outputTokens: 9 } } };
+  assert.deepEqual(partialDshTurn({ ...log, appended: [...billed, conflict] }, "test"), {});
   assert.deepEqual(completedDshTurn(log, "another prompt", { usage: [], tools: [], permissionDenied: false }), {});
   assert.equal(await readDshLogAppend(options, await readDshLogBaseline(options)), undefined);
   const localUsage = await readDshUsage(DSH_TARGET_ID, root);
   assert.equal(localUsage.scannedFiles.length, 1);
   assert.equal(localUsage.scannedFiles[0].records[0]?.freshInputTokens, 3);
   assert.equal(localUsage.scannedFiles[0].records[0]?.outputTokens, 2);
+  assert.equal(localUsage.scannedFiles[0].records[0]?.responseId, "response");
 });
 
 test("dsh history withholds a conflicting model and leaves unverified tool results pending", () => {

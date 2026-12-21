@@ -33,6 +33,7 @@
         "adapter.session.close",
         "adapter.history.read",
         "adapter.history.list",
+        "adapter.usage.read",
         "adapter.nativeAssets.discover",
         "adapter.tui.prepare",
         "adapter.tui.cleanup"

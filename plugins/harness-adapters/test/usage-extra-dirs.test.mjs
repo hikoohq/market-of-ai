@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, truncate, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -26,8 +26,18 @@ const traePath = "sessions/seat/rollout-test.jsonl", traeArchive = "archived_ses
 const piPath = `sessions/seat/${sessionId}.jsonl`, grokPath = `agent-host/sessions/${sessionId}/usage.json`;
 const miniPath = "v2/sessions/seat/messages.jsonl", geminiPath = "tmp/seat/session-test.json", zcodePath = "cli/rollout/seat/model-io-test.jsonl";
 const openCodePath = `storage/message/${sessionId}/message.json`;
+const antigravityLogs = id => `brain/${id}/.system_generated/logs`;
+const antigravityPath = `${antigravityLogs(sessionId)}/transcript.jsonl`;
+const antigravityPlanner = { type: "PLANNER_RESPONSE", status: "DONE", step_index: 1, created_at: ts, model: "fixture",
+  input_tokens: 11, cache_read_tokens: 0, output_tokens: 3 };
+const antigravityCli = { env: "HIKOO_NATIVE_ANTIGRAVITY_CLI_DIR",
+  paths: [antigravityPath, `.gemini/antigravity-cli/${antigravityPath}`], data: jsonl(antigravityPlanner), responseId: "step-1" };
+const antigravity = { ...antigravityCli, env: "HIKOO_NATIVE_ANTIGRAVITY_DIR",
+  paths: [antigravityPath, `.gemini/antigravity/${antigravityPath}`, `antigravity/${antigravityPath}`] };
 
 const cases = {
+  "antigravity-cli": antigravityCli,
+  antigravity,
   "claude-code": { env: "HIKOO_NATIVE_CLAUDE_DIR", paths: [buddyPath], data: jsonl({ type: "assistant", sessionId, timestamp: ts,
     message: { id: messageId, model: "fixture", usage: { input_tokens: 11, output_tokens: 3 } } }) },
   codex: { env: "HIKOO_NATIVE_CODEX_DIR", paths: ["sessions/seat/rollout-test.jsonl", "archived_sessions/rollout-test.jsonl"],
@@ -35,7 +45,7 @@ const cases = {
       info: { last_token_usage: { input_tokens: 11, output_tokens: 3 } } } }) },
   codebuddy: buddyFixture("CODEBUDDY_CONFIG_DIR"),
   "codebuddy-cn": buddyFixture("CODEBUDDY_CONFIG_DIR"),
-  dsh: { env: "DSH_HOME", paths: ["sessions/seat/session.v4.jsonl.zstd"], data: zstdCompressSync(Buffer.from(jsonl(
+  dsh: { env: "DSH_HOME", paths: ["sessions/seat/session.v4.jsonl.zstd"], responseId: messageId, data: zstdCompressSync(Buffer.from(jsonl(
     { type: "session", version: 4, id: sessionId }, { type: "assistant/message", time, data: {
       usage: { inputTokens: 11, outputTokens: 3 }, message: { id: messageId, source: { model: "fixture" } },
     } },
@@ -52,8 +62,20 @@ const cases = {
   "trae-cn": { env: "TRAECLI_HOME", paths: [traePath, `cli/${traePath}`, `cli/${traeArchive}`, traeArchive], data: trae },
   workbuddy: buddyFixture("WORKBUDDY_CONFIG_DIR"),
   "workbuddy-ai": buddyFixture("WORKBUDDY_AI_CONFIG_DIR"),
-  zcode: { env: "HIKOO_NATIVE_ZCODE_DIR", paths: [zcodePath, `.zcode/${zcodePath}`], data: zcode },
+  zcode: { env: "HIKOO_NATIVE_ZCODE_DIR", paths: [zcodePath, `.zcode/${zcodePath}`], data: zcode, responseId: messageId },
 };
+
+async function usageReader(name, t) {
+  const module = await import(`../${name}/dist/index.js`);
+  if (name === "codex") return options => new module.CodexAdapter().readUsage(options);
+  if (name === "antigravity") {
+    const adapter = module.createAntigravityAdapter();
+    return options => adapter.readUsage(options);
+  }
+  const instance = await module.default.activate({ host: { emitEvent() {} } });
+  if (instance.dispose) t.after(() => instance.dispose());
+  return instance.methods["adapter.usage.read"];
+}
 
 async function seed(profile, path, fixture, openDatabases) {
   const file = join(profile, path);
@@ -86,10 +108,7 @@ for (const [name, fixture] of Object.entries(cases)) {
     const previous = process.env[fixture.env];
     process.env[fixture.env] = native;
     t.after(() => { if (previous === undefined) delete process.env[fixture.env]; else process.env[fixture.env] = previous; });
-    const module = await import(`../${name}/dist/index.js`);
-    const instance = name === "codex" ? undefined : await module.default.activate({ host: { emitEvent() {} } });
-    if (instance?.dispose) t.after(() => instance.dispose());
-    const read = instance?.methods["adapter.usage.read"] ?? (options => new module.CodexAdapter().readUsage(options));
+    const read = await usageReader(name, t);
     assert.deepEqual((await read({})).presentFiles, [original]);
 
     const profiles = [
@@ -113,6 +132,7 @@ for (const [name, fixture] of Object.entries(cases)) {
       assert.deepEqual([sourceKind, accountId, workspaceId, memberId, identityId],
         [expected.sourceKind, expected.accountId, expected.workspaceId, expected.memberId, expected.identityId]);
       assert.deepEqual([inputTokens ?? freshInputTokens, outputTokens], [11, 3]);
+      if (fixture.responseId) assert.equal(rows[0].responseId, fixture.responseId);
     }
     const ids = files.map(file => byPath.get(file)[0].id);
     assert.equal(new Set(ids).size, ids.length);
@@ -142,5 +162,76 @@ for (const [name, fixture] of Object.entries(cases)) {
       const explicitProfile = await read({});
       assert.deepEqual(explicitProfile.scannedFiles.map(file => [file.path, file.records[0]?.id]), [[nested, nestedId]]);
     }
+    if (name === "zcode") {
+      const retry = (attempt, inputTokens, outputTokens) => ({ ...JSON.parse(fixture.data), attempt, response: { usage: { inputTokens, outputTokens } } });
+      const early = retry(1, 5, 1), final = retry(2, 50, 9);
+      for (const rows of [[early, final, final], [final, early]]) {
+        await writeFile(original, jsonl(...rows));
+        const { scannedFiles: [{ records }] } = await read({});
+        assert.equal(records.find(row => row.responseId === messageId)?.inputTokens, 50);
+        assert.equal(records.find(row => row.responseId === `${messageId}#attempt-1`)?.inputTokens, 5);
+        assert.equal(records.reduce((sum, row) => sum + row.inputTokens + row.outputTokens, 0), 65);
+      }
+    }
+  });
+}
+
+for (const name of ["antigravity-cli", "antigravity"]) {
+  test(`${name} reconciles finalized and cancelled transcript steps with the live counters`, async t => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "hikoo-antigravity-usage-")));
+    const { env } = cases[name], previous = process.env[env];
+    const native = join(root, "native");
+    process.env[env] = native;
+    t.after(async () => {
+      if (previous === undefined) delete process.env[env]; else process.env[env] = previous;
+      await rm(root, { recursive: true, force: true });
+    });
+    const full = join(native, antigravityLogs(sessionId), "transcript_full.jsonl");
+    const compact = join(native, antigravityPath);
+    const steps = [
+      { type: "USER_INPUT", step_index: 0, content: "prompt", cwd: root },
+      antigravityPlanner,
+      { ...antigravityPlanner, type: "CHECKPOINT", step_index: 2, model: undefined, input_tokens: 5, cache_write_tokens: 7 },
+      { ...antigravityPlanner, status: "CANCELED", step_index: 3, cache_read_tokens: 2, output_tokens: 1 },
+      { ...antigravityPlanner, status: "PENDING", step_index: 4, input_tokens: 0, output_tokens: 0 },
+    ];
+    const contents = jsonl(...steps);
+    await mkdir(dirname(full), { recursive: true });
+    await writeFile(full, contents);
+    await writeFile(compact, jsonl(...steps.slice(0, 3), { ...steps[3], status: "RUNNING", output_tokens: 50 }, ...steps.slice(3)));
+    const oversized = join(native, antigravityLogs("oversized"), "transcript_full.jsonl");
+    await mkdir(dirname(oversized), { recursive: true });
+    await writeFile(oversized, contents);
+    await truncate(oversized, 64 * 1024 * 1024 + 1);
+    const escaped = join(root, "escaped", antigravityPath);
+    await mkdir(dirname(escaped), { recursive: true });
+    await writeFile(escaped, contents);
+    const linked = join(native, antigravityLogs("linked"), "transcript.jsonl");
+    await mkdir(dirname(linked), { recursive: true });
+    await symlink(escaped, linked);
+    const invalid = join(native, antigravityLogs("invalid..id"), "transcript.jsonl");
+    await mkdir(dirname(invalid), { recursive: true });
+    await writeFile(invalid, contents);
+
+    const read = await usageReader(name, t);
+    const scan = await read({ since: time });
+    assert.deepEqual(new Set(scan.presentFiles), new Set([compact, oversized]));
+    const records = scan.scannedFiles.find(file => file.path === compact).records;
+    assert.deepEqual(records.map(row => [row.responseId, row.model, row.workspacePath]), [1, 2, 3].map(step => [`step-${step}`, "fixture", root]));
+    assert.equal(scan.scannedFiles.find(file => file.path === oversized).records.length, 0);
+    const evidence = await import(`../${name}/dist/turn-evidence.js`);
+    const live = name === "antigravity-cli"
+      ? await evidence.readAntigravityCliTurnEvidence(sessionId, native, "prompt", undefined, { allowIncomplete: true, maxAttempts: 1 })
+      : await evidence.readAntigravityTurnEvidence(sessionId, native, "USER_INPUT", "prompt", undefined, { allowIncomplete: true });
+    assert.deepEqual(live, { ...(name === "antigravity" && { nativeFailed: true }),
+      turnUsage: { source: live.turnUsage.source, responseIds: records.map(row => row.responseId),
+      inputTokens: 36, outputTokens: 7, cachedInputTokens: 2, cacheWriteInputTokens: 7 } });
+    assert.deepEqual(records.reduce((sums, row) =>
+      sums.map((sum, i) => sum + [row.inputTokens, row.outputTokens, row.cacheReadTokens, row.cacheWriteTokens ?? 0][i]), [0, 0, 0, 0]),
+    [live.turnUsage.inputTokens, live.turnUsage.outputTokens, live.turnUsage.cachedInputTokens, live.turnUsage.cacheWriteInputTokens]);
+    assert.equal((await read({ since: time + 1 })).scannedFiles.flatMap(file => file.records).length, 0);
+    await unlink(compact);
+    const fallback = await read({});
+    assert.deepEqual(fallback.scannedFiles.find(file => file.path === full).records, records);
   });
 }

@@ -2,19 +2,21 @@ import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
-import type { HarnessTurnResult, HarnessTurnToolCall, HarnessTurnUsage } from "@hikoo-core/ai-law-contracts";
+import type { HarnessTurnResult, HarnessTurnToolCall } from "@hikoo-core/ai-law-contracts";
 import { isPathWithin, readJsonlWindow } from "@hikoo-core/ai-tide-core";
 import { checkNativeSessionId } from "@hikoo-core/ai-tide-core/adapter";
 import { defaultAntigravityDataDir } from "./location.js";
-import { antigravitySubmittedText, parseRow, type AntigravityTurnInput } from "./transcript-file.js";
+import { antigravitySubmittedText, completedPlannerReply, isAsyncCallbackSystemMessage, nativeStepOutcome,
+  parseRow, type AntigravityTurnInput } from "./transcript-file.js";
 import { isUniqueUnlinkedResult, plannerToolCalls, takeGenericToolResult, type PendingToolCall } from "./transcript-tools.js";
+import { nativeTurnUsage } from "./usage.js";
 
 const MAX_NATIVE_BYTES = 32 * 1024 * 1024;
 const CURSOR_WINDOW_BYTES = 512 * 1024;
-const SOURCE = "antigravity_native_transcript_planner_steps";
 type Row = Record<string, unknown>;
 type Step = { row: Row; step: number; line?: number };
-type Evidence = Pick<HarnessTurnResult, "observedModel" | "turnUsage" | "toolObservable" | "toolCalls">;
+export type AntigravityTurnEvidence = Pick<HarnessTurnResult, "observedModel" | "turnUsage" | "toolObservable" | "toolCalls">
+  & { nativeFailed?: true };
 type Cursor = {
   offset: number; lastStep: number; prefixOffset: number; prefixDigest: string;
   device: number; inode: number; lines?: number;
@@ -105,31 +107,6 @@ function nativeSteps(bytes: Buffer, lastStep: number, previousLines?: number): S
   return steps;
 }
 
-function sum(planners: Step[], keys: string[]): number | undefined {
-  let total = 0;
-  for (const { row } of planners) {
-    for (const key of keys) {
-      const value = integer(row[key]);
-      if (value === undefined) return;
-      total += value;
-    }
-  }
-  return integer(total);
-}
-
-function nativeUsage(planners: Step[], rows: Step[]): HarnessTurnUsage | undefined {
-  if (rows.some(({ row }) => row.type === "CHECKPOINT")) return;
-  const knownInput = planners.every(({ row }) => row.cache_write_tokens === undefined || row.cache_write_tokens === 0);
-  const counters = {
-    inputTokens: knownInput ? sum(planners, ["input_tokens", "cache_read_tokens"]) : undefined,
-    cachedInputTokens: sum(planners, ["cache_read_tokens"]),
-    outputTokens: sum(planners, ["output_tokens"]),
-  };
-  if (Object.values(counters).every(count => count === undefined)) return;
-  return { source: SOURCE, responseIds: planners.map(({ step }) => `step-${step}`),
-    ...Object.fromEntries(Object.entries(counters).filter(([, count]) => count !== undefined)) };
-}
-
 function nativeTools(rows: Step[]): HarnessTurnToolCall[] | undefined {
   let pending: PendingToolCall[] = [];
   let declaring: Step | undefined;
@@ -161,27 +138,41 @@ function nativeTools(rows: Step[]): HarnessTurnToolCall[] | undefined {
   return pending.length ? undefined : tools;
 }
 
-function evidenceFor(steps: Step[], input: AntigravityTurnInput, payload: string): Evidence {
-  const submitted = steps.filter(({ row }) => row.type === "USER_INPUT" || antigravitySubmittedText(row) !== undefined);
-  if (submitted.length !== 1 || submitted[0].row.type !== input || antigravitySubmittedText(submitted[0].row) !== payload) return {};
-  const after = steps.filter(({ step }) => step > submitted[0].step);
+function evidenceFor(steps: Step[], input: AntigravityTurnInput, payload: string, allowIncomplete: boolean): AntigravityTurnEvidence {
+  const [submitted, next] = steps.filter(({ row }) => row.type === "USER_INPUT" || antigravitySubmittedText(row) !== undefined);
+  if (!submitted || submitted.row.type !== input || antigravitySubmittedText(submitted.row) !== payload ||
+      steps.some(({ row, step }) => step < submitted.step && (row.type === "PLANNER_RESPONSE" || row.type === "GENERIC"))) return {};
+  const after: Step[] = [];
+  let lastPlanner: Row | undefined;
+  let nativeFailed = false;
+  for (const step of steps) {
+    if (step.step <= submitted.step) continue;
+    if (step === next || (completedPlannerReply(lastPlanner) && isAsyncCallbackSystemMessage(step.row))) break;
+    after.push(step);
+    if (step.row.type === "PLANNER_RESPONSE") lastPlanner = step.row;
+    const outcome = nativeStepOutcome(step.row);
+    if (outcome) nativeFailed = outcome === "failed";
+  }
+  const incomplete = allowIncomplete || Boolean(next) || nativeFailed;
+  const usage = nativeTurnUsage(after.map(({ row }) => row), { allowIncomplete: incomplete });
+  const metering: AntigravityTurnEvidence = { ...(usage && { turnUsage: usage }), ...(nativeFailed && { nativeFailed: true }) };
   const planners = after.filter(({ row }) => row.type === "PLANNER_RESPONSE");
-  if (!planners.length || planners.some(({ row }) => row.status !== "DONE") ||
-      steps.some(({ row, step }) => step < submitted[0].step && (row.type === "PLANNER_RESPONSE" || row.type === "GENERIC"))) return {};
+  if (incomplete || !planners.length || planners.some(({ row }) => row.status !== "DONE") ||
+      after.some(({ row }) => row.type === "CHECKPOINT" && row.status !== undefined && row.status !== "DONE")) return metering;
   const model = planners[0].row.model;
   const observedModel = typeof model === "string" && model.trim() && planners.every(({ row }) => row.model === model) ? model : undefined;
-  const usage = nativeUsage(planners, after);
   const tools = nativeTools(after);
   return {
     ...(observedModel ? { observedModel } : {}),
-    ...(usage ? { turnUsage: usage } : {}),
+    ...metering,
     ...(tools ? { toolObservable: true, toolCalls: tools } : {}),
   };
 }
 
 export async function readAntigravityTurnEvidence(
   conversationId: string, dataDir: string | undefined, input: AntigravityTurnInput, payload: string, baseline: unknown,
-): Promise<Evidence | undefined> {
+  { allowIncomplete = false }: { allowIncomplete?: boolean } = {},
+): Promise<AntigravityTurnEvidence | undefined> {
   const cursor = asCursor(baseline);
   if (input === "SYSTEM_MESSAGE" && !cursor) return;
   return withFullTranscript(conversationId, dataDir, async (fd, info) => {
@@ -190,7 +181,8 @@ export async function readAntigravityTurnEvidence(
     if (cursor && (cursor.device !== info.dev || cursor.inode !== info.ino ||
         cursor.prefixDigest !== hash(await readBytes(fd, cursor.prefixOffset, offset)))) return;
     const bytes = await readBytes(fd, offset, info.size);
-    const steps = nativeSteps(bytes, cursor?.lastStep ?? -1, cursor ? cursor.lines : 0);
-    return steps && evidenceFor(steps, input, payload);
+    const completeBytes = allowIncomplete ? bytes.subarray(0, bytes.lastIndexOf(10) + 1) : bytes;
+    const steps = nativeSteps(completeBytes, cursor?.lastStep ?? -1, cursor ? cursor.lines : 0);
+    return steps && evidenceFor(steps, input, payload, allowIncomplete);
   });
 }

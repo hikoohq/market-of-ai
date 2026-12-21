@@ -7,6 +7,7 @@ type RecordData = Record<string, unknown>;
 type Evidence = Pick<HarnessTurnResult, "observedModel" | "turnUsage" | "toolObservable" | "toolCalls">;
 type AcpEvidence = { usage: RecordData[]; tools: RecordData[]; permissionDenied: boolean };
 type Step = { number: number; events: DshLogEvent[]; assistant: DshLogEvent; message?: RecordData; stream: RecordData[] };
+type TurnAppend = { prior: DshPriorEvents; appended: DshLogEvent[] };
 
 const nonnegativeInteger = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
@@ -102,18 +103,25 @@ function turnUsage(steps: Step[], ids: string[], turn: number, updates: RecordDa
       usage[i].comparisons.some(value => value !== undefined && value !== used);
   }))) return;
 
+  return sumTurnUsage(usage, ids, "dsh_native_session_v4_turn_verified");
+}
+
+function sumTurnUsage(usage: Omit<ReturnType<typeof stepUsage>, "comparisons">[], ids: string[], source: string,
+  allowIncomplete = false): HarnessTurnUsage | undefined {
+  if (!ids.length) return;
+  const sumCache = (values: Array<number | undefined>) => sum(allowIncomplete ? values.filter(value => value !== undefined) : values);
   const counters = {
     inputTokens: sum(usage.map(step => step.input)),
     outputTokens: sum(usage.map(step => step.output)),
-    cachedInputTokens: sum(usage.map(step => step.cached)),
-    cacheWriteInputTokens: sum(usage.map(step => step.written)),
+    cachedInputTokens: usage.some(step => step.cached !== undefined) ? sumCache(usage.map(step => step.cached)) : undefined,
+    cacheWriteInputTokens: usage.some(step => step.written !== undefined) ? sumCache(usage.map(step => step.written)) : undefined,
     totalTokens: sum(usage.map(step => step.total)),
   };
   if (Object.values(counters).every(value => value === undefined)) return;
   return {
     ...Object.fromEntries(Object.entries(counters).filter(([, value]) => value !== undefined)),
     responseIds: ids,
-    source: "dsh_native_session_v4_turn_verified",
+    source,
   };
 }
 
@@ -185,15 +193,15 @@ function toolEvidence(steps: Step[], prior: ReadonlySet<unknown>, acp: AcpEviden
   return !reported.size || reported.size === calls.length ? calls : undefined;
 }
 
-export function completedDshTurn(log: { prior: DshPriorEvents; appended: DshLogEvent[] }, prompt: string, acp: AcpEvidence): Evidence {
+export function completedDshTurn(log: TurnAppend, prompt: string, acp: AcpEvidence): Evidence {
   const { prior, appended } = log;
   const priorBoundary = prior.lastBoundary;
   if (priorBoundary && priorBoundary.type !== "turn/end") return {};
   const [start, end, ...extra] = appended.filter(event => event.type === "turn/start" || event.type === "turn/end");
   const turn = nonnegativeInteger(start?.data.turn);
   if (start?.type !== "turn/start" || end?.type !== "turn/end" || extra.length || turn === undefined ||
-      turn !== (nonnegativeInteger(priorBoundary?.data.turn) ?? 0) + 1 || end.data.turn !== turn ||
-      asRecord(end.data.reason)?.kind !== "completed") return {};
+      turn !== (nonnegativeInteger(priorBoundary?.data.turn) ?? 0) + 1 || end.data.turn !== turn) return {};
+  if (asRecord(end.data.reason)?.kind !== "completed") return partialDshTurn(log, prompt);
   const rows = appended.filter(event => event.seq > start.seq && event.seq < end.seq);
   const submitted = appended.filter(row => row.type === "user/message" && asRecord(row.data.source)?.kind === "user");
   if (submitted.length !== 1 || !rows.includes(submitted[0]) || promptText(submitted[0].data) !== prompt ||
@@ -211,4 +219,36 @@ export function completedDshTurn(log: { prior: DshPriorEvents; appended: DshLogE
     ...(usage ? { turnUsage: usage } : {}),
     ...(calls ? { toolObservable: true, toolCalls: calls } : {}),
   };
+}
+
+export function partialDshTurn({ prior, appended }: TurnAppend, prompt: string): Evidence {
+  const [start, boundary] = appended.filter(event => event.type === "turn/start" || event.type === "turn/end");
+  const turn = nonnegativeInteger(start?.data.turn);
+  if (start?.type !== "turn/start" || turn === undefined || (prior.lastBoundary && prior.lastBoundary.type !== "turn/end") ||
+      turn !== (nonnegativeInteger(prior.lastBoundary?.data.turn) ?? 0) + 1 ||
+      (boundary?.type === "turn/end" && boundary.data.turn !== turn)) return {};
+  const rows = appended.filter(event => event.seq > start.seq && event.seq < (boundary?.seq ?? Infinity));
+  const submitted = rows.filter(row => row.type === "user/message" && asRecord(row.data.source)?.kind === "user");
+  if (submitted.length !== 1 || promptText(submitted[0].data) !== prompt) return {};
+  const seen = new Set<string>(), ids: string[] = [];
+  const usage = [];
+  for (const event of rows) {
+    if (event.type !== "assistant/message" || event.data.turn !== turn || event.seq <= submitted[0].seq) continue;
+    const message = asRecord(event.data.message);
+    const id = asString(message?.id);
+    if (!id || message?.role !== "assistant" || prior.assistantIds.has(id)) continue;
+    if (seen.has(id)) return {};
+    seen.add(id);
+    const counters = asRecord(event.data.usage);
+    const fresh = nonnegativeInteger(counters?.inputTokens), output = nonnegativeInteger(counters?.outputTokens);
+    if (fresh === undefined || output === undefined) continue;
+    const cached = nonnegativeInteger(counters?.cacheReadTokens), written = nonnegativeInteger(counters?.cacheWriteTokens);
+    const input = nonnegativeInteger(fresh + (cached ?? 0) + (written ?? 0));
+    if (input === undefined) continue;
+    const total = nonnegativeInteger(counters?.totalTokens);
+    ids.push(id);
+    usage.push({ input, output, cached, written, total: total === input + output ? total : undefined });
+  }
+  const turnUsage = sumTurnUsage(usage, ids, "dsh_native_session_v4_assistant_messages", true);
+  return turnUsage ? { turnUsage } : {};
 }

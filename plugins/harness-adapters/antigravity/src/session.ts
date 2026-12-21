@@ -32,6 +32,7 @@ import {
 } from "./desktop-errors.js";
 import { BlockingQuestionWatchdog, QUESTION_TOOL_WARN_DELAY_MS } from "./question-watch.js";
 import { desktopQuotaExhausted, quotaUpdateFromError } from "./quota.js";
+import { readAntigravityTurnEvidence, type AntigravityTurnEvidence } from "./turn-evidence.js";
 import {
   backgroundTaskId, extractAntigravityMetrics, matchesTranscriptPayload, mergeAntigravityMetrics, parseAntigravityTranscript,
   readAsyncCallbackTurns, readTranscriptHistory, scanBackgroundTaskFile, transcriptEndOffsetSync, transcriptFile, transcriptReplyState,
@@ -313,6 +314,10 @@ export class AntigravityDesktopSession implements HarnessSession {
     const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
     this.pauseIdleTimers();
     let delivery: "not-sent" | "unconfirmed" | "submitted" = "not-sent";
+    let evidenceSessionId: string | undefined;
+    const input: AntigravityTurnInput = this._nativeSessionId ? "SYSTEM_MESSAGE" : "USER_INPUT";
+    let payload = "";
+    let nativeBaseline: unknown;
     const unconfirmed = () => unavailable(desktopDeliveryUnconfirmed, { code: "DELIVERY_UNCONFIRMED", deliveryUncertain: true });
     let syncedCursor: { file: string; offset: number } | undefined;
     const prevMetrics = this.lastMetrics;
@@ -340,12 +345,26 @@ export class AntigravityDesktopSession implements HarnessSession {
       });
       return Promise.race([aborted, request]).finally(() => signal.removeEventListener("abort", stop));
     };
+    const readEvidence = async (allowIncomplete: boolean) => {
+      if (!evidenceSessionId) return;
+      const dataDir = this.transcriptDir;
+      const conversationId = evidenceSessionId;
+      const request = this.host.callBridge<AntigravityTurnEvidence>("conversation.turnEvidence",
+        { conversationId, dataDir, input, payload, baseline: nativeBaseline, allowIncomplete },
+        allowIncomplete ? STATUS_RUN_STATE_TIMEOUT_MS : undefined);
+      if (!allowIncomplete) return observe(request.catch(() => undefined));
+      const evidence = await request.catch(() => readAntigravityTurnEvidence(conversationId, dataDir, input, payload, nativeBaseline, { allowIncomplete })
+        .catch(() => undefined));
+      return evidence && { turnUsage: evidence.turnUsage, nativeFailed: evidence.nativeFailed };
+    };
+    const emitFailure = (error: string, turnUsage: HarnessTurnResult["turnUsage"], servedModel?: string) => {
+      this.emit({ type: "turn-failed", messageId, error,
+        ...(turnUsage && { turnUsage, nativeSessionId: evidenceSessionId, servedModel }) });
+    };
 
     try {
       let cursor: TranscriptCursor = { offset: 0 };
       let conversationId = this._nativeSessionId;
-      const input: AntigravityTurnInput = conversationId ? "SYSTEM_MESSAGE" : "USER_INPUT";
-      let nativeBaseline: unknown;
       if (conversationId) {
         try {
           cursor = await observe(this.transcriptCursor(conversationId));
@@ -363,7 +382,7 @@ export class AntigravityDesktopSession implements HarnessSession {
       signal.throwIfAborted();
       const pendingPrompt = this.pendingSystemPrompt;
       this.pendingSystemPrompt = undefined;
-      const payload = composePayload(trimmed, pendingPrompt);
+      payload = composePayload(trimmed, pendingPrompt);
       try {
         delivery = "unconfirmed";
         if (conversationId) {
@@ -382,6 +401,7 @@ export class AntigravityDesktopSession implements HarnessSession {
           conversationId = created.conversationId;
         }
         delivery = "submitted";
+        evidenceSessionId = conversationId;
       } catch (error) {
         this.pendingSystemPrompt ??= pendingPrompt;
         throw error;
@@ -407,6 +427,8 @@ export class AntigravityDesktopSession implements HarnessSession {
       let inputSeen = false;
       let completedReplySeen = false;
       let reachedNextInput = false;
+      let wasSteered = false;
+      let nativeFailed = false;
       let completedReply = false;
       let latestReply: HarnessMessage | undefined;
       let idleCandidate: { size: number; content: string; afterRequest: number } | undefined;
@@ -468,6 +490,7 @@ export class AntigravityDesktopSession implements HarnessSession {
         if (this.closed) break;
         const { state: rs, disconnected } = await observe(this.observeRunState(conversationId));
         if (disconnected) throw unavailable(desktopDisconnected);
+        sawCancelling ||= rs === "RUN_STATE_CANCELLING";
         let live = await readTurn(streamOffset, inputSeen);
         if (live?.content && !live.turnState) throw unavailable(desktopDeliveryUnconfirmed, { code: "DELIVERY_UNCONFIRMED" });
         let splitAppended: typeof live;
@@ -479,6 +502,7 @@ export class AntigravityDesktopSession implements HarnessSession {
           } else if (check.turnState === "ended" || check.turnState === "steered") {
             splitAppended = check;
             reachedNextInput = true;
+            wasSteered = check.turnState === "steered";
             live = undefined;
           } else if (check.turnState === "matched") {
             completedReplySeen = transcriptReplyState(check.content) === "complete";
@@ -506,6 +530,7 @@ export class AntigravityDesktopSession implements HarnessSession {
         }
         if (live?.turnState === "steered") {
           reachedNextInput = true;
+          wasSteered = true;
           confirmed = true;
           if (live.size !== undefined) {
             syncedCursor = { file: transcriptFile(conversationId, this.transcriptDir, cursor.full), offset: live.size };
@@ -515,7 +540,6 @@ export class AntigravityDesktopSession implements HarnessSession {
         if (live?.size !== undefined) streamOffset = live.size;
         if (rs === "RUN_STATE_RUNNING" || rs === "RUN_STATE_CANCELLING") {
           sawRunning = true;
-          if (rs === "RUN_STATE_CANCELLING") sawCancelling = true;
           idleSince = undefined;
           idleCandidate = undefined;
           confirmBy = Date.now() + 15_000;
@@ -528,15 +552,17 @@ export class AntigravityDesktopSession implements HarnessSession {
           const steered = appended?.turnState === "steered";
           if (appended?.turnState === "matched" || appended?.turnState === "ended" || steered) {
             reachedNextInput ||= appended.turnState !== "matched";
+            wasSteered ||= steered;
             const start = appended.start ?? beforeOffset;
             const responses = parseAntigravityTranscript(appended.content, undefined, start, true, observeError);
             stream(responses, appended.truncated);
             latestReply = lastTextReply(responses);
-            if (reachedNextInput && !latestReply && !steered && !turnQuota)
-              throw unavailable(desktopDeliveryInterrupted, { code: "DELIVERY_UNCONFIRMED" });
             const replyState = transcriptReplyState(appended.content);
+            nativeFailed = replyState === "failed";
+            if (reachedNextInput && !latestReply && !wasSteered && !turnQuota && !nativeFailed)
+              throw unavailable(desktopDeliveryInterrupted, { code: "DELIVERY_UNCONFIRMED" });
             completedReply ||= replyState === "complete";
-            const confirmedFromTranscript = latestReply &&
+            const confirmedFromTranscript = nativeFailed || latestReply &&
               (reachedNextInput || (replyState === "complete" && !this.mcpProxy?.hasPendingQuestion));
             const idleTurn = rs === "RUN_STATE_IDLE" && appended.turnState === "matched" && !confirmedFromTranscript && !this.mcpProxy?.hasPendingQuestion;
             const handedOff = idleTurn && !appended.truncated && responses.some(message => message.parts.some(part =>
@@ -574,15 +600,16 @@ export class AntigravityDesktopSession implements HarnessSession {
         else if (Date.now() >= confirmBy) break;
       }
       if (this.closed || (!confirmed && !this.host.connected)) throw unavailable(desktopDisconnected);
-      if (!latestReply && turnQuota) throw unavailable(desktopQuotaExhausted, {
+      if (!latestReply && turnQuota && !wasSteered) throw unavailable(desktopQuotaExhausted, {
         code: "QUOTA_EXHAUSTED", ...(turnQuota.bucket && { bucket: turnQuota.bucket }),
       });
       if (!confirmed) throw unavailable(reachedNextInput ? desktopDeliveryInterrupted : desktopDeliveryTimeout, { code: "DELIVERY_UNCONFIRMED" });
 
-      const evidence = sawCancelling || reachedNextInput ? undefined : await observe(this.host.callBridge<
-        Pick<HarnessTurnResult, "observedModel" | "turnUsage" | "toolObservable" | "toolCalls">
-      >("conversation.turnEvidence", { conversationId, dataDir: this.transcriptDir, input, payload, baseline: nativeBaseline })
-        .catch(() => undefined));
+      let failure = sawCancelling ? "Turn interrupted." : wasSteered ? undefined
+        : turnQuota && (nativeFailed || !completedReply) ? desktopQuotaExhausted
+        : nativeFailed || reachedNextInput && !completedReply ? desktopDeliveryInterrupted : undefined;
+      const { nativeFailed: failedInFullTranscript, ...evidence } = await readEvidence(Boolean(failure || reachedNextInput)) ?? {};
+      if (!wasSteered && failedInFullTranscript) failure ??= turnQuota ? desktopQuotaExhausted : desktopDeliveryInterrupted;
       signal.throwIfAborted();
       if (this.closed) throw unavailable(desktopDisconnected);
 
@@ -600,25 +627,29 @@ export class AntigravityDesktopSession implements HarnessSession {
         messageId,
         nativeSessionId: conversationId,
         accepted: true,
-        complete: !turnQuota || completedReply,
+        complete: !failure,
+        ...(failure && { error: failure }),
         ...(replyText ? { text: replyText } : {}),
         ...(latestReply?.modelId ? { servedModel: latestReply.modelId } : {}),
         ...evidence,
         ...(this.lastMetrics ? { metrics: this.lastMetrics } : {}),
       };
       if (!reachedNextInput) this.lastKnownRunState = { conversationId, state: "idle" };
-      this.emit({ type: "turn-completed", result });
+      if (failure) emitFailure(failure, result.turnUsage, result.servedModel ?? turnModel);
+      else this.emit({ type: "turn-completed", result });
       if (turnQuota) this.emitQuota(turnQuota);
       return result;
     } catch (error) {
       this.lastKnownRunState = undefined;
       this.lastMetrics = rollbackSpeed(this.lastMetrics, prevMetrics);
+      const turnUsage = (await readEvidence(true))?.turnUsage;
       const interrupted = controller.signal.aborted && !this.closed && !options.signal?.aborted;
       if (interrupted && delivery === "submitted") {
         this.flushMetrics();
         const error = "Turn interrupted.";
-        this.emit({ type: "turn-failed", messageId, error });
-        return { messageId, nativeSessionId: this._nativeSessionId ?? "", accepted: true, complete: false, error };
+        emitFailure(error, turnUsage, turnModel);
+        return { messageId, nativeSessionId: this._nativeSessionId ?? "", accepted: true, complete: false, error,
+          ...(turnUsage && { turnUsage }) };
       }
       let failure = error;
       if (options.signal?.aborted) failure = options.signal.reason;
@@ -636,7 +667,7 @@ export class AntigravityDesktopSession implements HarnessSession {
       this.flushMetrics();
       if (quota) this.emitQuota(quota);
       const message = failure instanceof Error ? failure.message : String(failure);
-      this.emit({ type: "turn-failed", messageId, error: message });
+      emitFailure(message, turnUsage, quota?.servedModel ?? turnModel);
       throw failure;
     } finally {
       this.invalidateRunState();
@@ -1041,7 +1072,8 @@ export class AntigravityDesktopSession implements HarnessSession {
     if (this.closed) return;
     this.closed = true;
     if (this._nativeSessionId && this.managedPermissionMode !== undefined) this.host.unregisterManagedSession(this._nativeSessionId, this.id);
-    this.activeTurnStop?.controller.abort();
+    const turn = this.activeTurnStop;
+    turn?.controller.abort();
     this.bgTaskScan = undefined;
     this.invalidateRunState();
     this.lastKnownRunState = undefined;
@@ -1057,7 +1089,7 @@ export class AntigravityDesktopSession implements HarnessSession {
       this.host.untrackMcpProxy(this.mcpProxy);
       await this.mcpProxy.close().catch(() => {});
     }
-    await Promise.all([...this.activeSteerWatchers, ...(this.idleScanPromise ? [this.idleScanPromise] : [])]);
+    await Promise.all([turn?.done, ...this.activeSteerWatchers, this.idleScanPromise]);
     this.emit({ type: "session-closed" });
   }
 

@@ -166,9 +166,21 @@ const handlers = {
       if (modelSelection) throw new Error("Unrecognized key: modelSelection");
       if (rejectNext) { rejectNext = false; return { accepted: false, sessionId }; }
     }
-    const send = (turnId, payload) => console.log(JSON.stringify({
-      method: "session/event", params: { sessionId, turnId, type: "turn.completed", payload }
+    const send = (turnId, payload, type = "turn.completed") => console.log(JSON.stringify({
+      method: "session/event", params: { sessionId, turnId, type, payload }
     }));
+    if (content === "meter failed") {
+      send("current", { inputId }, "turn.started");
+      const request = (type, requestId, spanId, usage) =>
+        send("current", { type, requestId, spanId, usage, querySource: "main_turn" }, "session.updated");
+      request("model_request_started", "billed", "first");
+      request("model_request_started", "billed", "retry");
+      request("model_request_completed", "billed", "first", { inputTokens: 5, outputTokens: 1, totalTokens: 6 });
+      request("model_request_completed", "billed", "retry", { inputTokens: 17, outputTokens: 4, totalTokens: 21 });
+      request("model_request_started", "unfinished");
+      send("current", { inputId, error: { message: "failed after provider reply" } }, "turn.failed");
+      return { accepted: true, sessionId, stateRevision: 1 };
+    }
     send("old", { inputId: "old", response: "stale" });
     setImmediate(() => send("current", { inputId, response: JSON.stringify({ modeCalls, content }), toolCallCount: 0 }));
     return { accepted: true, sessionId, stateRevision: 1 };
@@ -193,6 +205,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     assert.deepEqual(JSON.parse((await fresh.send("first")).text ?? ""),
       { modeCalls: [], content: "[System Instructions]\nFixture instructions\n\nfirst" });
     assert.deepEqual(JSON.parse((await fresh.send("second")).text ?? ""), { modeCalls: [], content: "second" });
+    const failed: HarnessTurnEvent[] = [];
+    fresh.onEvent(event => { if (event.type === "turn-failed") failed.push(event); });
+    const interrupted = await fresh.send("meter failed", { messageId: "meter" });
+    assert.deepEqual(interrupted, { accepted: true, complete: false, messageId: "meter", nativeSessionId: "fresh",
+      nativeTurnId: "current", error: "failed after provider reply", turnUsage: { source: "zcode_app_server_model_requests",
+        responseIds: ["billed"], inputTokens: 17, outputTokens: 4, totalTokens: 21 } });
+    assert.deepEqual(failed, [{ type: "turn-failed", messageId: "meter", nativeSessionId: "fresh",
+      nativeTurnId: "current", error: interrupted.error, turnUsage: interrupted.turnUsage }]);
   } finally { await fresh.close(); }
   for (const nativeSessionId of ["old-build", "already-yolo"]) {
     const session = await adapter.openSession({ ...resume, nativeSessionId });

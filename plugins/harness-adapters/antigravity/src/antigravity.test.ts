@@ -116,6 +116,22 @@ test("Antigravity uses the native suffix for a resumed turn and leaves unlinked 
   const parts = parseAntigravityTranscript(jsonl(rows)).flatMap(row => row.parts).filter(part => part.type === "tool");
   assert.deepEqual(parts.map(part => part.status), ["running", "running"]);
   assert.deepEqual(await readAntigravityTurnEvidence("native", dir, "SYSTEM_MESSAGE", "other", baseline), {});
+  await appendFile(file, jsonl([
+    { ...first, type: "CHECKPOINT", step_index: 6, model: undefined, cache_write_tokens: 7 },
+    { ...first, step_index: 7, status: "CANCELED" },
+    { type: "USER_INPUT", step_index: 8, content: "next" },
+    { ...first, step_index: 9 },
+  ]));
+  assert.deepEqual(await readAntigravityTurnEvidence("native", dir, "SYSTEM_MESSAGE", "now", baseline, { allowIncomplete: true }),
+    { nativeFailed: true, turnUsage: { ...actual.turnUsage, responseIds: ["step-2", "step-5", "step-6", "step-7"],
+      inputTokens: 27, cacheWriteInputTokens: 7, outputTokens: 8 } });
+  await writeFile(file, jsonl([previous, rows[0], { ...first, step_index: 2, content: "answer" },
+    { type: "SYSTEM_MESSAGE", step_index: 3,
+      content: "<SYSTEM_MESSAGE>\n[Message] source=background_callback content=Task completed\n</SYSTEM_MESSAGE>" },
+    { ...first, step_index: 4, input_tokens: 12 },
+  ]));
+  const scoped = await readAntigravityTurnEvidence("native", dir, "SYSTEM_MESSAGE", "now", baseline, { allowIncomplete: true });
+  assert.deepEqual([scoped?.turnUsage?.responseIds, scoped?.turnUsage?.inputTokens], [["step-2"], 5]);
 });
 
 test("Antigravity isolates host MCP routing and preserves live and offline transcripts", { timeout: 12_000 }, async (t) => {
@@ -431,7 +447,8 @@ test("Antigravity attributes a scoped quota error to the latest model and preser
     { action: "resume", configured: "claude-opus-5-5-high", served: "claude-opus-5-5-high", bucket: "claude",
       error: { type: "STEP_ERROR", text: "请求过于频繁，try again in 15m" }, delayMs: 15 * 60_000 },
     { action: "new", configured: "gemini-4-neon-xhigh", served: "claude-opus-5-5-high", bucket: "claude",
-      partial: { type: "PLANNER_RESPONSE", model: "claude-opus-5-5-high", content: "Partial reply" },
+      partial: { type: "PLANNER_RESPONSE", status: "DONE", model: "claude-opus-5-5-high", content: "Partial reply",
+        input_tokens: 3, cache_read_tokens: 0, output_tokens: 2 },
       error: { type: "STEP_ERROR", error: { code: "RESOURCE_EXHAUSTED", message: "Quota exceeded, try again in 15m" } },
       delayMs: 15 * 60_000 },
   ] as const) {
@@ -445,14 +462,21 @@ test("Antigravity attributes a scoped quota error to the latest model and preser
       unregisterManagedSession() {},
       unregisterMcp() {},
       async callBridge(method: string, params: { prompt?: string; text?: string; offset?: number; statOnly?: boolean;
-        turnInput?: AntigravityTurnInput; turnPayload: string; turnInputSeen: boolean }) {
+        turnInput?: AntigravityTurnInput; turnPayload: string; turnInputSeen: boolean; payload: string; allowIncomplete?: boolean }) {
         if (method === "conversation.get") return { state: { runState: "RUN_STATE_IDLE" } };
         if (method === "conversation.nativeTranscriptCursor") return undefined;
         if (method === "conversation.create" || method === "conversation.send") {
           const input = method === "conversation.create" ? { type: "USER_INPUT", content: params.prompt }
             : { type: "SYSTEM_MESSAGE", content: `<SYSTEM_MESSAGE>\n[Message] source=test content=${params.text}\n</SYSTEM_MESSAGE>` };
-          await appendFile(file, jsonl([input, ...(example.partial ? [example.partial] : []), example.error]));
+          const rows = [input, ...(example.partial ? [example.partial] : []), example.error]
+            .map((row, step_index) => ({ ...row, step_index }));
+          await appendFile(file, jsonl(rows));
+          if (example.partial) await writeFile(transcriptFile(nativeId, root, true), jsonl(rows));
           return { conversationId: nativeId, submitted: true };
+        }
+        if (method === "conversation.turnEvidence" && example.partial) {
+          assert.equal(params.allowIncomplete, true);
+          return readAntigravityTurnEvidence(nativeId, root, "USER_INPUT", params.payload, undefined, { allowIncomplete: true });
         }
         assert.equal(method, "conversation.transcript");
         return readTranscriptRange(file, params.offset, params.statOnly, params.turnInput ? {
@@ -469,8 +493,12 @@ test("Antigravity attributes a scoped quota error to the latest model and preser
       const quota: HarnessQuotaUpdate[] = [];
       session.onQuota!(update => quota.push(update));
       if (example.partial) {
+        const terminal: HarnessTurnEvent[] = [];
+        session.onEvent(event => { if (event.type === "turn-completed" || event.type === "turn-failed") terminal.push(event); });
         const result = await session.send("fixture");
         assert.deepEqual([result.accepted, result.complete, result.text], [true, false, example.partial.content]);
+        assert.deepEqual([result.turnUsage?.responseIds, result.observedModel, result.toolObservable], [["step-1"], undefined, undefined]);
+        assert.deepEqual(terminal.map(event => [event.type, event.type === "turn-failed" && event.turnUsage]), [["turn-failed", result.turnUsage]]);
       } else await assert.rejects(session.send("fixture"), { details: { code: "QUOTA_EXHAUSTED", bucket: example.bucket } });
       assert.equal(quota.length, 1);
       assert.deepEqual([quota[0].source, quota[0].state, quota[0].bucket, quota[0].servedModel],
@@ -708,11 +736,16 @@ test("a native steer can take over a live send before its final reply", { timeou
   let reading!: () => void, steered!: () => void;
   const firstRead = new Promise<void>(resolve => { reading = resolve; });
   const steerWritten = new Promise<void>(resolve => { steered = resolve; });
+  const turnUsage = { source: "antigravity_native_transcript_planner_steps", responseIds: ["step-2"], inputTokens: 14, outputTokens: 3 };
   const host = { connected: true, unregisterMcp() {},
     async callBridge(method: string, params: { text: string; offset?: number; statOnly?: boolean;
-      turnInput?: AntigravityTurnInput; turnPayload: string; turnInputSeen: boolean; turnSteerPayloads?: string[] }) {
+      turnInput?: AntigravityTurnInput; turnPayload: string; turnInputSeen: boolean; turnSteerPayloads?: string[]; allowIncomplete?: boolean }) {
       if (method === "conversation.get") return { state: { runState: "RUN_STATE_RUNNING" } };
       if (method === "conversation.nativeTranscriptCursor") return undefined;
+      if (method === "conversation.turnEvidence") {
+        assert.equal(params.allowIncomplete, true);
+        return { turnUsage };
+      }
       if (method === "conversation.send") {
         rows.push({ type: "SYSTEM_MESSAGE", content: `<SYSTEM_MESSAGE>\n[Message] source=test content=${params.text}\n</SYSTEM_MESSAGE>` });
         await writeFile(file, jsonl(rows));
@@ -731,10 +764,15 @@ test("a native steer can take over a live send before its final reply", { timeou
   } as unknown as AntigravityBridgeHost;
   const session = new AntigravityDesktopSession(host, "fixture", undefined, undefined, 5);
   t.after(() => session.close());
+  const events: HarnessTurnEvent[] = [];
+  session.onEvent(event => events.push(event));
   const sending = session.send("first");
   await firstRead;
   const [original, steering] = await Promise.all([sending, session.steer("second")]);
   assert.deepEqual([original.accepted, original.complete, steering.accepted], [true, true, true]);
+  assert.deepEqual([original.turnUsage, original.observedModel, original.toolObservable], [turnUsage, undefined, undefined]);
+  assert.deepEqual(events.filter(event => event.type === "turn-completed" || event.type === "turn-failed"),
+    [{ type: "turn-completed", result: original }]);
 });
 
 function steerFixture(t: TestContext, confirmationMs?: number, model?: string) {
