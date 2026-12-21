@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { HarnessSession, HarnessTurnEvent } from "@hikoo-core/ai-law-contracts";
+import type { HarnessQuotaUpdate, HarnessSession, HarnessTurnEvent } from "@hikoo-core/ai-law-contracts";
 import { createAntigravityCliAdapter } from "./index.js";
 import { readUsage } from "./usage.js";
 import {
@@ -15,12 +15,13 @@ import {
 const sessionId = "fixture-turn";
 const model = "gemini-3-pro";
 const noRetry = { maxAttempts: 1 };
+const quotaWarning = "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 135h21m34s.";
 type Row = Record<string, unknown>;
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, homePath = "profile") {
   const root = await mkdtemp(join(tmpdir(), "agy-turn-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const home = join(root, "profile");
+  const home = join(root, homePath);
   const dataDir = join(home, ".gemini", "antigravity-cli");
   const file = join(dataDir, "brain", sessionId, ".system_generated", "logs", "transcript_full.jsonl");
   return { root, home, dataDir, file };
@@ -151,8 +152,8 @@ test("refuses unusable baselines, rewritten history, and unsafe paths", async t 
   assert.equal(await readAntigravityCliBaseline("../outside", dataDir), undefined);
 });
 
-async function fakeAgy(t: TestContext) {
-  const { root, home } = await fixture(t);
+async function fakeAgy(t: TestContext, homePath?: string) {
+  const { root, home } = await fixture(t, homePath);
   const entryPath = join(root, "agy.mjs");
   await writeFile(entryPath, `#!${process.execPath}
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -178,7 +179,14 @@ peer.onRequest("session/prompt", async ({ prompt }) => {
   if (payload === "cancel" || payload === "close active") response.status = "CANCELED";
   appendFileSync(file, JSON.stringify(input) + "\\n" + JSON.stringify(response) + "\\n");
   if (payload === "native failure") appendFileSync(file, JSON.stringify({ step_index: step++, type: "STEP_ERROR" }) + "\\n");
-  peer.notify("session/update", { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "fixture reply" } } });
+  const warning = ${JSON.stringify(quotaWarning)};
+  const notify = update => peer.notify("session/update", { sessionId, update });
+  if (payload === "quota after tool") notify({ sessionUpdate: "tool_call", toolCallId: "fixture-tool", kind: "read", status: "completed" });
+  const chunks = payload === "quota warning" ? [warning.slice(0, 22), warning.slice(22)]
+    : payload === "quota without duration" ? [warning.split(" Resets in ")[0]]
+      : payload === "quota after tool" ? [warning]
+        : payload === "quota discussion" ? [warning + "\\nThis is an example, not a provider error."] : ["fixture reply"];
+  for (const text of chunks) notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
   if (payload === "close active") await new Promise(resolve => { finishPrompt = resolve; });
   if (payload === "rpc error" || payload.endsWith("\\n\\nrpc error")) throw invalidArgument("fixture RPC failure");
   return { stopReason: response.status === "CANCELED" ? "cancelled" : "end_turn" };
@@ -196,6 +204,45 @@ function captureEvents(session: HarnessSession): HarnessTurnEvent[] {
 function terminalEvents(events: HarnessTurnEvent[]) {
   return events.filter(event => event.type === "turn-completed" || event.type === "turn-failed");
 }
+
+test("ACP turns the exact third-party warning into a quota update and a failed first turn", async t => {
+  const options = await fakeAgy(t, "Users/alex");
+  t.mock.method(Date, "now", () => Date.UTC(2026, 11, 22));
+  const session = await createAntigravityCliAdapter().openSession({ ...options, action: "new" });
+  try {
+    const terminal: Array<HarnessQuotaUpdate | HarnessTurnEvent> = [];
+    session.onQuota?.(quota => terminal.push(quota));
+    session.onEvent(event => {
+      if (event.type === "turn-completed" || event.type === "turn-failed") terminal.push(event);
+    });
+    const { complete, error } = await session.send("quota warning", { messageId: "first" });
+    const resetsAt = "2026-12-27T15:21:34.000Z", failed = `Quota exhausted (rate_limit): ${quotaWarning}`;
+    assert.deepEqual({ home: options.environment.env.HOME.endsWith("/Users/alex"), complete, error, terminal }, {
+      home: true, complete: false, error: failed, terminal: [
+        { source: "runtime-error", state: "exhausted", checkedAt: "2026-12-22T00:00:00.000Z", resetsAt, message: quotaWarning,
+          bucket: "3p", windows: [{ key: "3p-weekly", label: "3P 7d", bucket: "3p", status: "exhausted", usedPercent: 100, resetsAt }] },
+        { type: "turn-failed", messageId: "first", nativeSessionId: sessionId, error: failed, turnUsage: usage([1]) },
+      ],
+    });
+  } finally {
+    await session.close();
+  }
+});
+
+test("ACP keeps normal replies and uses a one-minute reset when the warning omits a duration", async t => {
+  const session = await createAntigravityCliAdapter().openSession({ ...await fakeAgy(t), action: "new" });
+  try {
+    const quotas: HarnessQuotaUpdate[] = [];
+    session.onQuota?.(quota => quotas.push(quota));
+    const discussion = await session.send("quota discussion");
+    const toolTurn = await session.send("quota after tool");
+    const noDuration = await session.send("quota without duration");
+    assert.deepEqual([discussion.complete, toolTurn.complete, noDuration.complete,
+      quotas.map(quota => Date.parse(quota.resetsAt!) - Date.parse(quota.checkedAt))], [true, true, false, [60_000]]);
+  } finally {
+    await session.close();
+  }
+});
 
 test("ACP openSession enriches exactly one completion and keeps incremental usage across resume", async t => {
   const options = await fakeAgy(t);

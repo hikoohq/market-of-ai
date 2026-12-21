@@ -4,11 +4,12 @@ import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  conflict, type HarnessSession, type HarnessTurnEvent, type HarnessTurnResult,
+  conflict, type HarnessQuotaUpdate, type HarnessSession, type HarnessTurnEvent, type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
 import { isPathWithin, readJsonlWindow } from "@hikoo-core/ai-tide-core";
 import { checkNativeSessionId } from "@hikoo-core/ai-tide-core/adapter";
 
+import { detectAntigravityPlainTextQuotaError } from "./quota.js";
 import { nativeTurnUsage } from "./usage.js";
 export { ANTIGRAVITY_CLI_TURN_USAGE_SOURCE } from "./usage.js";
 
@@ -220,6 +221,8 @@ type TurnFailed = Extract<HarnessTurnEvent, { type: "turn-failed" }>;
 type ActiveTurn = {
   messageId: string;
   finished: Promise<void>;
+  textDeltas: string[];
+  toolCallCount: number;
   rawDispatched?: true;
   preDispatchCancelled?: true;
   accepted?: true;
@@ -230,7 +233,7 @@ type ActiveTurn = {
 
 export function wrapAntigravityCliSession(
   session: HarnessSession,
-  { dataDir, evidenceOptions }: { dataDir: string; evidenceOptions?: ReadTurnEvidenceOptions },
+  { dataDir, evidenceOptions, model }: { dataDir: string; evidenceOptions?: ReadTurnEvidenceOptions; model?: string },
 ): HarnessSession {
   let inFlight: ActiveTurn | undefined;
   let closedEvent: SessionClosed | undefined;
@@ -238,16 +241,25 @@ export function wrapAntigravityCliSession(
   let sawTranscript = false;
   let lastUnconfirmed: { userText: string; cursorKey: string } | undefined;
   const listeners = new Set<(event: HarnessTurnEvent) => void>();
+  const quotaListeners = new Set<(quota: HarnessQuotaUpdate) => void>();
   let unsubscribe: (() => void) | undefined;
   function emit(event: HarnessTurnEvent): void {
     for (const listener of listeners) {
       try { listener(event); } catch { /* A subscriber cannot break the session. */ }
     }
   }
+  function emitQuota(quota: HarnessQuotaUpdate): void {
+    for (const listener of quotaListeners) {
+      try { listener(quota); } catch { /* A subscriber cannot break the session. */ }
+    }
+  }
+  const offQuota = session.onQuota?.(emitQuota);
   function finishClose(event: SessionClosed): void {
     closedEvent = event;
     emit(event);
     listeners.clear();
+    quotaListeners.clear();
+    offQuota?.();
     unsubscribe?.();
   }
   unsubscribe = session.onEvent(event => {
@@ -258,6 +270,8 @@ export function wrapAntigravityCliSession(
         return;
       }
       if ("messageId" in event && event.messageId === turn.messageId) {
+        if (event.type === "text-delta") turn.textDeltas.push(event.delta);
+        if (event.type === "tool-update") turn.toolCallCount++;
         if (event.type === "turn-started" || event.type === "text-delta" || event.type === "reasoning-delta" ||
             event.type === "tool-update" || event.type === "turn-failed") turn.accepted = true;
         if (event.type === "turn-failed") {
@@ -289,7 +303,9 @@ export function wrapAntigravityCliSession(
       const userText = text.trim();
       const messageId = options.messageId ?? randomUUID();
       let finishTurn!: () => void;
-      const turn: ActiveTurn = { messageId, finished: new Promise<void>(resolve => { finishTurn = resolve; }) };
+      const turn: ActiveTurn = {
+        messageId, finished: new Promise<void>(resolve => { finishTurn = resolve; }), textDeltas: [], toolCallCount: 0,
+      };
       inFlight = turn;
       try {
         const nativeSessionId = session.nativeSessionId ?? "";
@@ -338,11 +354,15 @@ export function wrapAntigravityCliSession(
           return result;
         }
         const incomplete = !result.accepted || !result.complete || Boolean(result.error);
-        const snapshot = result.accepted ? await readEvidence(incomplete, result.nativeSessionId) : undefined;
+        const quota = incomplete ? undefined : detectAntigravityPlainTextQuotaError(result.text ?? turn.textDeltas.join(""), {
+          toolCallCount: turn.toolCallCount + (result.toolCalls?.length ?? 0), model: result.servedModel ?? model,
+        });
+        const snapshot = result.accepted ? await readEvidence(incomplete || quota !== undefined, result.nativeSessionId) : undefined;
         const enriched = { ...result, ...snapshot?.evidence };
-        if (incomplete || snapshot?.failed) {
-          const error = result.error ?? turn.heldTurnFailed?.error ??
+        if (quota || incomplete || snapshot?.failed) {
+          const error = quota ? `Quota exhausted (rate_limit): ${quota.message}` : result.error ?? turn.heldTurnFailed?.error ??
             (snapshot?.failed ? "Antigravity CLI transcript reported a failed turn." : "Turn interrupted.");
+          if (quota) emitQuota(quota);
           fail(error, result.nativeSessionId, snapshot?.evidence ?? {}, result.servedModel);
           const { observedModel: _model, toolObservable: _observable, toolCalls: _calls, ...failed } = enriched;
           return { ...failed, complete: false, error };
@@ -366,6 +386,10 @@ export function wrapAntigravityCliSession(
       }
       listeners.add(listener);
       return () => { listeners.delete(listener); };
+    },
+    onQuota(listener) {
+      if (!closedEvent) quotaListeners.add(listener);
+      return () => { quotaListeners.delete(listener); };
     },
     steer: session.steer?.bind(session),
     history: session.history?.bind(session),
