@@ -567,7 +567,11 @@ export function MarketBrowsePanel({
   ) : selection && pin ? (() => {
     const mergedRow = mergedCatalog?.items.find((row) => row.id === pin.id);
     const item = catalog?.items.find(row => row.id === pin.id);
-    const subjectMeta = item ? { id: item.id, name: item.name, type: item.type, categories: item.categories, tags: item.tags } : { id: pin.id };
+    const subjectMeta = item
+      ? { id: item.id, name: item.name, type: item.type, categories: item.categories, tags: item.tags }
+      : mergedRow
+        ? { id: mergedRow.id, name: mergedRow.name, type: mergedRow.type, categories: mergedRow.categories, tags: mergedRow.tags }
+        : { id: pin.id };
     const returnPageId = selection.returnPageId;
     const returnToOrigin = returnPageId && onReturnToPage ? () => {
       handleClearSelection();

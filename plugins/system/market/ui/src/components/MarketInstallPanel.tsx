@@ -485,6 +485,7 @@ export function MarketInstallPanel({
         )}
         <SharedMarketInstallPanel
           pin={pin}
+          fallbackName={subjectMeta?.name?.trim() || bundledPlugin?.name?.trim() || undefined}
           active={active && !editing && !installingBundled}
           versions={versions}
           installer={installer}
