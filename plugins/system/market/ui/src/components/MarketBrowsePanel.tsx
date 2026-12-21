@@ -121,6 +121,7 @@ interface Props {
   active: boolean;
   selection: MarketSelection | null;
   browseFocus?: BrowseFocusRequest | null;
+  onConsumeBrowseFocus?: (seq: number) => void;
   inventoryLoaded?: boolean;
   onSelect: (pin: MarketPin, options?: { source?: "user" | "refresh" }) => void;
   onClear: (options?: { source?: "user" | "refresh" }) => void;
@@ -155,6 +156,7 @@ export function MarketBrowsePanel({
   active,
   selection,
   browseFocus,
+  onConsumeBrowseFocus,
   inventoryLoaded = true,
   onSelect,
   onClear,
@@ -371,6 +373,10 @@ export function MarketBrowsePanel({
     if (selection?.source === "focus") {
       followLatestRef.current = false;
       setBrowseHistory([]);
+      if (browseFocus) {
+        consumedBrowseFocusSeqRef.current = Math.max(consumedBrowseFocusSeqRef.current, browseFocus.seq);
+        onConsumeBrowseFocus?.(browseFocus.seq);
+      }
     }
     if (!selection || !("pin" in selection)) {
       setBrowseHistory([]);
@@ -380,7 +386,7 @@ export function MarketBrowsePanel({
       setPublication(undefined);
       setPublicationLocalId(undefined);
     }
-  }, [selection]);
+  }, [browseFocus, onConsumeBrowseFocus, selection]);
   useEffect(() => {
     if (busy || dirty || busyRef.current || dirtyRef.current || activePublication || !catalog) return;
     syncSelectionWithCatalog(catalog, catalog);
@@ -393,6 +399,7 @@ export function MarketBrowsePanel({
   const handleOpenRow = useCallback((item: DiscoverCatalogRow) => {
     if (browseFocus) {
       consumedBrowseFocusSeqRef.current = Math.max(consumedBrowseFocusSeqRef.current, browseFocus.seq);
+      onConsumeBrowseFocus?.(browseFocus.seq);
     }
     setBrowseHistory([]);
     if (item.originKind === "runtime" && item.runtimePlugin) {
@@ -404,7 +411,7 @@ export function MarketBrowsePanel({
     setRuntimeSelection(null);
     followLatestRef.current = true;
     onSelect(marketPin(item), { source: "user" });
-  }, [browseFocus, onClear, onSelect]);
+  }, [browseFocus, onClear, onConsumeBrowseFocus, onSelect]);
   const handleSelectVersion = useCallback((nextPin: MarketPin) => {
     followLatestRef.current = Boolean(
       catalogRef.current?.items.some(
@@ -466,27 +473,30 @@ export function MarketBrowsePanel({
   const handleClearSelection = useCallback(() => {
     if (browseFocus) {
       consumedBrowseFocusSeqRef.current = Math.max(consumedBrowseFocusSeqRef.current, browseFocus.seq);
+      onConsumeBrowseFocus?.(browseFocus.seq);
     }
     followLatestRef.current = false;
     setBrowseHistory([]);
     setRuntimeSelection(null);
     onClear();
-  }, [browseFocus, onClear]);
+  }, [browseFocus, onClear, onConsumeBrowseFocus]);
 
   const catalogSettled = Boolean(catalog || loadError);
   useEffect(() => {
     if (!browseFocus || browseFocus.seq <= consumedBrowseFocusSeqRef.current) return;
-    if (busy || activePublication) return;
+    if (busy || dirty || activePublication) return;
     const matched = findDiscoverBrowseTarget(mergedCatalog?.items, browseFocus.itemId);
     if (matched) {
       consumedBrowseFocusSeqRef.current = browseFocus.seq;
+      onConsumeBrowseFocus?.(browseFocus.seq);
       handleOpenRow(matched);
       return;
     }
     if (catalogSettled && inventoryLoaded) {
       consumedBrowseFocusSeqRef.current = browseFocus.seq;
+      onConsumeBrowseFocus?.(browseFocus.seq);
     }
-  }, [activePublication, browseFocus, busy, catalogSettled, handleOpenRow, inventoryLoaded, mergedCatalog]);
+  }, [activePublication, browseFocus, busy, catalogSettled, dirty, handleOpenRow, inventoryLoaded, mergedCatalog, onConsumeBrowseFocus]);
 
   const selectedRuntimePlugin = useMemo(() => {
     if (!runtimeSelection) return undefined;

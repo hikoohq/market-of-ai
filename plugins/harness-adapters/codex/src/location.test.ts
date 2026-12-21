@@ -312,6 +312,14 @@ read((msg) => {
   }
 });
 
+test("Codex disables Desktop launch when an installed CLI fails version probing", { skip: process.platform !== "darwin" }, async t => {
+  const entry = join(await temporary(t), "codex");
+  await writeFile(entry, `#!${process.execPath}\nconsole.log("invalid version");\n`, { mode: 0o755 });
+  const codex = new CodexAdapter({ hasDesktopApp: async () => true });
+  const probe = await codex.probe(entry);
+  assert.deepEqual([probe.available, probe.reason, probe.capabilities?.openDesktop], [false, "VERSION_NOT_RECOGNIZED", false]);
+});
+
 test("Codex selects an executable bundled CLI and opens a custom app", async t => {
   const root = await temporary(t), app = join(root, "Custom Volume", "Codex.app"), marker = join(root, "gui-ran");
   const launches = join(root, "desktop-launches.jsonl");

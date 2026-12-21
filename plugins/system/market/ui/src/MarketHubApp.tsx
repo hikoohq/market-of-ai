@@ -176,6 +176,7 @@ function MarketHubAppInner() {
 
   const openInstalled = useCallback((itemId?: string) => {
     setMarketView("installed");
+    setBrowseFocus(null);
     if (itemId && itemId.trim()) {
       setInstalledFocus({ itemId: itemId.trim(), seq: ++focusSeqRef.current });
     } else {
@@ -184,6 +185,10 @@ function MarketHubAppInner() {
     void reloadAdopted(false);
     void reloadInventory();
   }, [reloadAdopted, reloadInventory]);
+
+  const handleConsumeBrowseFocus = useCallback((seq: number) => {
+    setBrowseFocus((prev) => (prev && prev.seq <= seq ? null : prev));
+  }, []);
 
   const updates = useMemo(
     () => adopted.copies.filter((copy) => copy.type !== "provider_preset" && Boolean(copy.update)),
@@ -203,6 +208,7 @@ function MarketHubAppInner() {
       return;
     }
     if (payload.tab === "publish" || payload.tab === "market" || payload.intentId || payload.action === "publish") {
+      setBrowseFocus(null);
       setMarketView("browse");
       if (payload.tab === "publish" || (payload.action === "publish" && payload.itemId)) {
         const returnPageId = payload.returnPageId;
@@ -272,6 +278,7 @@ function MarketHubAppInner() {
                 const view = next as MarketSubView;
                 setMarketView(view);
                 if (view === "installed") {
+                  setBrowseFocus(null);
                   setInstalledFocus(null);
                   void reloadAdopted(false);
                   void reloadInventory();
@@ -348,6 +355,7 @@ function MarketHubAppInner() {
               onBusy={(busy) => { setAdoptedBusy(busy); marketNavigation.onBusy(busy); }}
               onApplied={handleInstalledApplied}
               onMarket={(pin) => {
+                setBrowseFocus(null);
                 if (pin) marketNavigation.onSelect(pin);
                 else marketNavigation.onClear();
                 openMarket();
@@ -361,6 +369,7 @@ function MarketHubAppInner() {
               active={marketView === "browse"}
               {...marketNavigation}
               browseFocus={browseFocus}
+              onConsumeBrowseFocus={handleConsumeBrowseFocus}
               inventoryLoaded={pluginInventory.loaded}
               publishRequest={publishRequest}
               onClearPublishRequest={() => setPublishRequest(null)}
