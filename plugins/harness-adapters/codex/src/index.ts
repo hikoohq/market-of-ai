@@ -214,9 +214,7 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolveCodexEntryPath(entryPath);
     const resolved = await realpath(target).catch(() => target);
-    const desktopEntry = harnessAppBundlePath(target) ? target : resolved;
-    const openDesktop = this.capabilities.openDesktop === true && Boolean(await this.detectDesktopApp(homedir(), desktopEntry));
-    const unavailableCapabilities = { openTui: false, tuiResume: false, openDesktop, openDesktopDirectory: false,
+    const unavailableCapabilities = { openTui: false, tuiResume: false, openDesktop: false, openDesktopDirectory: false,
       identityLogin: false, supportedModelProtocols: [] };
     const base = { targetId: this.targetId, kind: this.kind, entryPath: target, configDir: codexConfigDir(),
       displayName: formatHarnessInstallName(installNames, classifyHarnessInstallSource(target, resolved)),
@@ -237,13 +235,16 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
       };
     }
 
-    const supported = isSupportedCodexVersion(version);
+    if (!isSupportedCodexVersion(version)) {
+      return { ...base, version, available: false, reason: "Supported CLI versions: " + this.cliVersionRange };
+    }
+    const desktopEntry = harnessAppBundlePath(target) ? target : resolved;
+    const openDesktop = this.capabilities.openDesktop === true && Boolean(await this.detectDesktopApp(homedir(), desktopEntry));
     return {
       ...base,
       version,
-      available: supported,
-      ...(!supported ? { reason: "Supported CLI versions: " + this.cliVersionRange } : {}),
-      capabilities: supported ? { openTui: true, tuiResume: true, openDesktop, openDesktopDirectory: openDesktop } : unavailableCapabilities,
+      available: true,
+      capabilities: { openTui: true, tuiResume: true, openDesktop, openDesktopDirectory: openDesktop },
     };
   }
 
