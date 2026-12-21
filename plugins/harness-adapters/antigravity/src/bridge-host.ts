@@ -112,7 +112,7 @@ export class AntigravityBridgeHost {
   private readonly managedSessions = new Map<string, { permissionMode: ExecutionPermissionMode; owner: string; mcpProxy?: StdioMcpProxy }>();
   private bridgePeer?: JsonRpcPeer;
   private bridgeSocket?: Socket;
-  private sidecar?: { socket: Socket; version?: string };
+  private sidecar?: { socket: Socket; version?: string; userInput: boolean };
   private upgradedSetup = false;
   private readonly mcpChannels = new Map<HostMcpName, HostMcpChannel>();
   private readonly cacheWriter = new SerialQueue();
@@ -158,6 +158,10 @@ export class AntigravityBridgeHost {
     return Boolean(this.bridgePeer && !this.bridgePeer.isClosed);
   }
 
+  get supportsUserInput(): boolean {
+    return this.sidecar?.socket === this.bridgeSocket && this.sidecar?.userInput === true;
+  }
+
   registerManagedSession(conversationId: string, permissionMode: ExecutionPermissionMode, owner: string, mcpProxy?: StdioMcpProxy) {
     this.managedSessions.set(conversationId, { permissionMode, owner, mcpProxy });
   }
@@ -179,7 +183,9 @@ export class AntigravityBridgeHost {
     const mounted = channel !== undefined && channel.routes.get(conversationId) === managed.mcpProxy;
     if (name === "call_mcp_tool") {
       const args = asRecord(toolCall.args);
-      if (!nonEmptyString(args?.ServerName) || !nonEmptyString(args.ToolName)) return {};
+      if (!nonEmptyString(args?.ServerName) || !nonEmptyString(args.ToolName)) {
+        return { decision: "deny", reason: "Hikoo 托管会话需要明确的 MCP 服务与工具名称。" };
+      }
       return evaluateManagedHookDecision(managed.permissionMode, name, mounted && args.ServerName === channel.name);
     }
     const mountedTool = mounted && [`mcp__${channel.name}__`, `mcp_${channel.name}_`]
@@ -265,9 +271,9 @@ export class AntigravityBridgeHost {
         const transport = new LineTransport({ input: socket, output: socket, onClose: () => socket.destroy() });
         const peer = new JsonRpcPeer(transport, { defaultTimeoutMs: 30_000 });
         this.bridgePeer = peer;
-        peer.onNotification("bridge.hello", ({ adapterVersion: version }) => {
+        peer.onNotification("bridge.hello", ({ adapterVersion: version, userInput }) => {
           if (this.bridgePeer !== peer) return;
-          this.sidecar = { socket, version: typeof version === "string" ? version : undefined };
+          this.sidecar = { socket, version: typeof version === "string" ? version : undefined, userInput: userInput === true };
           const result = this.syncResult();
           for (const listener of this.listeners) listener(result);
         });

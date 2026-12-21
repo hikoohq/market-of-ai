@@ -398,12 +398,14 @@ export class PiCliAdapter implements HarnessAdapter {
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
     const plan = await this.prepareLaunch(options);
     const cleanup = await prepareSessionResources(options, plan.env) ?? (async () => {});
+    let session: PiRpcSession | undefined;
     try {
-      const session = new PiRpcSession(this.targetId, plan, cleanup);
+      session = new PiRpcSession(this.targetId, plan, cleanup);
       await session.initialize(options.timeoutMs ?? 15_000);
       return session;
     } catch (error) {
-      await cleanup();
+      if (session) await session.close();
+      else await cleanup();
       throw error;
     }
   }

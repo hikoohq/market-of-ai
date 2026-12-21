@@ -89,6 +89,13 @@ function asString(value: unknown): string | null {
 // An undefined name is absent. A null name records conflicting claims for the same call.
 type AcpToolName = string | null | undefined;
 
+const READ_ONLY_TOOLS = new Set([
+  "read_file", "view_file",
+  "list_dir", "list_directory",
+  "grep_search", "search_directory",
+  "find_by_name", "find_file",
+]);
+
 function mergeAcpToolNames(first: AcpToolName, second: AcpToolName): AcpToolName {
   if (first === null || second === null || (first && second && first !== second)) return null;
   return first ?? second;
@@ -619,6 +626,7 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
           const tracked = key ? trackedInputs.get(key) : undefined;
           const toolName = mergeAcpToolNames(acpToolName(toolCall), tracked?.toolName);
           if (!toolName) return false;
+          if (!restricted && options.permissionMode === "read-only" && READ_ONLY_TOOLS.has(toolName)) return true;
           return isConfiguredAntigravityMcpPermission({
             toolCall: { name: toolName, rawInput: toolCall?.rawInput },
           }, configured, tracked?.rawInput);

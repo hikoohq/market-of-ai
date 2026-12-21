@@ -21,7 +21,7 @@ import {
   type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
 import { createActivityWatchdog, DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS, pageHistory, type ActivityWatchdog } from "@hikoo-core/ai-tide-core/adapter";
-import { isPathWithin } from "@hikoo-core/ai-tide-core";
+import { isPathWithin, stopOwned } from "@hikoo-core/ai-tide-core";
 
 const AGENT_END_GRACE_MS = 25;
 const ASSISTANT_MESSAGE_EVENTS = new Set([
@@ -133,6 +133,7 @@ export class PiRpcSession implements HarnessSession {
       cwd: plan.cwd,
       env: plan.env,
       stdio: ["pipe", "pipe", "pipe"],
+      detached: process.platform !== "win32",
     });
     this.child.stdout.on("data", (chunk: Buffer) => this.onStdout(chunk));
     this.child.stderr.on("data", (chunk: Buffer) => {
@@ -142,7 +143,7 @@ export class PiRpcSession implements HarnessSession {
     this.child.stdin.on("error", error => this.retire(error.message));
     this.child.on("close", (code, signal) => {
       this.retire(this.stderrTail.trim() || `Pi RPC exited (${code ?? signal ?? "unknown"}).`);
-      void this.runCleanup();
+      void this.shutdown();
     });
   }
 
@@ -351,17 +352,17 @@ export class PiRpcSession implements HarnessSession {
     if (this.child.pid && this.child.exitCode === null && this.child.signalCode === null) {
       this.child.stdin.end();
       await new Promise<void>((resolveClose) => {
-        const timer = setTimeout(() => {
-          this.child.kill("SIGTERM");
-          resolveClose();
-        }, 1_500);
-        timer.unref();
-        this.child.once("close", () => {
+        const finish = () => {
           clearTimeout(timer);
+          this.child.off("close", finish);
           resolveClose();
-        });
+        };
+        const timer = setTimeout(finish, 1_500);
+        timer.unref();
+        this.child.once("close", finish);
       });
     }
+    await stopOwned(this.child);
     await this.runCleanup();
   }
 

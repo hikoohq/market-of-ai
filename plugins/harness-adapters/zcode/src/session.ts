@@ -72,6 +72,7 @@ interface ActiveTurn {
   acceptedRevision?: number;
   stateRevision?: number;
   failedRevision?: number;
+  failedTurnId?: string;
   nativeTurnId?: string;
   nativeQueryId?: string;
   terminal?: Terminal;
@@ -123,14 +124,26 @@ export class ZcodeSession implements HarnessSession {
       if (method === "state.updated" && params.scope === "session") {
         const revision = nativeCount(params.revision);
         const reason = asString(params.reason);
-        if (revision === undefined || !reason || revision < (turn.acceptedRevision ?? 0) || revision <= (turn.stateRevision ?? -1) ||
-            (params.turnId !== undefined && params.turnId !== turn.nativeTurnId)) return;
+        if (revision === undefined || !reason || revision < (turn.acceptedRevision ?? 0) || revision <= (turn.stateRevision ?? -1)) return;
+        const promptFailed = turn.kind === "prompt" && reason === "prompt_failed";
+        const nativeTurnId = asString(params.turnId) ?? undefined;
+        if (params.turnId !== undefined && params.turnId !== turn.nativeTurnId &&
+            (!promptFailed || turn.nativeTurnId || !nativeTurnId)) return;
+        if (promptFailed) {
+          if (params.inputId === turn.inputId || (nativeTurnId && nativeTurnId === turn.nativeTurnId)) {
+            turn.nativeTurnId ??= nativeTurnId;
+            turn.terminal = { error: "ZCode app-server reported that the prompt failed." };
+            if (turn.accepted) this.finishTurn(turn, turn.terminal);
+          } else if (revision > (turn.failedRevision ?? -1)) {
+            turn.failedRevision = revision;
+            turn.failedTurnId = nativeTurnId;
+            this.resolveStateFailure(turn);
+          }
+          return;
+        }
         turn.stateRevision = revision;
         if (turn.acceptedRevision !== undefined || params.inputId === turn.inputId) turn.watchdog.touch();
-        if (turn.kind === "prompt" && reason === "prompt_failed") {
-          turn.failedRevision = revision;
-          this.resolveStateFailure(turn);
-        } else if (turn.kind !== "prompt") {
+        if (turn.kind !== "prompt") {
           let outcome: Terminal | undefined;
           if (turn.kind === "compact") {
             if (reason === "session_compacted") outcome = { payload: {} };
@@ -205,7 +218,9 @@ export class ZcodeSession implements HarnessSession {
 
   private resolveStateFailure(turn: ActiveTurn) {
     // A prompt can fail before ZCode assigns a turn ID. The accepted revision identifies its fallback failure.
-    if (!turn.terminal && turn.acceptedRevision !== undefined && turn.failedRevision === turn.acceptedRevision + 1) {
+    if (!turn.terminal && turn.acceptedRevision !== undefined && turn.failedRevision === turn.acceptedRevision + 1 &&
+        (!turn.nativeTurnId || !turn.failedTurnId || turn.nativeTurnId === turn.failedTurnId)) {
+      turn.nativeTurnId ??= turn.failedTurnId;
       this.finishTurn(turn, { error: "ZCode app-server reported that the prompt failed." });
     }
   }

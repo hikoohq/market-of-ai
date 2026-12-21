@@ -127,6 +127,37 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   } finally { t.mock.timers.reset(); }
 });
 
+test("closing Pi RPC reaps an owned descendant after the parent exits", { skip: process.platform === "win32", timeout: 8_000 }, async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-owned-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const entryPath = join(cwd, "rpc-fixture"), pidFile = join(cwd, "child.pid");
+  await writeFile(entryPath, `#!${process.execPath}
+const { spawn } = require("node:child_process");
+const { createInterface } = require("node:readline");
+const { writeFileSync } = require("node:fs");
+const child = spawn(process.execPath, ["-e", 'process.on("SIGTERM", () => {}); process.send("ready"); setInterval(() => {}, 200);'],
+  { stdio: ["ignore", "ignore", "ignore", "ipc"] });
+const ready = new Promise(resolve => child.once("message", () => {
+  writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+  child.disconnect();
+  child.unref();
+  resolve();
+}));
+createInterface({ input: process.stdin }).on("line", async line => {
+  const { id, type } = JSON.parse(line);
+  await ready;
+  console.log(JSON.stringify({ id, type: "response", command: type, success: true, data: { sessionId: "native" } }));
+});
+`, { mode: 0o755 });
+  const session = await createPiCliAdapter().openSession({ entryPath, cwd, action: "new", environment: { configDir: cwd, homeDir: cwd } });
+  t.after(() => session.close());
+  const pid = Number(await readFile(pidFile, "utf8"));
+  assert.ok(pid > 0);
+  assert.doesNotThrow(() => process.kill(pid, 0));
+  await session.close();
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+});
+
 test("pi-cli RPC session supports steer, LF framing with U+2028, 3-protocol models.json loopback without /v1/v1, and local usage scan", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "pi-rpc-test-"));
   t.after(() => rm(root, { recursive: true, force: true }));

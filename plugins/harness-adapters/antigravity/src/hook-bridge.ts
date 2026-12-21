@@ -30,11 +30,9 @@ process.stdin.once("end", () => {
     let args: { ServerName: string; ToolName: string } | undefined;
     if (name === "call_mcp_tool") {
       const { ServerName, ToolName } = toolCall.args ?? {};
-      if (typeof ServerName !== "string" || !ServerName.trim() || typeof ToolName !== "string" || !ToolName.trim()) {
-        finish();
-        return;
+      if (typeof ServerName === "string" && ServerName.trim() && typeof ToolName === "string" && ToolName.trim()) {
+        args = { ServerName, ToolName };
       }
-      args = { ServerName, ToolName };
     }
     let response = "";
     socket = createConnection(socketPath, () => socket?.write(JSON.stringify({ hookEventName, conversationId, toolCall: { name, args } }) + "\n"));

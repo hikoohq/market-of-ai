@@ -62,7 +62,7 @@ const ANTIGRAVITY_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapab
   detect: true,
   launch: true,
   resume: true,
-  interrupt: true,
+  interrupt: false,
   permissionModes: ["read-only", "edits", "full-access"],
   history: true,
   mcp: false,

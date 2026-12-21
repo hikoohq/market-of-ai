@@ -124,13 +124,14 @@ test("Antigravity validates both hook endpoints and checks the current owner's m
     { hookEventName: "PostToolUse", conversationId: "managed", toolCall: { name: "run_command" } },
     { hookEventName: "PreToolUse", conversationId: " ", toolCall: { name: "run_command" } },
     { hookEventName: "PreToolUse", conversationId: "managed", toolCall: { name: " " } },
-    JSON.parse(payload("managed", "call_mcp_tool", { ServerName: "hikoo-group-chat" })),
-    JSON.parse(payload("managed", "call_mcp_tool", { ServerName: 1, ToolName: "send_message" })),
   ]) {
     const input = JSON.stringify(malformed);
     assert.equal(await runHook(command, input), "{}\n");
     assert.deepEqual(await ask(input), {});
   }
+  const incomplete = payload("managed", "call_mcp_tool", { ServerName: "hikoo-group-chat" });
+  assert.equal(JSON.parse(await runHook(command, incomplete)).decision, "deny");
+  assert.equal((await ask(incomplete)).decision, "deny");
   host.unregisterMcp("managed", proxy);
   assert.equal((await ask(lazy)).decision, "deny");
   host.unregisterManagedSession("managed", "new");
@@ -174,7 +175,7 @@ test("Antigravity leaves a user-owned hook and a concurrent hooks.json change in
   assert.equal((await stat(file)).mode & 0o777, 0o640);
 });
 
-test("Antigravity registers new and resumed sessions and interrupts a poll immediately", { skip: process.platform === "win32", timeout: 10_000 }, async t => {
+test("Antigravity registers policy before the first input and on resume", { skip: process.platform === "win32", timeout: 10_000 }, async t => {
   const root = await tempDir(t);
   const adapter = new AntigravityDesktopAdapter({ configDir: root, runtimeDir: root, homeDir: root, pollIntervalMs: 60_000 });
   t.after(() => adapter.dispose());
@@ -184,13 +185,21 @@ test("Antigravity registers new and resumed sessions and interrupts a poll immed
   await once(socket, "connect");
   const peer = new JsonRpcPeer(new LineTransport({ input: socket, output: socket }));
   t.after(() => socket.destroy());
-  peer.onRequest("conversation.create", () => ({ conversationId: "new-conversation" }));
+  peer.notify("bridge.hello", { userInput: true });
+  let newInput: unknown;
+  peer.onRequest("conversation.create", params => { newInput = params.prompt; return { conversationId: "new-conversation" }; });
   peer.onRequest("conversation.get", () => ({ state: { runState: "RUN_STATE_RUNNING" } }));
   peer.onRequest("conversation.transcript", () => ({ size: 0 }));
   peer.onRequest("conversation.nativeTranscriptCursor", () => null);
+  const submissions: { asUser: unknown; write: unknown }[] = [];
   let submitted!: () => void;
   const sending = new Promise<void>(resolve => { submitted = resolve; });
-  peer.onRequest("conversation.send", () => { submitted(); return { submitted: true }; });
+  peer.onRequest("conversation.send", async params => {
+    const write = await askHookSocket(host.hookSocketPath, payload(String(params.conversationId), "write_file"));
+    submissions.push({ asUser: params.asUser, write: write.decision });
+    submitted();
+    return { submitted: true };
+  });
 
   const launch = { entryPath: root, cwd: root, permissionMode: "read-only" } as const;
   const session = await adapter.openSession({ ...launch, action: "new" });
@@ -198,21 +207,20 @@ test("Antigravity registers new and resumed sessions and interrupts a poll immed
   const events: HarnessTurnEvent[] = [];
   session.onEvent(event => events.push(event));
   const native = new Promise<string>(resolve => session.onNativeSession?.(resolve));
-  const pending = session.send("first", { messageId: "first" });
+  assert.equal(adapter.capabilities.interrupt, false);
+  assert.equal(session.interrupt, undefined);
+  const controller = new AbortController(), reason = new Error("cancelled by caller");
+  const pending = assert.rejects(session.send("first", { messageId: "first", signal: controller.signal }), error => error === reason);
   const conversationId = await native;
+  await sending;
+  assert.equal(newInput, undefined);
+  assert.deepEqual(submissions, [{ asUser: true, write: "deny" }]);
   const command = await hookCommand(root);
   assert.equal(JSON.parse(await runHook(command, payload(conversationId, "write_file"))).decision, "deny");
-  await session.interrupt?.();
-  assert.deepEqual(await pending, { messageId: "first", nativeSessionId: conversationId,
-    accepted: true, complete: false, error: "Turn interrupted." });
-  assert.deepEqual(events.find(event => event.type === "turn-failed"),
-    { type: "turn-failed", messageId: "first", error: "Turn interrupted." });
-
-  const controller = new AbortController(), reason = new Error("cancelled by caller");
-  const followUp = session.send("second", { messageId: "second", signal: controller.signal });
-  await sending;
   controller.abort(reason);
-  await assert.rejects(followUp, error => error === reason);
+  await pending;
+  assert.deepEqual(events.find(event => event.type === "turn-failed"),
+    { type: "turn-failed", messageId: "first", error: reason.message });
   await session.close();
   assert.equal(await runHook(command, payload(conversationId, "write_file")), "{}\n");
 

@@ -177,26 +177,24 @@ test("Antigravity isolates host MCP routing and preserves live and offline trans
     { id: "inspected", type: "GENERIC", tool_call_id: "inspect", status: "DONE", content: "inspected" },
     { id: "patch-failed", type: "GENERIC", tool_call_id: "patch", status: "ERROR", error: "patch failed" },
   ];
-  let running = false, stallStatus = false, polls = 0, createdPrompt = "";
+  const initialRows = [
+    { id: "thought", type: "PLANNER_THOUGHT", content: "checking files" },
+    { id: "call", type: "TOOL_CALL", name: "Read", call_id: "read", input: "file" },
+    { id: "output", type: "TOOL_OUTPUT", name: "Read", call_id: "read", content: "read done" },
+    { id: "failure", type: "ERROR", content: "tool warning" },
+    { id: "planner", type: "PLANNER_RESPONSE", thinking: "checking pair", tool_calls: [
+      { call_id: "inspect", name: "Inspect", args: { path: "src" } }, { call_id: "patch", name: "Patch", args: "p".repeat(40 * 1024) },
+    ] },
+  ];
+  let running = false, stallStatus = false, polls = 0;
   const service = createServer(async (req, res) => {
-    const payload = await json(req) as { prompt: { text: string }[]; conversationId: string };
+    const payload = await json(req) as { conversationId: string };
     const create = req.url?.endsWith("/CreateConversation");
     if (!create && stallStatus) return;
-    if (!create) polls += 1;
-    if (create) createdPrompt = payload.prompt[0].text;
+    if (create) polls = 0;
+    else polls += 1;
     const state = { runState: running || polls === 1 ? "RUN_STATE_RUNNING" : "RUN_STATE_IDLE" };
     if (create) await writeFile(compactFile, jsonl([{ type: "PLANNER_RESPONSE", content: "pong\n<truncated 8192 bytes>\n完整结尾" }]));
-    if (create) await writeFile(file, jsonl([
-      { id: "prompt", type: "USER_INPUT", content: payload.prompt[0].text },
-      { id: "thought", type: "PLANNER_THOUGHT", content: "checking files" },
-      { id: "call", type: "TOOL_CALL", name: "Read", call_id: "read", input: "file" },
-      { id: "output", type: "TOOL_OUTPUT", name: "Read", call_id: "read", content: "read done" },
-      { id: "failure", type: "ERROR", content: "tool warning" },
-      { id: "planner", type: "PLANNER_RESPONSE", thinking: "checking pair", tool_calls: [
-        { call_id: "inspect", name: "Inspect", args: { path: "src" } }, { call_id: "patch", name: "Patch", args: "p".repeat(40 * 1024) },
-      ] },
-      ...(polls > 0 ? [...toolResults, { type: "PLANNER_RESPONSE", content: reply }] : []),
-    ]));
     else if (polls === 2) await appendFile(file, jsonl([
       ...toolResults,
       { id: "bulk-result", type: "TOOL_OUTPUT", name: "Read", call_id: "bulk", content: "b".repeat(40 * 1024) },
@@ -211,6 +209,11 @@ test("Antigravity isolates host MCP routing and preserves live and offline trans
   await writeFile(agentApi, `#!${process.execPath}
 const fs = require("node:fs");
 const args = process.argv.slice(2);
+if (args[0] === "send-message" && args[1] === "--as-user" && args[3] === ${JSON.stringify(nativeId)}) {
+  const rows = [{ id: "prompt", type: "USER_INPUT", content: args[4] }, ...${JSON.stringify(initialRows)}];
+  fs.writeFileSync(${JSON.stringify(file)}, rows.map(row => JSON.stringify(row)).join("\\n") + "\\n");
+  process.exit(0);
+}
 if (args[0] !== "send-message" || args[2] !== ${JSON.stringify(nativeId)}) process.exit(1);
 const steer = args[3] === "keep going";
 fs.appendFileSync(steer ? ${JSON.stringify(compactFile)} : ${JSON.stringify(file)}, [{ type: "SYSTEM_MESSAGE",
@@ -254,6 +257,7 @@ peer.onRequest("tools/call", async ({ name }) => {
   assert.deepEqual([session.nativeSessionId, (await session.send("hello")).text], [null, reply]);
   assert.equal(await session.fileSize?.(), (await stat(file)).size);
   assert.ok(events.some(event => event.type === "text-delta" && event.delta === reply));
+  const createdPrompt = JSON.parse((await readFile(file, "utf8")).split("\n", 1)[0]).content as string;
   assert.ok(createdPrompt.startsWith("[System Instructions]\n[Mounted Skills]\n"));
   assert.ok(createdPrompt.includes(`- read guide (${resolve("relative skills", "SKILL.md")}) — note ${"🧪".repeat(155)}\n\nhello`));
   assert.deepEqual(bindings, [{ id: nativeId, eventCount: 0 }]);
@@ -332,7 +336,8 @@ peer.onRequest("tools/call", async ({ name }) => {
   const withPrompt = await adapter.openSession({ ...options, action: "new", systemPrompt: `  ${originalPrompt}  `, skills: [skill] });
   t.after(() => withPrompt.close());
   assert.equal((await withPrompt.send("new with instructions")).text, reply);
-  assert.ok(createdPrompt.startsWith(`[System Instructions]\n${originalPrompt}\n\n[Mounted Skills]\n`));
+  const explicitPrompt = JSON.parse((await readFile(file, "utf8")).split("\n", 1)[0]).content as string;
+  assert.ok(explicitPrompt.startsWith(`[System Instructions]\n${originalPrompt}\n\n[Mounted Skills]\n`));
   const rows = Array.from({ length: 600 }, (_, i) => ({
     type: "PLANNER_RESPONSE", content: "page " + i + " " + "v".repeat(4000),
     ...(i === 599 ? { model: "gemini-4-neon-xhigh", created_at: "2026-12-03T10:00:00Z", input_tokens: 10_000, cache_read_tokens: 290_000, cache_write_tokens: 5_000, output_tokens: 400 } : {}),
@@ -456,17 +461,19 @@ test("Antigravity attributes a scoped quota error to the latest model and preser
     const adapter = new AntigravityDesktopAdapter({ homeDir: root });
     const bridge = {
       connected: true,
+      supportsUserInput: true,
       async start() {},
       async ensureDesktopSetup() { return { conflictedChannels: new Set() }; },
       registerManagedSession() {},
       unregisterManagedSession() {},
       unregisterMcp() {},
-      async callBridge(method: string, params: { prompt?: string; text?: string; offset?: number; statOnly?: boolean;
+      async callBridge(method: string, params: { asUser?: boolean; text?: string; offset?: number; statOnly?: boolean;
         turnInput?: AntigravityTurnInput; turnPayload: string; turnInputSeen: boolean; payload: string; allowIncomplete?: boolean }) {
         if (method === "conversation.get") return { state: { runState: "RUN_STATE_IDLE" } };
         if (method === "conversation.nativeTranscriptCursor") return undefined;
-        if (method === "conversation.create" || method === "conversation.send") {
-          const input = method === "conversation.create" ? { type: "USER_INPUT", content: params.prompt }
+        if (method === "conversation.create") return { conversationId: nativeId };
+        if (method === "conversation.send") {
+          const input = params.asUser ? { type: "USER_INPUT", content: params.text }
             : { type: "SYSTEM_MESSAGE", content: `<SYSTEM_MESSAGE>\n[Message] source=test content=${params.text}\n</SYSTEM_MESSAGE>` };
           const rows = [input, ...(example.partial ? [example.partial] : []), example.error]
             .map((row, step_index) => ({ ...row, step_index }));
@@ -573,9 +580,10 @@ test("Antigravity warns once when ask_question stalls and cleans up on completio
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   let content = "", runState = "RUN_STATE_RUNNING";
   let afterWarningPoll: (() => void) | undefined;
-  const host = { connected: true, registerMcp() {}, unregisterMcp() {}, untrackMcpProxy() {},
+  const host = { connected: true, supportsUserInput: true, registerMcp() {}, unregisterMcp() {}, untrackMcpProxy() {},
     async callBridge(method: string, params: { offset: number; turnInput: AntigravityTurnInput; turnPayload: string; turnInputSeen: boolean }) {
       if (method === "conversation.create") return { conversationId: "c1" };
+      if (method === "conversation.send") return { submitted: true };
       if (method === "conversation.get") return { state: { runState } };
       if (method === "conversation.turnEvidence") return {};
       await writeFile(file, content);
@@ -619,15 +627,15 @@ function deferred<T>() {
 }
 
 for (const action of ["new", "resume"]) {
-  test(`Antigravity interrupts a pending ${action} submission without binding its late response`, { timeout: 5_000 }, async t => {
+  test(`Antigravity ignores a late ${action} response after the caller aborts`, { timeout: 5_000 }, async t => {
     const original = deferred<{ conversationId: string; submitted: boolean }>();
     const posted = deferred<void>(), polling = deferred<void>();
     const calls: string[] = [];
     const host = { connected: true, registerManagedSession() {}, unregisterManagedSession() {},
-      async callBridge(method: string, params: { prompt?: string; text?: string; statOnly?: boolean }) {
+      async callBridge(method: string, params: { text?: string; statOnly?: boolean }) {
         if (method === "conversation.create" || method === "conversation.send") {
           calls.push(method);
-          if ((params.prompt ?? params.text) === "first") {
+          if (calls.length === 1) {
             posted.resolve();
             return original.promise;
           }
@@ -643,21 +651,22 @@ for (const action of ["new", "resume"]) {
     t.after(() => session.close());
     const bound: string[] = [];
     session.onNativeSession(id => bound.push(id));
-    const first = assert.rejects(session.send("first"), {
-      code: "UNAVAILABLE", details: { code: "DELIVERY_UNCONFIRMED", deliveryUncertain: true },
-    });
+    const abortFirst = new AbortController(), abortNext = new AbortController();
+    const first = assert.rejects(session.send("first", { signal: abortFirst.signal }), { name: "AbortError" });
     await posted.promise;
-    await session.interrupt();
+    abortFirst.abort();
     await first;
-    const next = session.send("next");
+    const next = assert.rejects(session.send("next", { signal: abortNext.signal }), { name: "AbortError" });
     await polling.promise;
     if (action === "new") original.resolve({ conversationId: "late", submitted: true });
     else original.reject(new Error("old bridge reply"));
-    await session.interrupt();
-    assert.equal((await next).accepted, true);
+    abortNext.abort();
+    await next;
     assert.equal(session.nativeSessionId, action === "new" ? "next" : "resumed");
     assert.deepEqual(bound, action === "new" ? ["next"] : []);
-    assert.deepEqual(calls, new Array(2).fill(action === "new" ? "conversation.create" : "conversation.send"));
+    assert.deepEqual(calls, action === "new"
+      ? ["conversation.create", "conversation.create", "conversation.send"]
+      : ["conversation.send", "conversation.send"]);
   });
 }
 
@@ -679,9 +688,10 @@ test("Antigravity preserves NOT_SENT before submission and on explicit refusal",
   const session = new AntigravityDesktopSession(host, "resumed", undefined, undefined, 60_000);
   t.after(() => session.close());
   const notSent = { code: "UNAVAILABLE", details: { code: "NOT_SENT" } };
-  const first = assert.rejects(session.send("first"), notSent);
+  const controller = new AbortController();
+  const first = assert.rejects(session.send("first", { signal: controller.signal }), { name: "AbortError" });
   await reading.promise;
-  await session.interrupt();
+  controller.abort();
   await first;
   assert.equal(submit.mock.callCount(), 0);
   cursor.resolve({ size: 0 });
@@ -713,19 +723,20 @@ test("Antigravity drops a steer whose turn ended while its transcript cursor was
   } as unknown as AntigravityBridgeHost;
   const session = new AntigravityDesktopSession(host, "resumed", undefined, undefined, 1);
   t.after(() => session.close());
-  const first = session.send("first");
+  const abortFirst = new AbortController(), abortNext = new AbortController();
+  const first = assert.rejects(session.send("first", { signal: abortFirst.signal }), { name: "AbortError" });
   await firstPoll.promise;
   const stale = session.steer("old steer");
   await steering.promise;
-  await session.interrupt();
-  assert.equal((await first).accepted, true);
-  const next = session.send("next");
+  abortFirst.abort();
+  await first;
+  const next = assert.rejects(session.send("next", { signal: abortNext.signal }), { name: "AbortError" });
   await nextPoll.promise;
   cursor.resolve({ size: 0 });
   assert.deepEqual(await stale, { accepted: false, outcome: "not-sent", reason: "STEER_TURN_ENDED" });
   assert.deepEqual(submitted, ["first", "next"]);
-  await session.interrupt();
-  assert.equal((await next).accepted, true);
+  abortNext.abort();
+  await next;
 });
 
 test("a native steer can take over a live send before its final reply", { timeout: 5_000 }, async t => {
@@ -1153,21 +1164,20 @@ async function activeCallbackFixture(t: TestContext, output: string, resumed = f
   const desktop = { runState: "RUN_STATE_IDLE", beforePoll: async () => {}, beforeRead: (_offset?: number) => {} };
   const host = {
     connected: true,
+    supportsUserInput: true,
     unregisterMcp() {},
     untrackMcpProxy() {},
-    async callBridge(method: string, params: { prompt?: string; text?: string; offset?: number; statOnly?: boolean;
+    async callBridge(method: string, params: { asUser?: boolean; text?: string; offset?: number; statOnly?: boolean;
       turnInput?: AntigravityTurnInput; turnPayload?: string; turnInputSeen?: boolean; turnSteerPayloads?: string[] }) {
       if (method === "conversation.get") {
         await desktop.beforePoll();
         return { state: { runState: desktop.runState } };
       }
-      if (method === "conversation.create") {
-        await appendFile(file, jsonl([{ type: "USER_INPUT", content: params.prompt }]) + output);
-        return { conversationId };
-      }
+      if (method === "conversation.create") return { conversationId };
       if (method === "conversation.send") {
-        await appendFile(file, jsonl([{ type: "SYSTEM_MESSAGE",
-          content: `<SYSTEM_MESSAGE>\n[Message] sender=system priority=MESSAGE_PRIORITY_HIGH content=${params.text}\n</SYSTEM_MESSAGE>` }]) + output);
+        const input = params.asUser ? { type: "USER_INPUT", content: params.text } : { type: "SYSTEM_MESSAGE",
+          content: `<SYSTEM_MESSAGE>\n[Message] sender=system priority=MESSAGE_PRIORITY_HIGH content=${params.text}\n</SYSTEM_MESSAGE>` };
+        await appendFile(file, jsonl([input]) + output);
         return { submitted: true };
       }
       if (method === "conversation.nativeTranscriptCursor" || method === "conversation.turnEvidence") return {};
@@ -1309,12 +1319,13 @@ async function checkDelayedTurnCompletion(t: TestContext, concurrentSteer: boole
   let captured = false, sends = 0, doneWritten = false;
   const completions: [number, boolean, boolean, string | undefined][] = [];
   t.mock.method(Date, "now", () => elapsed);
-  const host = { connected: true, unregisterMcp() {},
-    async callBridge(method: string, params: { prompt?: string; offset?: number; turnInput?: AntigravityTurnInput;
+  const host = { connected: true, supportsUserInput: true, unregisterMcp() {},
+    async callBridge(method: string, params: { asUser?: boolean; text?: string; offset?: number; turnInput?: AntigravityTurnInput;
       turnPayload: string; turnInputSeen: boolean }) {
-      if (method === "conversation.create") {
-        await writeFile(file, jsonl([{ type: "USER_INPUT", content: params.prompt }]));
-        return { conversationId };
+      if (method === "conversation.create") return { conversationId };
+      if (method === "conversation.send" && params.asUser) {
+        await writeFile(file, jsonl([{ type: "USER_INPUT", content: params.text }]));
+        return { submitted: true };
       }
       if (method === "conversation.get") {
         if (elapsed === 0) elapsed = 250;

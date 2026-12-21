@@ -169,6 +169,13 @@ const handlers = {
     const send = (turnId, payload, type = "turn.completed") => console.log(JSON.stringify({
       method: "session/event", params: { sessionId, turnId, type, payload }
     }));
+    if (content === "prompt failed early") {
+      const notify = (params) => console.log(JSON.stringify({ method: "state.updated",
+        params: { sessionId, scope: "session", reason: "prompt_failed", ...params } }));
+      notify({ inputId: "previous-input", turnId: "old", revision: 3 });
+      notify({ turnId: "new", revision: 2 });
+      return { accepted: true, sessionId, stateRevision: 1 };
+    }
     if (content === "meter failed") {
       send("current", { inputId }, "turn.started");
       const request = (type, requestId, spanId, usage) =>
@@ -213,6 +220,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         responseIds: ["billed"], inputTokens: 17, outputTokens: 4, totalTokens: 21 } });
     assert.deepEqual(failed, [{ type: "turn-failed", messageId: "meter", nativeSessionId: "fresh",
       nativeTurnId: "current", error: interrupted.error, turnUsage: interrupted.turnUsage }]);
+    const early = await fresh.send("prompt failed early", { signal: AbortSignal.timeout(2_000) });
+    assert.deepEqual([early.complete, early.nativeTurnId, early.error],
+      [false, "new", "ZCode app-server reported that the prompt failed."]);
   } finally { await fresh.close(); }
   for (const nativeSessionId of ["old-build", "already-yolo"]) {
     const session = await adapter.openSession({ ...resume, nativeSessionId });
