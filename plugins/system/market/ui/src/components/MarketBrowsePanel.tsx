@@ -3,6 +3,7 @@ import type { ScenarioRef } from "@hikoo-core/ai-law-contracts";
 import { AvatarBadge, Button, marketPin, nextSelectionAfterCatalogRefresh, resolveAvatarSrc, usePaperToast, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketAdoptedCopy, MarketCatalogView, MarketPin, PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
+import { findDiscoverBrowseTarget } from "../market-intent.js";
 import { formatGroupLeadFact } from "../market-validation.js";
 import {
   mergeDiscoverCatalog,
@@ -111,9 +112,16 @@ export interface PublishLaunchRequest {
   onOfflineExport?: () => void;
 }
 
+export interface BrowseFocusRequest {
+  itemId: string;
+  seq: number;
+}
+
 interface Props {
   active: boolean;
   selection: MarketSelection | null;
+  browseFocus?: BrowseFocusRequest | null;
+  inventoryLoaded?: boolean;
   onSelect: (pin: MarketPin, options?: { source?: "user" | "refresh" }) => void;
   onClear: (options?: { source?: "user" | "refresh" }) => void;
   onBusy: (busy: boolean) => void;
@@ -146,6 +154,8 @@ function catalogSignature(catalog?: MarketCatalogView): string {
 export function MarketBrowsePanel({
   active,
   selection,
+  browseFocus,
+  inventoryLoaded = true,
   onSelect,
   onClear,
   onBusy,
@@ -185,6 +195,7 @@ export function MarketBrowsePanel({
   const [dirty, setDirty] = useState(false);
   const request = useRef(0);
   const runtimeSeq = useRef(0);
+  const consumedBrowseFocusSeqRef = useRef(0);
   const catalogRef = useRef<MarketCatalogView | undefined>(undefined);
   const browseHistoryRef = useRef(browseHistory);
   browseHistoryRef.current = browseHistory;
@@ -380,6 +391,9 @@ export function MarketBrowsePanel({
     return item && marketPin(item);
   };
   const handleOpenRow = useCallback((item: DiscoverCatalogRow) => {
+    if (browseFocus) {
+      consumedBrowseFocusSeqRef.current = Math.max(consumedBrowseFocusSeqRef.current, browseFocus.seq);
+    }
     setBrowseHistory([]);
     if (item.originKind === "runtime" && item.runtimePlugin) {
       followLatestRef.current = false;
@@ -390,7 +404,7 @@ export function MarketBrowsePanel({
     setRuntimeSelection(null);
     followLatestRef.current = true;
     onSelect(marketPin(item), { source: "user" });
-  }, [onClear, onSelect]);
+  }, [browseFocus, onClear, onSelect]);
   const handleSelectVersion = useCallback((nextPin: MarketPin) => {
     followLatestRef.current = Boolean(
       catalogRef.current?.items.some(
@@ -450,11 +464,29 @@ export function MarketBrowsePanel({
     onSelect(entry.pin, { source: "user" });
   }, [onSelect]);
   const handleClearSelection = useCallback(() => {
+    if (browseFocus) {
+      consumedBrowseFocusSeqRef.current = Math.max(consumedBrowseFocusSeqRef.current, browseFocus.seq);
+    }
     followLatestRef.current = false;
     setBrowseHistory([]);
     setRuntimeSelection(null);
     onClear();
-  }, [onClear]);
+  }, [browseFocus, onClear]);
+
+  const catalogSettled = Boolean(catalog || loadError);
+  useEffect(() => {
+    if (!browseFocus || browseFocus.seq <= consumedBrowseFocusSeqRef.current) return;
+    if (busy || activePublication) return;
+    const matched = findDiscoverBrowseTarget(mergedCatalog?.items, browseFocus.itemId);
+    if (matched) {
+      consumedBrowseFocusSeqRef.current = browseFocus.seq;
+      handleOpenRow(matched);
+      return;
+    }
+    if (catalogSettled && inventoryLoaded) {
+      consumedBrowseFocusSeqRef.current = browseFocus.seq;
+    }
+  }, [activePublication, browseFocus, busy, catalogSettled, handleOpenRow, inventoryLoaded, mergedCatalog]);
 
   const selectedRuntimePlugin = useMemo(() => {
     if (!runtimeSelection) return undefined;

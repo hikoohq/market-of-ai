@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { marketHashFocus, readInstalledFocus, readMarketIntent } from "../src/market-intent.ts";
+import { findDiscoverBrowseTarget, marketHashFocus, readBrowseFocus, readInstalledFocus, readMarketIntent } from "../src/market-intent.ts";
 import { marketFilters, filterMarketItems, marketPin } from "../src/market-model.ts";
 
 const pin = { id: "group-templates/solo-assistant-studio", version: "1.0.0", commit: "fd254a04ec9ed90aac806a6300038544fb2b52ed" };
@@ -60,4 +60,35 @@ test("readInstalledFocus recognizes tab=installed|adopted with itemId and legacy
   });
   assert.equal(readInstalledFocus({ pageId: "market", tab: "market" }), null);
   assert.equal(readInstalledFocus({ pageId: "plugin-hikoo-path-of-ai", tab: "installed" }), null);
+});
+
+test("readBrowseFocus handles discover itemId deep-link without install-link error and matches native or runtime rows", () => {
+  const browsePayload = { pageId: "market", tab: "market", itemId: "hikoo.channel-telegram" };
+  assert.deepEqual(readBrowseFocus(browsePayload), { itemId: "hikoo.channel-telegram" });
+  assert.deepEqual(readMarketIntent(browsePayload), { key: null });
+  assert.deepEqual(
+    readBrowseFocus(marketHashFocus("#embedded?pageId=market&tab=market&itemId=hikoo.channel-discord")),
+    { itemId: "hikoo.channel-discord" },
+  );
+  assert.equal(readBrowseFocus(focus), null);
+  assert.equal(readBrowseFocus({ pageId: "market", tab: "installed", itemId: "hikoo.channel-telegram" }), null);
+
+  const onlineRow = {
+    id: "channels/telegram",
+    nativePluginId: "hikoo.channel-telegram",
+    runtimePlugin: { id: "hikoo.channel-telegram" },
+  };
+  const standaloneRow = {
+    id: "runtime:hikoo.channel-discord",
+    nativePluginId: "hikoo.channel-discord",
+    runtimePlugin: { id: "hikoo.channel-discord" },
+  };
+  const rows = [onlineRow, standaloneRow];
+  assert.equal(findDiscoverBrowseTarget(rows, "hikoo.channel-telegram"), onlineRow);
+  assert.equal(findDiscoverBrowseTarget(rows, "runtime:hikoo.channel-telegram"), onlineRow);
+  assert.equal(findDiscoverBrowseTarget(rows, "channels/telegram"), onlineRow);
+  assert.equal(findDiscoverBrowseTarget(rows, "hikoo.channel-discord"), standaloneRow);
+  assert.equal(findDiscoverBrowseTarget(rows, "runtime:hikoo.channel-discord"), standaloneRow);
+  assert.equal(findDiscoverBrowseTarget(rows, "runtime:"), undefined);
+  assert.equal(findDiscoverBrowseTarget(rows, "missing"), undefined);
 });

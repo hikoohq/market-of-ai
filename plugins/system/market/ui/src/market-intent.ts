@@ -37,6 +37,17 @@ export interface MarketInstalledFocus {
   itemId?: string;
 }
 
+export interface MarketBrowseFocus {
+  itemId: string;
+  returnPageId?: string;
+}
+
+export interface DiscoverBrowseCandidate {
+  id: string;
+  nativePluginId?: string;
+  runtimePlugin?: { id: string };
+}
+
 export function readInstalledFocus(focus: MarketFocus | null): MarketInstalledFocus | null {
   if (!focus) return null;
   if (focus.pageId === "settings" && focus.tab === "plugins") {
@@ -47,10 +58,35 @@ export function readInstalledFocus(focus: MarketFocus | null): MarketInstalledFo
   return focus.itemId ? { itemId: focus.itemId } : {};
 }
 
+export function readBrowseFocus(focus: MarketFocus | null): MarketBrowseFocus | null {
+  if (focus?.tab !== "market" || (focus.pageId && !MARKET_INTENT_PAGES.has(focus.pageId))) return null;
+  const itemId = focus.itemId?.trim();
+  if (!itemId || focus.intentId || focus.intentVersion || focus.intentCommit) return null;
+  return { itemId, ...(focus.returnPageId ? { returnPageId: focus.returnPageId } : {}) };
+}
+
+export function findDiscoverBrowseTarget<T extends DiscoverBrowseCandidate>(
+  items: readonly T[] | undefined,
+  itemId: string | undefined,
+): T | undefined {
+  const needle = itemId?.trim();
+  if (!needle || !items?.length) return undefined;
+  const runtimePrefix = "runtime:";
+  const runtimeTargetId = needle.startsWith(runtimePrefix) ? needle.slice(runtimePrefix.length).trim() : needle;
+  if (!runtimeTargetId) return undefined;
+  const runtimeRow = `${runtimePrefix}${runtimeTargetId}`;
+  return (
+    items.find((row) => row.id === needle) ??
+    items.find((row) => row.nativePluginId === runtimeTargetId || row.runtimePlugin?.id === runtimeTargetId) ??
+    items.find((row) => row.id === runtimeRow)
+  );
+}
+
 export function readMarketIntent(focus: MarketFocus | null): MarketIntent | null {
   if (focus?.tab !== "market" || (focus.pageId && !MARKET_INTENT_PAGES.has(focus.pageId))) return null;
   const { itemId, intentVersion, intentCommit, intentId, returnPageId } = focus;
   if (!intentId && !itemId && !intentVersion && !intentCommit) return { key: null };
+  if (readBrowseFocus(focus)) return { key: null };
   const returnMeta = returnPageId ? { returnPageId } : {};
   const key = intentId || JSON.stringify([itemId, intentVersion, intentCommit]);
   if (!itemId || !intentVersion || !intentCommit) {

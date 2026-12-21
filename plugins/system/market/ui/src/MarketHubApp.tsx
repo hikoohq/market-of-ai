@@ -3,9 +3,9 @@ import { normalizeScenarioRef, type ShellFocusPayload } from "@hikoo-core/ai-law
 import { Button, PaperSegmented, PaperToastProvider, StatusBadge, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketCatalogItem, MarketCatalogView } from "@hikoo-plugins/system-shared/browser";
 import { pt } from "./i18n.js";
-import { clearConsumedHashFocus, marketHashFocus, readInstalledFocus } from "./market-intent.js";
+import { clearConsumedHashFocus, marketHashFocus, readBrowseFocus, readInstalledFocus } from "./market-intent.js";
 import { MarketAdopted, type InstalledFocusRequest } from "./components/MarketAdopted.js";
-import { MarketBrowsePanel, type PublishLaunchRequest } from "./components/MarketBrowsePanel.js";
+import { MarketBrowsePanel, type BrowseFocusRequest, type PublishLaunchRequest } from "./components/MarketBrowsePanel.js";
 import type { MarketPublicationMode } from "./components/MarketPublicationPanel.js";
 import { useMarketAdopted } from "./useMarketAdopted.js";
 import { useMarketNavigation } from "./useMarketNavigation.js";
@@ -58,12 +58,29 @@ function initialPublishRequest(
   return null;
 }
 
-function initialInstalledState(): { view: MarketSubView; focus: InstalledFocusRequest | null } {
-  const installed = readInstalledFocus(marketHashFocus(window.location.hash));
+function initialFocusState(): {
+  view: MarketSubView;
+  installedFocus: InstalledFocusRequest | null;
+  browseFocus: BrowseFocusRequest | null;
+} {
+  const focus = marketHashFocus(window.location.hash);
+  const installed = readInstalledFocus(focus);
   if (installed) {
-    return { view: "installed", focus: installed.itemId ? { itemId: installed.itemId, seq: 1 } : null };
+    return {
+      view: "installed",
+      installedFocus: installed.itemId ? { itemId: installed.itemId, seq: 1 } : null,
+      browseFocus: null,
+    };
   }
-  return { view: "browse", focus: null };
+  const browse = readBrowseFocus(focus);
+  if (browse) {
+    return {
+      view: "browse",
+      installedFocus: null,
+      browseFocus: { itemId: browse.itemId, seq: 1 },
+    };
+  }
+  return { view: "browse", installedFocus: null, browseFocus: null };
 }
 
 export function MarketHubApp() {
@@ -82,9 +99,10 @@ function MarketHubAppInner() {
     void bridge.invoke("shell.navigate", { pageId }).catch(() => {});
   }, [bridge]);
 
-  const initial = useMemo(() => initialInstalledState(), []);
+  const initial = useMemo(() => initialFocusState(), []);
   const [marketView, setMarketView] = useState<MarketSubView>(initial.view);
-  const [installedFocus, setInstalledFocus] = useState<InstalledFocusRequest | null>(initial.focus);
+  const [installedFocus, setInstalledFocus] = useState<InstalledFocusRequest | null>(initial.installedFocus);
+  const [browseFocus, setBrowseFocus] = useState<BrowseFocusRequest | null>(initial.browseFocus);
   const [adoptedBusy, setAdoptedBusy] = useState(false);
   const [platformOrigin, setPlatformOrigin] = useState(DEFAULT_PLATFORM_ORIGIN);
   const [catalogItems, setCatalogItems] = useState<MarketCatalogItem[]>([]);
@@ -149,6 +167,13 @@ function MarketHubAppInner() {
     setMarketView("browse");
   }, []);
 
+  const openBrowseItem = useCallback((itemId: string) => {
+    setMarketView("browse");
+    setPublishRequest(null);
+    setBrowseFocus({ itemId: itemId.trim(), seq: ++focusSeqRef.current });
+    void reloadInventory();
+  }, [reloadInventory]);
+
   const openInstalled = useCallback((itemId?: string) => {
     setMarketView("installed");
     if (itemId && itemId.trim()) {
@@ -172,6 +197,11 @@ function MarketHubAppInner() {
       openInstalled(installedTarget.itemId);
       return;
     }
+    const browseTarget = readBrowseFocus(payload);
+    if (browseTarget) {
+      openBrowseItem(browseTarget.itemId);
+      return;
+    }
     if (payload.tab === "publish" || payload.tab === "market" || payload.intentId || payload.action === "publish") {
       setMarketView("browse");
       if (payload.tab === "publish" || (payload.action === "publish" && payload.itemId)) {
@@ -186,7 +216,7 @@ function MarketHubAppInner() {
         });
       }
     }
-  }, [navigateBack, openInstalled]);
+  }, [navigateBack, openBrowseItem, openInstalled]);
 
   useUiEvent("shell.focus", (raw) => {
     if (raw && typeof raw === "object") {
@@ -196,7 +226,7 @@ function MarketHubAppInner() {
 
   useEffect(() => {
     const hashFocus = marketHashFocus(window.location.hash);
-    if (hashFocus?.intentId || readInstalledFocus(hashFocus)) {
+    if (hashFocus?.intentId || readInstalledFocus(hashFocus) || readBrowseFocus(hashFocus)) {
       const cleaned = clearConsumedHashFocus(window.location.hash);
       if (cleaned !== window.location.hash) {
         window.history.replaceState(null, "", cleaned || window.location.pathname + window.location.search);
@@ -330,6 +360,8 @@ function MarketHubAppInner() {
             <MarketBrowsePanel
               active={marketView === "browse"}
               {...marketNavigation}
+              browseFocus={browseFocus}
+              inventoryLoaded={pluginInventory.loaded}
               publishRequest={publishRequest}
               onClearPublishRequest={() => setPublishRequest(null)}
               externalRefreshSeq={browseRefreshSeq}
