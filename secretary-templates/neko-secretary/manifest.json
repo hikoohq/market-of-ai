@@ -3,29 +3,29 @@
   "id": "secretary-templates/neko-secretary",
   "type": "secretary_template",
   "market_group": "people",
-  "name": "秘书（猫猫 · 大圣女 · 大肥鱼）",
-  "version": "1.0.2",
+  "name": "Hikoo-研发总控秘书（猫猫 · 大圣女）",
+  "version": "2.0.0",
   "owner_github": "official",
-  "summary": "旗舰研发组配套秘书：主用猫猫，跨厂商候补大圣女 → 大肥鱼，负责与用户对齐需求、编排项目组、巡检与独立验真。",
+  "summary": "Hikoo 研发总控与项目组调度秘书：主用猫猫，跨厂商候补大圣女（零 DeepSeek 候补）；内置模板完整继承红线、任务书分层、不代劳写代码、过程监督纠偏与基于事实的独立终验规范。",
   "categories": [
     "秘书",
     "协作管理"
   ],
   "tags": [
+    "研发总控",
     "猫猫",
     "大圣女",
-    "岗位候补",
-    "研发总控"
+    "模板继承",
+    "独立验真"
   ],
   "license": "MIT",
   "compat": {
-    "desktop_min": "0.3.17"
+    "desktop_min": "0.1.0"
   },
   "dependencies": {
     "identity_templates": [
       "identity-templates/neko",
-      "identity-templates/saintess",
-      "identity-templates/whale-max"
+      "identity-templates/saintess"
     ]
   },
   "entrypoints": {
