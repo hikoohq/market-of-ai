@@ -732,9 +732,11 @@ export class ClaudeStreamSession implements HarnessSession {
     if (!messageId) return;
     const subtype = asString(msg.subtype);
     const isError = msg.is_error === true || (subtype !== null && subtype !== "success");
+    const isInterrupted = isError && Boolean(asString(msg.terminal_reason)?.startsWith("aborted_"));
     const allowIncomplete = isError || idSet.size > 1;
     const evidence = messageId === activeId
       ? this.turnStream.terminalEvidence(msg, { allowIncomplete }) : {};
+    const streamedText = isInterrupted && messageId === activeId ? this.turnStream.text : undefined;
     if (messageId === activeId || !this.isBusy()) this.turnStream.reset();
 
     const settledTurn = matchesPending ? pending : null;
@@ -742,12 +744,13 @@ export class ClaudeStreamSession implements HarnessSession {
     if (!settledTurn) this.followUp = { text: "", prevMetrics: this.lastMetrics };
 
     const resultText = typeof msg.result === "string" ? msg.result.trim() : "";
-    const text = (settledTurn?.text || followUpBuffer?.text) || resultText;
+    const assistantText = settledTurn?.text || followUpBuffer?.text;
+    const text = isInterrupted ? streamedText || assistantText : assistantText || resultText;
     const turnModel = settledTurn?.servedModel ?? followUpBuffer?.servedModel;
     const servedModel = turnModel ?? this.servedModel;
     const observedModel = allowIncomplete ? undefined : turnModel;
     const errorText = !isError ? undefined
-      : asString(msg.terminal_reason)?.startsWith("aborted_") ? "Turn interrupted."
+      : isInterrupted ? "Turn interrupted."
       : resultText || subtype || "Claude Code turn failed.";
     if (!this.isGateway && errorText) {
       const quota = this.quota.consumeRateLimitError(msg, errorText);
@@ -816,7 +819,7 @@ export class ClaudeStreamSession implements HarnessSession {
       accepted: true,
       complete: !isError,
       ...evidence,
-      ...(text && !isError ? { text } : {}),
+      ...(text && (!isError || isInterrupted) ? { text } : {}),
       ...(servedModel ? { servedModel } : {}),
       ...(observedModel ? { observedModel } : {}),
       ...(errorText ? { error: errorText } : this.lastMetrics ? { metrics: this.lastMetrics } : {}),

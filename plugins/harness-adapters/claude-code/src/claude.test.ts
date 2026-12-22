@@ -19,6 +19,52 @@ async function temporary(t: TestContext) {
   return root;
 }
 
+test("Claude reuses an empty resumed UUID as a new session and resumes saved account transcripts", async t => {
+  const cwd = await temporary(t), adapter = new ClaudeCodeAdapter(), nativeSessionId = "12345678-abcd-4321-9876-123456789abc";
+  const configDir = join(cwd, "profile"), stateDir = join(cwd, "history");
+  const environment = { homeDir: cwd, configDir, stateDir, accountDir: join(cwd, "account") };
+  const options = { entryPath: process.execPath, cwd, action: "resume" as const, nativeSessionId, environment };
+  const empty = await adapter.prepareLaunch(options);
+  assert.equal(flag(empty.args, "--session-id"), nativeSessionId);
+  assert.equal(flag(empty.args, "--resume"), undefined);
+  const alias = await adapter.prepareLaunch({ ...options, nativeSessionId: "missing-alias" });
+  assert.match(flag(alias.args, "--session-id") ?? "", /^[\da-f-]{36}$/i);
+  const emptyTui = await adapter.prepareTuiLaunch({ options });
+  assert.equal(flag(emptyTui.args, "--session-id"), nativeSessionId);
+
+  const project = join("projects", "sample"), filename = nativeSessionId + ".jsonl";
+  await mkdir(join(stateDir, project), { recursive: true });
+  await writeFile(join(stateDir, project, filename), "{}\n");
+  const saved = await adapter.prepareLaunch(options);
+  assert.equal(flag(saved.args, "--resume"), nativeSessionId);
+  assert.equal(flag(saved.args, "--session-id"), undefined);
+  const savedTui = await adapter.prepareTuiLaunch({ options });
+  assert.equal(flag(savedTui.args, "--resume"), nativeSessionId);
+  assert.equal(await readFile(join(configDir, project, filename), "utf8"), "{}\n");
+});
+
+test("an interrupted Claude result preserves the text already streamed", async t => {
+  const cwd = await temporary(t), entryPath = join(cwd, "interrupted-cli");
+  await writeFile(entryPath, `#!${process.execPath}
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const frame = JSON.parse(line);
+  if (frame.type !== "user") return;
+  if (frame.message.content[0].text === "Begin") {
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Partial " } } }));
+    console.log(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "reply" } } }));
+  }
+  console.log(JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true,
+    terminal_reason: "aborted_by_user", session_id: frame.session_id, result: "Turn interrupted." }));
+});
+`, { mode: 0o755 });
+  const session = await new ClaudeCodeAdapter().openSession({ entryPath, cwd, action: "new", environment: { configDir: cwd, homeDir: cwd } });
+  try {
+    const { complete, error, text } = await session.send("Begin");
+    assert.deepEqual({ complete, error, text }, { complete: false, error: "Turn interrupted.", text: "Partial reply" });
+    assert.equal((await session.send("Interrupt before streaming")).text, undefined);
+  } finally { await session.close(); }
+});
+
 test("Claude forwards a discovered skill in stream-json user content", async t => {
   const cwd = await temporary(t), adapter = new ClaudeCodeAdapter();
   const entryPath = join(cwd, "stream-fixture");

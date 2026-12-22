@@ -388,6 +388,8 @@ export class ClaudeTurnStream {
     this.questionWatch = new BlockingQuestionWatchdog(emit, "Claude Code", questionWarnDelayMs);
   }
 
+  get text(): string { return this.streamedText; }
+
   reset(): void {
     this.streamedText = "";
     this.nextTextBlock = false;
@@ -642,6 +644,12 @@ export async function findClaudeTranscriptFile(configDir: string, nativeSessionI
   const filename = checkNativeSessionId(nativeSessionId) + ".jsonl";
   const source = await transcriptFile(configDir, filename) ?? (historyDir ? await transcriptFile(historyDir, filename) : undefined);
   return source?.file ?? null;
+}
+
+export async function claudeSessionTarget(configDir: string, nativeSessionId?: string, historyDir?: string) {
+  const resume = Boolean(nativeSessionId && await findClaudeTranscriptFile(configDir, nativeSessionId, historyDir));
+  const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  return { resume, nativeSessionId: nativeSessionId && (resume || uuid.test(nativeSessionId)) ? nativeSessionId : randomUUID() };
 }
 
 async function copyTranscript(root: string, source: { file: string; info: Stats }) {

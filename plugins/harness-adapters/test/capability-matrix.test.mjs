@@ -107,6 +107,7 @@ test("repository capability-matrix.json passes validation and covers all adapter
 test("runtime create*Adapter() factories stay in exact parity with capability-matrix.json", async () => {
   const matrix = JSON.parse(await readFile(path.join(REPO_ROOT, MATRIX_RELATIVE_PATH), "utf8"));
   const discovered = discoverHarnessAdapters(REPO_ROOT);
+  const externalBoundary = new Set(["codex", "claude-code", "qwen-code", "opencode"]);
 
   for (const { slug, dir, manifestPath } of discovered) {
     const entry = matrix.adapters[slug];
@@ -120,6 +121,10 @@ test("runtime create*Adapter() factories stay in exact parity with capability-ma
     const adapter = factories[0][1]();
     try {
       assert.equal(adapter.targetId, entry.targetId, `${slug}: targetId mismatch`);
+      if (externalBoundary.has(slug) || slug === "antigravity-cli" || slug === "gemini-cli") {
+        assert.equal(Boolean(adapter.capabilities.workspaceSandboxLaunch), externalBoundary.has(slug), `${slug}: workspace launcher`);
+        assert.deepEqual(adapter.capabilities.permissionModes, ["read-only", "edits", "full-access"], `${slug}: native permissions`);
+      }
       assert.equal(Boolean(adapter.capabilities.mcp), entry.capabilities.mcp, `${slug}: mcp mismatch`);
       assert.equal(Boolean(adapter.capabilities.skills), entry.capabilities.skills, `${slug}: skills mismatch`);
       assert.equal(Boolean(adapter.capabilities.openTui), entry.capabilities.openTui, `${slug}: openTui mismatch`);

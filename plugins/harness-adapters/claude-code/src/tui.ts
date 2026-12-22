@@ -1,23 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { HarnessSessionOptions, HarnessTuiPrepareOptions, HarnessTuiPreparedLaunch } from "@hikoo-core/ai-law-contracts";
 import { ensureDir } from "@hikoo-core/ai-tide-core";
 import { createTuiTempDir, prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
 import { claudeLaunchContext } from "./artifacts.js";
-
-const missing = (error: NodeJS.ErrnoException) => {
-  if (error.code !== "ENOENT") throw error;
-};
-
-async function hasClaudeTranscript(configDir: string, nativeSessionId: string) {
-  // Follow the adapter's projects/<encoded-directory>/<id>.jsonl lookup.
-  const projects = join(configDir, "projects");
-  for (const entry of await readdir(projects, { withFileTypes: true }).catch(error => { missing(error); return []; })) {
-    if (entry.isDirectory() && (await lstat(join(projects, entry.name, nativeSessionId + ".jsonl")).catch(missing))?.isFile()) return true;
-  }
-  return false;
-}
+import { claudeSessionTarget, restoreClaudeHistory } from "./transcript.js";
 
 async function mountClaudeTools(args: string[], dir: string, options: HarnessSessionOptions) {
   if (options.mcpServers?.length) {
@@ -52,8 +39,10 @@ export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions)
   env.CLAUDE_CONFIG_DIR = configDir;
   if (spec?.env?.TMPDIR && spec.env.TMPDIR === spec.env.TMP && spec.env.TMPDIR === spec.env.TEMP)
     env.CLAUDE_CODE_TMPDIR = spec.env.TMPDIR;
-  const nativeSessionId = options.nativeSessionId ?? randomUUID();
-  args.push(await hasClaudeTranscript(configDir, nativeSessionId) ? "--resume" : "--session-id", nativeSessionId);
+  const historyDir = spec?.accountDir ? spec.stateDir : undefined;
+  const { nativeSessionId, resume } = await claudeSessionTarget(configDir, options.nativeSessionId, historyDir);
+  if (resume && historyDir) await restoreClaudeHistory(configDir, historyDir, nativeSessionId);
+  args.push(resume ? "--resume" : "--session-id", nativeSessionId);
   const permissionMode = options.omitTools ? undefined : options.permissionMode;
   if (permissionMode && permissionMode !== "inherit") {
     const mode = { "read-only": "plan", edits: "acceptEdits", "full-access": "bypassPermissions" }[permissionMode];
