@@ -3492,29 +3492,29 @@
       "id": "secretary-templates/neko-secretary",
       "type": "secretary_template",
       "market_group": "people",
-      "name": "秘书（猫猫 · 大圣女 · 大肥鱼）",
-      "version": "1.0.2",
+      "name": "Hikoo-研发总控秘书（猫猫 · 大圣女）",
+      "version": "2.0.0",
       "owner_github": "official",
-      "summary": "旗舰研发组配套秘书：主用猫猫，跨厂商候补大圣女 → 大肥鱼，负责与用户对齐需求、编排项目组、巡检与独立验真。",
+      "summary": "Hikoo 研发总控与项目组调度秘书：主用猫猫，跨厂商候补大圣女（零 DeepSeek 候补）；内置模板完整继承红线、任务书分层、不代劳写代码、过程监督纠偏与基于事实的独立终验规范。",
       "categories": [
         "秘书",
         "协作管理"
       ],
       "tags": [
+        "研发总控",
         "猫猫",
         "大圣女",
-        "岗位候补",
-        "研发总控"
+        "模板继承",
+        "独立验真"
       ],
       "license": "MIT",
       "compat": {
-        "desktop_min": "0.3.17"
+        "desktop_min": "0.1.0"
       },
       "dependencies": {
         "identity_templates": [
           "identity-templates/neko",
-          "identity-templates/saintess",
-          "identity-templates/whale-max"
+          "identity-templates/saintess"
         ]
       },
       "entrypoints": {
@@ -3522,28 +3522,22 @@
         "readme": "readme.md"
       },
       "path": "secretary-templates/neko-secretary",
-      "commit_sha": "1733a1e721b662c5e1ea8690e927ec86d24ce470",
-      "updated_at": "2026-12-17T11:35:45-05:00",
+      "commit_sha": "777c47d8676bc2754578b3dd728d7dc2af722cf3",
+      "updated_at": "2026-12-22T13:05:27-05:00",
       "source": "official",
-      "content_sha256": "85b47d1d9128e2d953a33ec01e397ae6526eed0c4f7796b6676694f5dc9c1711",
+      "content_sha256": "cf50bf8d5d859f35604fd5a12e17278d0c44582ef5364c8c81f58d601fa6e8ab",
       "dependency_lock": [
         {
           "id": "identity-templates/neko",
-          "version": "1.0.1",
-          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
-          "content_sha256": "9cd98cc08d88bbaeb10a5323716bed7080f17121174206f9007eeaa8573d5b13"
+          "version": "1.0.2",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc"
         },
         {
           "id": "identity-templates/saintess",
           "version": "1.0.1",
           "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
           "content_sha256": "fb8d9e1b218456aa47f78d8eac56ce37e7fe7d93b24cdf8872f0a065c927a241"
-        },
-        {
-          "id": "identity-templates/whale-max",
-          "version": "1.0.2",
-          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
-          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
         }
       ]
     },
@@ -7708,6 +7702,31 @@
       "source": "official"
     },
     {
+      "id": "secretary-templates/neko-secretary",
+      "version": "2.0.0",
+      "path": "secretary-templates/neko-secretary",
+      "commit_sha": "777c47d8676bc2754578b3dd728d7dc2af722cf3",
+      "content_sha256": "cf50bf8d5d859f35604fd5a12e17278d0c44582ef5364c8c81f58d601fa6e8ab",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.2",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "fb8d9e1b218456aa47f78d8eac56ce37e7fe7d93b24cdf8872f0a065c927a241"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
       "id": "skills/agent-browser",
       "version": "1.0.0",
       "path": "skills/agent-browser",
@@ -7843,7 +7862,7 @@
     }
   ],
   "rollbacks": [],
-  "catalog_revision": 13,
-  "head_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
-  "generated_at": "2026-12-22T12:55:39-05:00"
+  "catalog_revision": 14,
+  "head_sha": "777c47d8676bc2754578b3dd728d7dc2af722cf3",
+  "generated_at": "2026-12-22T13:05:27-05:00"
 }
