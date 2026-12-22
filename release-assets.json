@@ -3,9 +3,9 @@
   "format": "agora-release-assets-v1",
   "repo": "hikoohq/market-of-ai",
   "scope": "github_release",
-  "head_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
-  "generated_at": "2026-12-22T17:56:40.867Z",
-  "entry_count": 144,
+  "head_sha": "777c47d8676bc2754578b3dd728d7dc2af722cf3",
+  "generated_at": "2026-12-22T18:08:05.060Z",
+  "entry_count": 145,
   "entries": [
     {
       "repo": "hikoohq/market-of-ai",
@@ -6062,6 +6062,57 @@
         "commit_sha": "1733a1e721b662c5e1ea8690e927ec86d24ce470",
         "repo_path": "secretary-templates/neko-secretary/secretary.json",
         "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/1733a1e721b662c5e1ea8690e927ec86d24ce470/secretary-templates/neko-secretary/secretary.json"
+      }
+    },
+    {
+      "repo": "hikoohq/market-of-ai",
+      "id": "secretary-templates/neko-secretary",
+      "type": "secretary_template",
+      "source": "official",
+      "version": "2.0.0",
+      "commit_sha": "777c47d8676bc2754578b3dd728d7dc2af722cf3",
+      "content_sha256": "cf50bf8d5d859f35604fd5a12e17278d0c44582ef5364c8c81f58d601fa6e8ab",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.2",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "fb8d9e1b218456aa47f78d8eac56ce37e7fe7d93b24cdf8872f0a065c927a241"
+        }
+      ],
+      "kind": "native_file",
+      "filename": "secretary.json",
+      "media_type": "application/json",
+      "size": 4621,
+      "sha256": "133fb1afe3725816d4f7929464fc0c349ff4ccc556b7b6ad6bdc821444310b7c",
+      "readme": {
+        "path": "readme.md",
+        "repo_path": "secretary-templates/neko-secretary/readme.md",
+        "mode": "100644",
+        "size": 1420,
+        "sha256": "71260741c6ebd745f0dfd41e79da4357ffa4aed48fd1b6d630ba95273dfe9d73",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/777c47d8676bc2754578b3dd728d7dc2af722cf3/secretary-templates/neko-secretary/readme.md"
+      },
+      "files": [
+        {
+          "path": "secretary.json",
+          "repo_path": "secretary-templates/neko-secretary/secretary.json",
+          "mode": "100644",
+          "size": 4621,
+          "sha256": "133fb1afe3725816d4f7929464fc0c349ff4ccc556b7b6ad6bdc821444310b7c"
+        }
+      ],
+      "github_blob": {
+        "repo": "hikoohq/market-of-ai",
+        "commit_sha": "777c47d8676bc2754578b3dd728d7dc2af722cf3",
+        "repo_path": "secretary-templates/neko-secretary/secretary.json",
+        "raw_url": "https://raw.githubusercontent.com/hikoohq/market-of-ai/777c47d8676bc2754578b3dd728d7dc2af722cf3/secretary-templates/neko-secretary/secretary.json"
       }
     },
     {
