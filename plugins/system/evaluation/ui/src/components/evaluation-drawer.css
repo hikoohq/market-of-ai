@@ -9,7 +9,7 @@
 .eval-drawer-root {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--sp-z-drawer);
   display: flex;
   justify-content: flex-end;
   pointer-events: auto;
@@ -29,14 +29,14 @@
 
 .eval-drawer-panel {
   position: relative;
-  z-index: 1;
+  z-index: var(--sp-z-raised);
   width: min(760px, 88vw);
   min-width: min(520px, 100vw);
   max-width: 100vw;
   height: 100%;
   display: flex;
   flex-direction: column;
-  background-color: var(--paper-surface-deep, #f7f1e6);
+  background-color: var(--paper-surface-deep, var(--sp-paper-deep));
   background-image:
     var(--paper-noise),
     var(--paper-sheet-glow),
@@ -124,15 +124,15 @@
 }
 
 .eval-drawer-dot.is-market {
-  background: #2e8b57;
+  background: var(--sp-tone-ok);
 }
 
 .eval-drawer-dot.is-modified {
-  background: #c77b21;
+  background: var(--sp-tone-waiting);
 }
 
 .eval-drawer-dot.is-local {
-  background: #7b6b5a;
+  background: var(--sp-tone-idle);
 }
 
 .eval-drawer-body {

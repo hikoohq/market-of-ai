@@ -2,10 +2,10 @@
   "manifestVersion": 1,
   "protocolMajor": 1,
   "id": "hikoo.market",
-  "name": "AI 市集 · Market of AI",
+  "name": "插件与市场 · Plugins & Market",
   "version": "0.1.9",
   "kind": "composite",
-  "description": "Market of AI distribution, catalog management, local adoption upgrades, and community publication.",
+  "description": "Plugins & Market distribution, catalog management, local adoption upgrades, and community publication.",
   "privileges": [
     "market",
     "harness",
@@ -236,7 +236,7 @@
   },
   "ui": {
     "entry": "ui/index.html",
-    "title": "AI 市集 · Market of AI",
+    "title": "插件与市场 · Plugins & Market",
     "modes": [
       "embedded"
     ]

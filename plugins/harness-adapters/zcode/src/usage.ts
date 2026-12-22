@@ -1,6 +1,6 @@
 import { basename, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import type { HarnessReadUsageOptions } from "@hikoo-core/ai-law-contracts";
+import type { HarnessReadUsageOptions, HarnessUsageRecord } from "@hikoo-core/ai-law-contracts";
 import { walkFiles } from "@hikoo-core/ai-tide-core";
 import { collectExtraUsageTargets, scanLocalUsage, usageCount, usageId, usageJsonLines, usageObject, usageText, usageTime } from "@hikoo-core/ai-tide-core/adapter";
 import { ZCODE_TARGET_ID } from "./shared.js";
@@ -13,20 +13,23 @@ export async function readZcodeUsage(options: HarnessReadUsageOptions = {}) {
       .flat().filter(path => basename(path).startsWith("model-io-"));
   });
   return scanLocalUsage(ZCODE_TARGET_ID, targets, options, async function* (file, filePath, size, { root }) {
+    const records: { requestId: string; attempt: number; record: Omit<HarnessUsageRecord, "id"> }[] = [];
+    const attempts = new Map<string, { max: number; counts: Map<number, number> }>();
+    const seen = new Set<string>();
     for await (const row of usageJsonLines(file, size)) {
       if (row.type !== "model_io") continue;
       const response = usageObject(row.response);
       const usage = usageObject(response?.usage);
       const model = usageObject(row.model);
-      const id = usageId(root, filePath, row.requestId, String(row.attempt ?? 1));
+      const requestId = usageText(row.requestId)?.trim();
+      const attempt = usageCount(typeof row.attempt === "string" ? Number(row.attempt) : row.attempt) ?? 1;
       const ts = usageTime(row.completedAt ?? row.startedAt);
       const inputTokens = usageCount(usage?.inputTokens);
       const outputTokens = usageCount(usage?.outputTokens);
-      if (!id || !ts || (inputTokens === undefined && outputTokens === undefined)) continue;
+      if (!requestId || !ts || (inputTokens === undefined && outputTokens === undefined)) continue;
       const modelId = usageText(model?.modelId);
       const providerId = usageText(model?.providerId);
-      yield {
-        id,
+      const record = {
         ts, nativeSessionId: usageText(row.sessionId),
         model: modelId,
         upstreamModel: providerId && modelId ? `${providerId}/${modelId}` : undefined,
@@ -37,6 +40,22 @@ export async function readZcodeUsage(options: HarnessReadUsageOptions = {}) {
         cacheWriteTokens: usageCount(usage?.cacheWriteTokens),
         reasoningTokens: usageCount(usage?.reasoningTokens),
       };
+      const receipt = JSON.stringify([requestId, attempt, record]);
+      if (seen.has(receipt)) continue;
+      seen.add(receipt);
+      const group = attempts.get(requestId) ?? { max: attempt, counts: new Map<number, number>() };
+      group.max = Math.max(group.max, attempt);
+      group.counts.set(attempt, (group.counts.get(attempt) ?? 0) + 1);
+      attempts.set(requestId, group);
+      records.push({ requestId, attempt, record });
     }
-  });
+    for (const [index, { requestId, attempt, record }] of records.entries()) {
+      const group = attempts.get(requestId)!;
+      const duplicate = group.counts.get(attempt)! > 1;
+      const responseId = !duplicate && attempt === group.max ? requestId
+        : `${requestId}#attempt-${attempt}${duplicate ? `-${index + 1}` : ""}`;
+      const id = usageId(root, filePath, requestId, String(attempt), ...(duplicate ? [String(index + 1)] : []));
+      if (id) yield { ...record, id, responseId };
+    }
+  }, 4);
 }

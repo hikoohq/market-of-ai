@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 import { type HarnessSessionOptions, type HarnessLaunchPlan } from "@hikoo-core/ai-law-contracts";
 import { ensureDir } from "@hikoo-core/ai-tide-core";
-import { gatewayBaseUrl } from "@hikoo-core/ai-tide-core/adapter";
-import { openCodeGatewayModel, openCodeGatewayModels } from "../launch.js";
+import { effectiveSessionPermissionMode, gatewayBaseUrl } from "@hikoo-core/ai-tide-core/adapter";
+import { openCodeGatewayModel, openCodeGatewayModels, openCodeHostMcpNames } from "../launch.js";
 import { buildOpenCodeMcpConfig } from "../mcp-config.js";
 import { asRecord, MODEL_KEY_ENV, openCodeEnv } from "../shared.js";
 
@@ -34,6 +34,16 @@ export async function prepareOpenCodeV2(options: HarnessSessionOptions): Promise
 
 export function configureOpenCodeV2(options: HarnessSessionOptions, env: Record<string, string>) {
   const config: Record<string, unknown> = {};
+  const permissionMode = effectiveSessionPermissionMode(options);
+  if (permissionMode !== "inherit") {
+    const allowed = permissionMode === "full-access" ? [] : ["read", "glob", "grep", "list"];
+    if (permissionMode === "edits") allowed.push("edit");
+    if (permissionMode !== "full-access") allowed.push(...openCodeHostMcpNames(options).map(name => `${name}_*`));
+    config.permissions = [
+      { action: "*", resource: "*", effect: permissionMode === "full-access" ? "allow" : "deny" },
+      ...allowed.map(action => ({ action, resource: "*", effect: "allow" })),
+    ];
+  }
   const endpoint = options.modelEndpoint;
   const model = openCodeV2Model(options);
   const effort = options.reasoningEffort;

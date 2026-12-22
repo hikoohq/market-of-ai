@@ -7,14 +7,16 @@ import {
   type HarnessTurnEvent, type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
 import {
-  acpCommandsUpdate, buildSessionMetrics, extractAcpPromptUsage, extractAcpUsageUpdate, isConfiguredAcpMcpPermission,
-  mergeSessionMetrics, type AcpUsageUpdate,
+  acpCommandsUpdate, buildSessionMetrics, createActivityWatchdog, DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS,
+  extractAcpPromptUsage, extractAcpUsageUpdate, isConfiguredAcpMcpPermission, mergeSessionMetrics,
+  readAcpPermissionOptions,
+  type AcpUsageUpdate, type ActivityWatchdog,
 } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord, asString, DSH_TARGET_ID } from "./shared.js";
 import type { DshAcpConnection } from "./connection.js";
 import { findDshSessionFile, readDshHistory } from "./history.js";
 import { DshAcpTurn } from "./transcript.js";
-import { completedDshTurn } from "./turn-evidence.js";
+import { completedDshTurn, partialDshTurn } from "./turn-evidence.js";
 import { readDshLogAppend, readDshLogBaseline } from "./turn-log.js";
 
 const METRICS_THROTTLE_MS = 500;
@@ -28,7 +30,9 @@ function stripSpeed(metrics: HarnessSessionMetrics | undefined): HarnessSessionM
 type Turn = {
   messageId: string;
   stream: DshAcpTurn;
-  response?: Promise<Record<string, unknown>>;
+  finished: Promise<void>;
+  response?: Promise<unknown>;
+  watchdog?: ActivityWatchdog;
   collecting: boolean;
   usage: Record<string, unknown>[];
   tools: Record<string, unknown>[];
@@ -80,6 +84,7 @@ export class DshAcpSession implements HarnessSession {
     configuredMcpServers: ReadonlySet<string> = new Set(),
     initialUsage?: AcpUsageUpdate,
     initialCommands?: readonly HarnessNativeCommand[],
+    private readonly idleTimeoutMs = DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS,
   ) {
     this.commands = initialCommands;
     this.updateModel(configOptions);
@@ -90,14 +95,15 @@ export class DshAcpSession implements HarnessSession {
     connection.peer.onNotification("session/update", (params) => {
       if (params.sessionId !== this.nativeSessionId) return;
       const update = asRecord(params.update);
-      if (!update) return;
+      if (!update || !asString(update.sessionUpdate)) return;
+      const turn = this.activeTurn?.collecting ? this.activeTurn : undefined;
+      if (!turn?.cancellation && !this.closing) turn?.watchdog?.touch();
       const commands = acpCommandsUpdate(update);
       if (commands) {
         this.commands = commands;
         this.emit({ type: "commands", commands });
         return;
       }
-      const turn = this.activeTurn?.collecting ? this.activeTurn : undefined;
       if (update.sessionUpdate === "config_option_update") this.updateModel(update.configOptions);
       if (update.sessionUpdate === "usage_update") {
         if (turn && update.used != null) turn.usage.push(update);
@@ -140,20 +146,20 @@ export class DshAcpSession implements HarnessSession {
       turn?.stream.update(update);
     });
     connection.peer.onRequest("session/request_permission", (params) => {
-      const options = Array.isArray(params.options) ? params.options.map(asRecord) : [];
+      if (params.sessionId != null && params.sessionId !== this.nativeSessionId) return { outcome: { outcome: "cancelled" } };
+      const turn = this.activeTurn;
+      const options = readAcpPermissionOptions(params.options);
+      if (!turn?.collecting || turn.cancellation || this.closing || !options.length) return { outcome: { outcome: "cancelled" } };
+      if (params.sessionId === this.nativeSessionId) turn.watchdog?.touch();
       const callId = asString(asRecord(params.toolCall)?.toolCallId);
       const trackedName = callId ? this.toolCallNames.get(callId) : undefined;
       const allowed = isConfiguredAcpMcpPermission(params, configuredMcpServers, trackedName);
-      const choice = options.find((option) => option?.kind === (allowed ? "allow_once" : "reject_once"));
-      const optionId = asString(choice?.optionId);
-      if ((!allowed || !optionId) && this.activeTurn?.collecting &&
-          (params.sessionId == null || params.sessionId === this.nativeSessionId)) {
-        this.activeTurn.permissionDenied = true;
-      }
+      const optionId = options.find(option => option.kind === (allowed ? "allow_once" : "reject_once"))?.optionId;
+      if (!allowed || !optionId) turn.permissionDenied = true;
       if (!allowed) {
         this.emit({
           type: "notice",
-          messageId: this.activeTurn?.messageId,
+          messageId: turn.messageId,
           level: "warn",
           text: "DeepSeek Harness requested a tool permission that could not be approved in this session.",
         });
@@ -161,12 +167,16 @@ export class DshAcpSession implements HarnessSession {
       return { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } };
     });
     connection.peer.onClose((error) => {
-      this.flushMetrics();
-      this.emit({
-        type: "session-closed",
-        reason: this.closing ? undefined : error?.message ?? "DeepSeek Harness ACP disconnected.",
-      });
-      this.listeners.clear();
+      const turn = this.activeTurn;
+      turn?.watchdog?.clear();
+      const reason = this.closing ? undefined : error?.message ?? "DeepSeek Harness ACP disconnected.";
+      const closed = () => {
+        this.flushMetrics();
+        this.emit({ type: "session-closed", reason });
+        this.listeners.clear();
+      };
+      if (turn) void turn.finished.then(closed);
+      else closed();
     });
   }
 
@@ -237,9 +247,11 @@ export class DshAcpSession implements HarnessSession {
 
     const messageId = options.messageId ?? randomUUID();
     const stream = new DshAcpTurn(messageId, (event) => this.emit(event));
+    let finish!: () => void;
     const turn: Turn = {
       messageId,
       stream,
+      finished: new Promise<void>(resolve => { finish = resolve; }),
       collecting: false,
       usage: [],
       tools: [],
@@ -248,18 +260,31 @@ export class DshAcpSession implements HarnessSession {
     this.activeTurn = turn;
     const onAbort = () => { void this.interrupt().catch(() => {}); };
     options.signal?.addEventListener("abort", onAbort, { once: true });
+    const submitted = text.trim();
+    let before: Awaited<ReturnType<typeof readDshLogBaseline>> | undefined;
+    const readAppend = () => turn.response && before !== undefined
+      ? readDshLogAppend(this.historyOptions, before).catch(() => undefined) : undefined;
+    const fail = (error: string, turnUsage?: HarnessTurnResult["turnUsage"]) => {
+      this.emit({ type: "turn-failed", messageId, error,
+        ...(turnUsage && { turnUsage, nativeSessionId: this.nativeSessionId, servedModel: this.servedModel }) });
+    };
 
     try {
       this.emit({ type: "turn-started", messageId });
-      const submitted = text.trim();
-      const before = await readDshLogBaseline(this.historyOptions).catch(() => undefined);
+      before = await readDshLogBaseline(this.historyOptions).catch(() => undefined);
       let response: Record<string, unknown> | null = { stopReason: "cancelled" };
       if (!(turn.cancellation || options.signal?.aborted || this.closing || this.connection.peer.isClosed)) {
         turn.collecting = true;
-        turn.response = this.connection.peer.call("session/prompt", {
+        const request = this.connection.peer.call("session/prompt", {
           sessionId: this.nativeSessionId,
           prompt: prompt(submitted),
-        }, 900_000);
+        }, 0);
+        const idle = new Promise<never>((_, reject) => {
+          turn.watchdog = createActivityWatchdog(this.idleTimeoutMs, () => reject(timeoutError(
+            `DeepSeek Harness ACP prompt timed out after ${this.idleTimeoutMs} ms without session activity.`, { method: "session/prompt" },
+          )));
+        });
+        turn.response = Promise.race([request, idle]).finally(() => turn.watchdog?.clear());
         response = asRecord(await turn.response);
         turn.collecting = false;
       }
@@ -269,6 +294,8 @@ export class DshAcpSession implements HarnessSession {
         : !reason || !completeStops.has(reason)
           ? "DeepSeek Harness did not report a completed turn."
           : undefined;
+      const appended = await readAppend();
+      const evidence = appended ? (error ? partialDshTurn(appended, submitted) : completedDshTurn(appended, submitted, turn)) : {};
       if (!error) {
         const promptUsage = extractAcpPromptUsage(response);
         let patch: HarnessSessionMetrics | undefined;
@@ -303,9 +330,6 @@ export class DshAcpSession implements HarnessSession {
       } else {
         this.flushMetrics();
       }
-      const appended = !error && before !== undefined
-        ? await readDshLogAppend(this.historyOptions, before).catch(() => undefined)
-        : undefined;
       const result: HarnessTurnResult = {
         messageId,
         nativeSessionId: this.nativeSessionId,
@@ -314,18 +338,22 @@ export class DshAcpSession implements HarnessSession {
         text: stream.text.join("") || undefined,
         servedModel: this.servedModel,
         ...(error ? { error } : this.lastMetrics ? { metrics: this.lastMetrics } : {}),
-        ...(appended ? completedDshTurn(appended, submitted, turn) : {}),
+        ...evidence,
       };
-      this.emit(error ? { type: "turn-failed", messageId, error } : { type: "turn-completed", result });
+      if (error) fail(error, result.turnUsage);
+      else this.emit({ type: "turn-completed", result });
       return result;
     } catch (error) {
       this.flushMetrics();
-      this.emit({ type: "turn-failed", messageId, error: error instanceof Error ? error.message : String(error) });
-      if ((error as { code?: string })?.code === "TIMEOUT") await this.connection.stop();
+      if ((error as { code?: string })?.code === "TIMEOUT") await this.connection.stop().catch(() => undefined);
+      const appended = await readAppend();
+      fail(error instanceof Error ? error.message : String(error), appended && partialDshTurn(appended, submitted).turnUsage);
       throw error;
     } finally {
+      turn.watchdog?.clear();
       options.signal?.removeEventListener("abort", onAbort);
       this.activeTurn = undefined;
+      finish();
     }
   }
 
@@ -345,6 +373,7 @@ export class DshAcpSession implements HarnessSession {
   }
 
   private async cancelTurn(turn: Turn) {
+    turn.watchdog?.clear();
     if (!turn.response || !turn.collecting) return;
     this.connection.peer.notify("session/cancel", { sessionId: this.nativeSessionId });
     let timer: NodeJS.Timeout | undefined;
@@ -390,6 +419,8 @@ export class DshAcpSession implements HarnessSession {
   }
 
   private async closeConnection() {
+    const turn = this.activeTurn;
+    turn?.watchdog?.clear();
     const { peer, closeSession, stop } = this.connection;
     try {
       if (!peer.isClosed && closeSession) {
@@ -399,6 +430,7 @@ export class DshAcpSession implements HarnessSession {
       // Always release the owned process and temp patch file.
     } finally {
       await stop();
+      await turn?.finished;
     }
   }
 

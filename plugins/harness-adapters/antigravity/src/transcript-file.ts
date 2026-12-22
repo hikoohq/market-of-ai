@@ -69,7 +69,7 @@ export function isInternalSystemMessage(row: Record<string, unknown>, content: s
   return lowPriority || backgroundCallback || noticeHeader || nonSystemSender;
 }
 
-export function isAsyncCallbackSystemMessage(row: Record<string, unknown>, content: string): boolean {
+export function isAsyncCallbackSystemMessage(row: Record<string, unknown>, content = string(row.content) ?? string(row.text) ?? ""): boolean {
   if (row.type !== "SYSTEM_MESSAGE") return false;
   const { lowPriority, backgroundCallback, nonSystemSender } = systemMessageEnvelope(row, content);
   return backgroundCallback || (nonSystemSender && !lowPriority);
@@ -339,21 +339,33 @@ export function isAntigravityTurnInput(type: unknown): type is AntigravityTurnIn
   return type === "USER_INPUT" || type === "SYSTEM_MESSAGE";
 }
 
-function completedPlannerReply(row?: Record<string, unknown>): boolean {
+export function completedPlannerReply(row?: Record<string, unknown>): boolean {
   return row?.status === "DONE"
     && Boolean((string(row.content) ?? string(row.text))?.trim())
     && (row.tool_calls === undefined || (Array.isArray(row.tool_calls) && !row.tool_calls.length));
 }
 
-export function transcriptReplyState(content: string): "complete" | "running" | undefined {
+export function nativeStepOutcome(row?: Record<string, unknown>): "done" | "failed" | undefined {
+  if (row?.type === "PLANNER_RESPONSE") {
+    if (row.status === "DONE") return "done";
+    if (typeof row.status === "string" && row.status !== "RUNNING" && row.status !== "PENDING") return "failed";
+  } else if (row?.type === "CHECKPOINT") {
+    if (row.status === "CANCELED" || row.status === "ERROR") return "failed";
+  } else if (isErrorStep(row?.type) || row?.type === "RESOURCE_EXHAUSTED") return "failed";
+}
+
+export function transcriptReplyState(content: string): "complete" | "running" | "failed" | undefined {
   const lines = content.split("\n");
+  let planner: Record<string, unknown> | undefined;
   for (let i = lines.length - 1; i >= 0; i--) {
     const row = parseRow(lines[i]);
-    if (row?.type !== "PLANNER_RESPONSE") continue;
-    if (completedPlannerReply(row)) return "complete";
-    if (row.status === "RUNNING" || row.status === "PENDING") return "running";
-    return;
+    if (row?.type === "PLANNER_RESPONSE") planner ??= row;
+    const outcome = nativeStepOutcome(row);
+    if (outcome === "failed") return "failed";
+    if (outcome === "done") break;
   }
+  if (completedPlannerReply(planner)) return "complete";
+  if (planner?.status === "RUNNING" || planner?.status === "PENDING") return "running";
 }
 
 function selectTurn(raw: string, scope: TranscriptTurnScope): { from: number; to: number; turnState: TranscriptTurnState } {

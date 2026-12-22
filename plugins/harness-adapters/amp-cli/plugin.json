@@ -52,6 +52,7 @@
     "kind": "cli",
     "loginSharing": "relogin",
     "capabilities": {
+      "permissionModes": ["read-only"],
       "releaseTier": "beta",
       "detect": true,
       "launch": true,

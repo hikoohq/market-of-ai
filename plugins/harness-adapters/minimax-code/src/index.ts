@@ -35,6 +35,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions,
   discoverStandardNativeAssets, gatewayBaseUrl, mountHarnessSkills, reserveGatewayProfile,
   AcpReplayCollector, AcpStdioSession, adapterMethods, buildAcpMcpServers, captureAcpCommands,
   classifyAcpError, commonCliExtraDirs, connectAcpStdio, extractAcpUsageUpdate, isConfiguredAcpMcpPermission,
@@ -59,6 +60,7 @@ const ACP_ARGS = ["acp"];
 const AUTH_ENV = "MINIMAX_API_KEY";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "ga",
@@ -397,7 +399,7 @@ export class MiniMaxCodeAdapter implements HarnessAdapter {
         locateFile: id => findMiniMaxSessionFile(plan.env[PROFILE_ENV], id),
         usingGateway: Boolean(options.modelEndpoint),
         initialTranscript: replay.finish(), initialUsage, initialCommands: commands.read(nativeSessionId, attached),
-        approvePermissionOnce: params => isConfiguredAcpMcpPermission(params, configured),
+        ...acpSessionPermissions(options, params => isConfiguredAcpMcpPermission(params, configured)),
       });
     } catch (error) {
       await connection.stop();

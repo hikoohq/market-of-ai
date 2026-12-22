@@ -57,6 +57,7 @@
     "kind": "cli",
     "loginSharing": "link",
     "capabilities": {
+      "permissionModes": ["read-only", "edits", "full-access"],
       "releaseTier": "ga",
       "detect": true,
       "launch": true,

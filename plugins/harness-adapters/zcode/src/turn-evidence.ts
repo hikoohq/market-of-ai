@@ -45,7 +45,12 @@ export class ZcodeTurnEvidence {
     const spanId = asString(payload.spanId);
     const previous = this.requests.get(id);
     if (previous) {
-      if (!spanId || !previous.spanId || previous.spanId === spanId) return false;
+      if (previous.conflicted || !spanId || previous.spanId === spanId) return false;
+      if (!previous.completed) {
+        previous.spanId = spanId;
+        this.latestRequest = previous;
+        return true;
+      }
       previous.conflicted = true;
       previous.completed = undefined;
       this.latestRequest = undefined;
@@ -149,6 +154,23 @@ export class ZcodeTurnEvidence {
       evidence.toolCalls = tools.map(({ callId, name, status }) => ({ callId, name, status }));
     }
     return evidence;
+  }
+
+  partialUsage(): HarnessTurnUsage | undefined {
+    const requests = [...this.requests].flatMap(([id, request]) => {
+      const usage = request.conflicted ? undefined : request.completed?.usage;
+      return usage?.inputTokens !== undefined && usage.outputTokens !== undefined ? [{ id, usage }] : [];
+    });
+    if (!requests.length) return;
+    const totals: CompletedRequest["usage"] = {};
+    for (const field of counterNames) {
+      const values = requests.map(({ usage }) => usage[field]).filter(value => value !== undefined);
+      if (!values.length || (field === "totalTokens" && values.length !== requests.length)) continue;
+      const total = nativeCount(values.reduce((sum, value) => sum + value, 0));
+      if (total !== undefined) totals[field] = total;
+    }
+    if (totals.inputTokens === undefined || totals.outputTokens === undefined) return;
+    return { source: "zcode_app_server_model_requests", responseIds: requests.map(({ id }) => id), ...totals };
   }
 
   private verifyUsage(raw: Record<string, unknown>, requests: (CompletedRequest & { id: string })[]): HarnessTurnUsage | undefined {

@@ -154,6 +154,17 @@ test("S-8, S-9 and long-connection rotation on domain and Secret changes", async
   assert.deepEqual([f.secret(), (await f.snapshot()).state], [undefined, "stopped"]);
 });
 
+test("Lark test sends report disabled accounts and missing credentials", async t => {
+  const f = await fixture(t, { ready: false });
+  await f.call("channel.bindings.upsert", { binding: groupBinding });
+  const send = () => f.call("channel.sendTest", { externalChatId: group });
+  await f.call("channel.config.save", { enabled: false });
+  await assert.rejects(send(), { code: "FAILED_PRECONDITION", details: { code: "LARK_ACCOUNT_DISABLED" } });
+  await f.call("channel.config.save", { enabled: true, secrets: { appSecret: null } });
+  await assert.rejects(send(), { code: "FAILED_PRECONDITION", details: { code: "LARK_CREDENTIALS_MISSING" } });
+  assert.deepEqual(f.sent, []);
+});
+
 test("non-blocking private ingress, unmentioned group rejection, deduplication and revocation", async (t) => {
   const f = await fixture(t);
   t.mock.timers.enable({ apis: ["Date"] });

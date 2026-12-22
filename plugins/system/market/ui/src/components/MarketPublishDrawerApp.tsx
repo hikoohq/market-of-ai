@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { normalizeScenarioRef, type ScenarioRef } from "@hikoo-core/ai-law-contracts";
-import { PaperToastProvider, marketPin, useUiBridge, useUiEvent } from "@hikoo-core/ai-weaver-ui/react";
+import { PaperToastProvider, marketPin, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketCatalogView, PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
 import { MarketPublicationPanel, type MarketPublicationMode } from "./MarketPublicationPanel.js";
 
@@ -55,6 +55,7 @@ function resolveAllowedTypes(request: PublishDrawerRequest | null): readonly All
 
 export function MarketPublishDrawerApp() {
   const bridge = useUiBridge();
+  const en = useUiLocale().startsWith("en");
   const [open, setOpen] = useState(false);
   const [request, setRequest] = useState<PublishDrawerRequest | null>(null);
   const [catalog, setCatalog] = useState<MarketCatalogView | undefined>(undefined);
@@ -143,11 +144,11 @@ export function MarketPublishDrawerApp() {
 
   return (
     <PaperToastProvider>
-      <div className="publish-drawer-root" role="dialog" aria-modal="true" aria-label="发布到市场">
+      <div className="publish-drawer-root" role="dialog" aria-modal="true" aria-label={en ? "Publish to Market" : "发布到市场"}>
         <button
           type="button"
           className="publish-drawer-scrim"
-          aria-label="关闭发布抽屉"
+          aria-label={en ? "Close publish drawer" : "关闭发布抽屉"}
           onClick={handleClose}
         />
         <aside className="publish-drawer-panel">
@@ -158,7 +159,7 @@ export function MarketPublishDrawerApp() {
               initialLocalId={initialLocalId}
               allowedTypes={allowedTypes}
               companionScenarioRef={companionScenarioRef}
-              returnLabel="关闭"
+              returnLabel={en ? "Close" : "关闭"}
               publishedPin={publishedPin}
               onClose={handleClose}
             />

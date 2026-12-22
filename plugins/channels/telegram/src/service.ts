@@ -144,7 +144,12 @@ export class TelegramService {
 
   async testConnection(): Promise<TelegramTestResponse> {
     const signal = this.deliverController.signal;
-    const token = await this.readToken();
+    const token = await this.readToken().catch(error => {
+      if (isVortexError(error) && error.code === "FAILED_PRECONDITION") {
+        throw failedPrecondition("尚未设置 Telegram Bot Token。请先在「加密凭据」中保存 Token，再点「测试连接」。", { userFacing: true });
+      }
+      throw error;
+    });
     try {
       const bot = await this.api.getMe(token, signal);
       if (signal.aborted) throw failedPrecondition("Telegram connection test was cancelled.");

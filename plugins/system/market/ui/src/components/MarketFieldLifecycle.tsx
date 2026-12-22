@@ -111,7 +111,18 @@ function MarketFieldContributionPicker({
     };
   }, [action, bridge, attempt, capability, resourceType]);
 
-  const name = resourceType ? templateLabels[resourceType] : mcp ? " MCP " : en ? "Identity" : "身份模板";
+  const templateLabelsEn: Record<TemplateType, string> = {
+    group_template: "Group Template",
+    secretary_template: "Secretary Template",
+    provider_preset: "Provider Preset",
+  };
+  const name = resourceType
+    ? (en ? templateLabelsEn[resourceType] : templateLabels[resourceType])
+    : mcp
+      ? (en ? "MCP" : " MCP ")
+      : en
+        ? "Identity"
+        : "身份模板";
   const title = en ? `Select ${name} changes` : `选取${name}贡献改动`;
   const ready = Boolean(reply && !busy && !error && selected.length > 0);
 

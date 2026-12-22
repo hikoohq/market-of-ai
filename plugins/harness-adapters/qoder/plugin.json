@@ -57,6 +57,7 @@
     "kind": "cli",
     "loginSharing": "relogin",
     "capabilities": {
+      "permissionModes": ["read-only", "edits", "full-access"],
       "releaseTier": "beta",
       "nativeCommands": [
         {

@@ -130,6 +130,7 @@ export interface MarketCatalogListProps<T extends CatalogItemWithUpstream> {
   onOpen: (row: T) => void;
   onClearSelection?: () => void;
   actions?: ReactNode;
+  hideHeaderRefresh?: boolean;
   detail?: ReactNode;
   showCompactSummary?: boolean;
   cardComposition?: (row: T, en: boolean) => ReactNode;
@@ -149,6 +150,7 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
   onOpen,
   onClearSelection,
   actions,
+  hideHeaderRefresh = false,
   detail,
   showCompactSummary,
   cardComposition,
@@ -232,7 +234,10 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
     [fineTypeOptions],
   );
   const hasMultipleCatalogTypes = fineTypeOptions.length > 1 || groupOptions.length > 1;
-  const toolbarFields = useMemo(() => filterFields.filter((f) => f.id !== "type"), [filterFields]);
+  const toolbarFields = useMemo(
+    () => filterFields.map((f) => (f.id === "type" ? { ...f, hidden: true } : f)),
+    [filterFields],
+  );
   const activeGroups = filter.values.group ?? [];
   const activeTypes = filter.values.type ?? [];
 
@@ -319,7 +324,7 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
   }, [items, density, mode]);
 
   const emptyTitle = loading
-    ? en ? "Loading the Market of AI catalog…" : "正在获取插件与市场目录…"
+    ? en ? "Loading the Market catalog…" : "正在获取插件与市场目录…"
     : error
       ? en ? "Catalog unavailable" : "目录暂不可用"
       : filtering
@@ -404,21 +409,25 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
             ) : undefined
           }
           listActions={
-            <>
-              {actions}
-              <Button
-                size="small"
-                className="sp-market-refresh-btn"
-                data-action="refresh-catalog"
-                busy={loading}
-                disabled={busy}
-                title={en ? "Fetch latest catalog from market" : "从市场拉取最新目录"}
-                onClick={onRefresh}
-              >
-                <RefreshCatalogIcon spinning={loading} />
-                <span>{loading ? (en ? "Refreshing…" : "刷新中…") : en ? "Refresh catalog" : "刷新目录"}</span>
-              </Button>
-            </>
+            !hideHeaderRefresh || actions ? (
+              <>
+                {actions}
+                {!hideHeaderRefresh && (
+                  <Button
+                    size="small"
+                    className="sp-market-refresh-btn"
+                    data-action="refresh-catalog"
+                    busy={loading}
+                    disabled={busy}
+                    title={en ? "Fetch latest catalog from market" : "从市场拉取最新目录"}
+                    onClick={onRefresh}
+                  >
+                    <RefreshCatalogIcon spinning={loading} />
+                    <span>{loading ? (en ? "Refreshing…" : "刷新中…") : en ? "Refresh catalog" : "刷新目录"}</span>
+                  </Button>
+                )}
+              </>
+            ) : undefined
           }
           listToolbar={
             <FilterBar

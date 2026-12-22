@@ -15,6 +15,41 @@ import { ClaudeStreamSession } from "./session.js";
 
 type Closed = Extract<HarnessTurnEvent, { type: "session-closed" }>;
 
+test("Claude sends native usage on an error result and on abort before resetting the stream", async t => {
+  const tempDir = await mkdtemp(join(tmpdir(), "claude-stopped-usage-"));
+  const child = new ChildProcess(), stdin = new PassThrough(), stdout = new PassThrough();
+  child.stdin = stdin;
+  child.stdout = stdout;
+  const session = new ClaudeStreamSession({ child, transport: new LineTransport({ input: stdout, output: stdin }),
+    nativeSessionId: "fixture", configDir: tempDir, tempDir });
+  t.after(() => session.close());
+  const events: HarnessTurnEvent[] = [];
+  session.onEvent(event => events.push(event));
+  const write = (frame: object) => stdout.write(JSON.stringify(frame) + "\n");
+  const receipt = (messageId: string) => write({ type: "assistant", user_message_uuid: messageId, message: {
+    id: "reply-" + messageId, model: "fixture-model", usage: { input_tokens: 8, output_tokens: 2 }, content: [],
+  } });
+  const result = session.send("error", { messageId: "error" });
+  receipt("error");
+  write({ type: "result", user_message_uuid: "error", is_error: true, subtype: "error_during_execution", result: "failed" });
+  const reply = await result;
+  assert.deepEqual([reply.complete, reply.toolObservable, reply.observedModel, reply.turnUsage?.responseIds],
+    [false, undefined, undefined, ["reply-error"]]);
+  const merged = session.send("merged", { messageId: "merged" });
+  receipt("merged");
+  write({ type: "result", user_message_uuids: ["merged", "steered"], is_error: false, subtype: "success" });
+  const completed = await merged;
+  assert.deepEqual([completed.complete, completed.servedModel, completed.observedModel, completed.toolObservable, completed.turnUsage?.responseIds],
+    [true, "fixture-model", undefined, undefined, ["reply-merged"]]);
+  const controller = new AbortController();
+  const stopped = assert.rejects(session.send("stop", { messageId: "stop", signal: controller.signal }), /Turn aborted/);
+  receipt("stop");
+  controller.abort();
+  await stopped;
+  assert.deepEqual(events.filter(event => event.type === "turn-failed").map(event => event.turnUsage?.responseIds),
+    [["reply-error"], ["reply-stop"]]);
+});
+
 test("Claude startup and turn failures leave other sessions in the adapter available", {
   timeout: 8_000, skip: process.platform === "win32",
 }, async (t) => {

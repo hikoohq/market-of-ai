@@ -27,6 +27,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions, effectiveSessionPermissionMode,
   adapterMethods,
   commonCliExtraDirs,
   connectAcpStdio,
@@ -48,6 +49,7 @@ const BINARIES = ["goose"];
 const CLI_VERSION_RANGE = ">=1.0.0";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "edits", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
@@ -275,6 +277,9 @@ export class GooseCliAdapter implements HarnessAdapter {
       if (dir) await ensureDir(dir);
     }
     const env = gooseEnv(options.environment);
+    const permission = effectiveSessionPermissionMode(options);
+    const mode = { inherit: undefined, "read-only": "chat", edits: "smart_approve", "full-access": "auto" }[permission];
+    if (mode) env.GOOSE_MODE = mode;
     const model =
       options.model?.trim() ||
       options.modelEndpoint?.defaultModelId?.trim() ||
@@ -307,9 +312,6 @@ export class GooseCliAdapter implements HarnessAdapter {
     const { env } = await this.prepareLaunch(options);
     const args = ["session"];
     if (options.nativeSessionId) args.push("--resume", "--session-id", options.nativeSessionId);
-    const permission = options.permissionMode ?? "inherit";
-    const mode = { inherit: undefined, "read-only": "chat", edits: "smart_approve", "full-access": "auto" }[permission];
-    if (mode) env.GOOSE_MODE = mode;
     const settingsDir = env.GOOSE_PATH_ROOT
       ? join(env.GOOSE_PATH_ROOT, "config")
       : process.platform === "win32" ? (env.APPDATA && join(env.APPDATA, "Block", "goose", "config"))
@@ -356,7 +358,7 @@ export class GooseCliAdapter implements HarnessAdapter {
         extraDirs: options.extraDirs,
         model: options.model?.trim() && !options.modelEndpoint ? { model: options.model.trim() } : undefined,
         usingGateway: Boolean(options.modelEndpoint),
-        approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
+        ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configured)),
       });
     } catch (error) {
       await connection.stop();

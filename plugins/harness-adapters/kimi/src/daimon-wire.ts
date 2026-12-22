@@ -13,7 +13,7 @@ type Step = { id?: string; model?: string; counts?: Counts; tools: Pair[]; toolO
 type Counts = Partial<Record<typeof counters[number], number>>;
 export type DaimonTurn = {
   line: number; promptId: string; prompt: string; complete: boolean; text?: string;
-  messages: HarnessMessage[]; observedModel?: string; turnUsage?: HarnessTurnUsage;
+  messages: HarnessMessage[]; observedModel?: string; servedModel?: string; turnUsage?: HarnessTurnUsage;
   toolCalls?: HarnessTurnToolCall[]; contextUsedTokens?: number;
 };
 export type DaimonWire = { cursor: Cursor; turns: DaimonTurn[] };
@@ -91,7 +91,7 @@ function only(rows: Line[], type: string): Row | undefined {
   return matches.length === 1 ? matches[0].row : undefined;
 }
 
-function readSteps(rows: Line[], id: string): Step[] | undefined {
+function readSteps(rows: Line[], id: string, allowIncomplete: boolean): Step[] | undefined {
   const steps: Step[] = [];
   let start = -1;
   let unexpectedTools = false;
@@ -114,7 +114,7 @@ function readSteps(rows: Line[], id: string): Step[] | undefined {
       unexpectedTools = true;
     }
   }
-  if (start !== -1 || !steps.length) return;
+  if ((!allowIncomplete && start !== -1) || !steps.length) return;
   if (unexpectedTools) for (const step of steps) step.toolObservable = false;
   return steps;
 }
@@ -157,7 +157,7 @@ function projectTurn(lines: Line[], seen: ReadonlySet<string>, firstTurn: boolea
   const end = only(lines, "turn.ended"), done = only(lines, "prompt.completed");
   const complete = end?.reason === "completed" && turnId(end.turnId) === id
     && done?.reason === "completed" && done.promptId === promptId;
-  const steps = readSteps(lines, id) ?? [];
+  const steps = readSteps(lines, id, !complete) ?? [];
   const ids = steps.flatMap(step => step.id ? [step.id] : []);
   const responseCounts = new Map<string, number>();
   for (const responseId of ids) responseCounts.set(responseId, (responseCounts.get(responseId) ?? 0) + 1);
@@ -181,12 +181,15 @@ function projectTurn(lines: Line[], seen: ReadonlySet<string>, firstTurn: boolea
   const last = steps.at(-1);
   const text = complete && last?.id ? assistant.get(last.id) || undefined : undefined;
   const observedModel = distinct && steps.every(step => step.model === steps[0].model) ? steps[0].model : undefined;
-  const turnUsage = distinct && steps.every(step => step.counts) ? aggregate(steps, ids) : undefined;
+  const billable = complete ? steps : steps.filter(step => step.id && currentIds.has(step.id) &&
+    step.counts?.output !== undefined && used(step.counts) !== undefined);
+  const turnUsage = billable.length && (!complete || distinct && steps.every(step => step.counts))
+    ? aggregate(billable, billable.map(step => step.id!)) : undefined;
   const tools = steps.flatMap(step => step.tools.flatMap(tool => tool.evidence ?? []));
   const toolCalls = complete && steps.length && steps.every(step => step.toolObservable) &&
     new Set(tools.map(tool => tool.callId)).size === tools.length ? tools : undefined;
   return { line: first.line, promptId, prompt, complete, text, messages,
-    observedModel: complete ? observedModel : undefined, turnUsage: complete ? turnUsage : undefined, toolCalls,
+    observedModel: complete ? observedModel : undefined, servedModel: observedModel, turnUsage, toolCalls,
     contextUsedTokens: complete && last?.counts ? used(last.counts) : undefined };
 }
 
@@ -202,7 +205,8 @@ function collectLine(bytes: Buffer, line: number): Line | undefined {
   } else if (eventTypes.has(String(row.type))) return { line, row };
 }
 
-export async function readDaimonWire(conversation: DaimonConversation, previous?: Cursor): Promise<DaimonWire | undefined> {
+export async function readDaimonWire(conversation: DaimonConversation, previous?: Cursor,
+  { allowIncomplete = false } = {}): Promise<DaimonWire | undefined> {
   const file = await openDaimonFile(conversation.root, conversation.wire);
   if (!file) return;
   try {
@@ -237,7 +241,7 @@ export async function readDaimonWire(conversation: DaimonConversation, previous?
     }
     flush();
     const current = await file.stat();
-    if (tail.length || count !== initial.size || initial.size !== current.size || initial.mtimeMs !== current.mtimeMs
+    if ((!allowIncomplete && tail.length) || count !== initial.size || initial.size !== current.size || initial.mtimeMs !== current.mtimeMs
       || (previous && prefix.digest("hex") !== previous.digest)) return;
     return { cursor: { bytes: count, lines: line, digest: hash.digest("hex"), dev: initial.dev, ino: initial.ino }, turns };
   } finally {

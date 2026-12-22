@@ -45,3 +45,37 @@ test("Claude verifies cumulative native deltas by message ID and reports only pa
   feed({ type: "assistant", parent_tool_use_id: "unobserved-agent" });
   assert.equal(stream.terminalEvidence(result).toolObservable, undefined);
 });
+
+test("Claude reconciles a delegated response and recovers usage before result without attesting tools", () => {
+  const stream = new ClaudeTurnStream(() => {});
+  const feed = (frame: Record<string, unknown>) => stream.consume(frame, "turn", { text: "" });
+  const parent = { input_tokens: 4, cache_read_input_tokens: 3, cache_creation_input_tokens: 0, output_tokens: 2 };
+  const child = { input_tokens: 7, cache_creation_input_tokens: 5, output_tokens: 6 };
+  const tool = { type: "tool_use", id: "agent-call", name: "Agent" };
+  const nested = { type: "tool_use", id: "nested-call", name: "Agent" };
+  feed({ type: "stream_event", event: { type: "message_start", message: { id: "parent", usage: parent } } });
+  feed({ type: "stream_event", event: { type: "content_block_start", content_block: tool } });
+  feed({ type: "assistant", user_message_uuid: "child-turn", parent_tool_use_id: tool.id,
+    message: { id: "child", usage: child, content: [nested] } });
+  feed({ type: "assistant", parent_tool_use_id: tool.id, message: { id: "child", usage: { output_tokens: 1 } } });
+  feed({ type: "stream_event", event: { type: "message_delta", usage: parent, delta: { stop_reason: "tool_use" } } });
+  assert.deepEqual(stream.terminalEvidence({ usage: { input_tokens: 4 } }, { allowIncomplete: true }), {
+    turnUsage: { source: "claude_stream_message_dedup", responseIds: ["parent", "child"], inputTokens: 19,
+      cachedInputTokens: 3, cacheWriteInputTokens: 5, outputTokens: 8 },
+  });
+  feed({ type: "stream_event", event: { type: "message_stop" } });
+  feed({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: tool.id }] } });
+  assert.deepEqual(stream.terminalEvidence({ num_turns: 1, begun_message_ids: ["parent", "child"],
+    usage: { input_tokens: 11, cache_read_input_tokens: 3, cache_creation_input_tokens: 5, output_tokens: 8 } }), {
+    toolObservable: true, toolCalls: [{ callId: tool.id, name: "Agent", status: "completed" }],
+    turnUsage: { source: "claude_stream_message_dedup_verified_result", responseIds: ["parent", "child"], inputTokens: 19,
+      cachedInputTokens: 3, cacheWriteInputTokens: 5, outputTokens: 8 },
+  });
+  feed({ type: "assistant", parent_tool_use_id: nested.id, message: { id: "grandchild", usage: { input_tokens: 2, output_tokens: 3 } } });
+  feed({ type: "assistant", parent_tool_use_id: "unowned-tool", message: { id: "other-child", usage: child } });
+  feed({ type: "stream_event", event: { type: "message_start", message: { id: "pending", usage: parent } } });
+  feed({ type: "assistant", user_message_uuid: "other-turn", message: { id: "other", usage: child } });
+  feed({ type: "assistant", message: { id: "unowned", usage: child } });
+  const partial = stream.terminalEvidence({}, { allowIncomplete: true }).turnUsage;
+  assert.deepEqual([partial?.responseIds, partial?.inputTokens, partial?.outputTokens], [["parent", "child", "grandchild"], 21, 11]);
+});

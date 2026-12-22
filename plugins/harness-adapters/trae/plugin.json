@@ -52,6 +52,7 @@
     "displayName": "Trae CLI",
     "kind": "cli",
     "capabilities": {
+      "permissionModes": ["read-only", "edits", "full-access"],
       "workspaceSandboxLaunch": true,
       "detect": false,
       "launch": false,

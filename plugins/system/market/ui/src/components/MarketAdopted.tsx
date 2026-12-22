@@ -659,8 +659,8 @@ export function MarketAdopted({
         {activeIsPreset && (
           <p className="market-field-note">
             {en
-              ? "Provider presets are installed once and maintained locally in Gate of AI without upstream upgrades."
-              : "供应商预设仅装一次，安装后即作为你在万径通中自行维护的网关，不随上游升级。"}
+              ? "Provider presets are installed once and maintained locally in Gateway without upstream upgrades."
+              : "供应商预设仅装一次，安装后即作为你在网关中自行维护的配置，不随上游升级。"}
           </p>
         )}
 
@@ -682,7 +682,7 @@ export function MarketAdopted({
               disabled={disabledAll}
               onClick={() => openLocalResource(activeCopy)}
             >
-              {en ? "Manage in Gate of AI ↗" : "前往万径通查看 ↗"}
+              {en ? "Manage in Gateway ↗" : "前往网关查看 ↗"}
             </Button>
           )}
           {!activeIsPreset && (bridge || (activeCopy.type === "identity_template" && onViewLocalIdentity)) && (
@@ -693,12 +693,12 @@ export function MarketAdopted({
               onClick={() => openLocalResource(activeCopy)}
             >
               {activeCopy.type === "identity_template"
-                ? (en ? "Configure in Path of AI" : "前往命途查看")
+                ? (en ? "Configure in Identities" : "前往身份查看")
                 : activeCopy.type === "group_template"
                   ? (en ? "View in Templates" : "前往模板页查看")
                   : activeCopy.type === "secretary_template"
                     ? (en ? "View in Secretary" : "前往秘书页查看")
-                    : (en ? "Open in Hand of AI" : "前往 AI之手 查看")}
+                    : (en ? "Open in Tools" : "前往工具查看")}
             </Button>
           )}
           {evaluationEnabled && assessmentSubjectType(activeCopy.base.id) && (
@@ -888,7 +888,7 @@ export function MarketAdopted({
                   </button>
                   {(
                     [
-                      ["running", en ? "Active" : "运行中"],
+                      ["running", en ? "Enabled" : "已启用"],
                       ["updatable", en ? "Updatable" : "可更新"],
                       ["disabled", en ? "Disabled" : "已停用"],
                       ["error", en ? "Errors" : "异常"],

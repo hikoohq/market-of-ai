@@ -24,6 +24,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions, effectiveSessionPermissionMode,
   adapterMethods,
   commonCliExtraDirs,
   connectAcpStdio,
@@ -48,6 +49,7 @@ const BINARIES = ["openhands"];
 const CLI_VERSION_RANGE = ">=0.1.0";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
@@ -223,6 +225,7 @@ export class OpenHandsCliAdapter implements HarnessAdapter {
     }
     const env = openHandsEnv(options.environment);
     const args = ["acp"];
+    if (effectiveSessionPermissionMode(options) === "full-access") args.push("--always-approve");
     const model =
       options.model?.trim() ||
       options.modelEndpoint?.defaultModelId?.trim() ||
@@ -247,7 +250,6 @@ export class OpenHandsCliAdapter implements HarnessAdapter {
     const { env, args: [, ...args] } = await this.prepareLaunch(options);
     if (options.nativeSessionId) args.push("--resume", options.nativeSessionId);
     if (!options.modelEndpoint && options.model?.trim()) args.push("--override-with-envs");
-    if (options.permissionMode === "full-access") args.push("--always-approve");
     const cleanup = await prepareTuiMcpProfile(prepareOptions, join(env[PROFILE_ENV], "mcp.json"),
       "mcpServers", options.environment?.env?.[PROFILE_ENV]);
     return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env[PROFILE_ENV], "skills"),
@@ -281,7 +283,7 @@ export class OpenHandsCliAdapter implements HarnessAdapter {
         extraDirs: options.extraDirs,
         model: options.model?.trim() && !options.modelEndpoint ? { model: options.model.trim() } : undefined,
         usingGateway: Boolean(options.modelEndpoint),
-        approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
+        ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configured)),
       });
     } catch (error) {
       await connection.stop();

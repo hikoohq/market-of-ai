@@ -9,6 +9,7 @@ import {
   focusFormField,
   resolveAccountEngineName,
   usePaperToast,
+  useUiLocale,
   validateHikooIdInput,
 } from "@hikoo-core/ai-weaver-ui/react";
 import type { IdentityPublicationDraft, IdentityPublicationForm, IdentityPublicationSource } from "../../../src/market-identity-publication.js";
@@ -43,16 +44,25 @@ export function SelectField({ id: customId, label, required, error, reserveMessa
   </Field>;
 }
 
-export const FILESYSTEM_OPTIONS = [
-  { value: "none", label: "无" },
-  { value: "workspace", label: "工作区" },
-  { value: "full", label: "不限" },
-];
+export function filesystemOptions(en: boolean) {
+  return en
+    ? [
+        { value: "none", label: "None" },
+        { value: "workspace", label: "Workspace" },
+        { value: "full", label: "Unrestricted" },
+      ]
+    : [
+        { value: "none", label: "无" },
+        { value: "workspace", label: "工作区" },
+        { value: "full", label: "不限" },
+      ];
+}
 
 export function PublicationMetadata({ value, taxonomy, onChange, slugHint, disabled, purpose, extraRow, slugConflict, slugId, slugSummaryId, nameId, showErrors = false, draftKey, fallbackPrefix = "item" }: {
   value: Metadata; taxonomy?: PublicationTaxonomy; onChange: (patch: Partial<Metadata>) => void; slugHint?: string; disabled: boolean;
   purpose?: PurposeFieldContext; extraRow?: ReactNode; slugConflict?: boolean; slugId?: string; slugSummaryId?: string; nameId?: string; showErrors?: boolean; draftKey?: string; fallbackPrefix?: string;
 }) {
+  const en = useUiLocale().startsWith("en");
   const categories = [...new Set([...(taxonomy?.officialCategories ?? []), ...value.categories])];
   const catId = useId();
   const autoSlugId = useId();
@@ -69,15 +79,20 @@ export function PublicationMetadata({ value, taxonomy, onChange, slugHint, disab
     setTrackedScope(draftKey);
     setSlugDetailsOpen(slugMissing);
   }
-  const nameError = showErrors && !value.name.trim() ? "请填写名称。" : undefined;
+  const nameError = showErrors && !value.name.trim() ? (en ? "Please enter a name." : "请填写名称。") : undefined;
   return <>
     <div className="market-pub-grid">
-      <TextField id={resolvedNameId} label="名称" value={value.name} required error={nameError} reserveMessageSlot onChange={name => onChange({ name })}/>
+      <TextField id={resolvedNameId} label={en ? "Name" : "名称"} value={value.name} required error={nameError} reserveMessageSlot onChange={name => onChange({ name })}/>
       {extraRow}
     </div>
     {purpose ? <MarketPurposeField key={purpose.draftKey} {...purpose} value={value.summary} onChange={summary => onChange({ summary })}/>
-      : <TextField label="摘要" value={value.summary} required reserveMessageSlot error={showErrors && !value.summary.trim() ? "请填写摘要。" : undefined} onChange={summary => onChange({ summary })}/>}
-    <Field label="市场分类" required htmlFor={catId} hint="仅用于市场分类浏览（至少选 1 项），不影响本机「我的标签」。">
+      : <TextField label={en ? "Summary" : "摘要"} value={value.summary} required reserveMessageSlot error={showErrors && !value.summary.trim() ? (en ? "Please enter a summary." : "请填写摘要。") : undefined} onChange={summary => onChange({ summary })}/>}
+    <Field
+      label={en ? "Market Categories" : "市场分类"}
+      required
+      htmlFor={catId}
+      hint={en ? "Used for Market catalog browsing (pick at least 1). Does not affect your private local tags." : "仅用于市场分类浏览（至少选 1 项），不影响本机「我的标签」。"}
+    >
       <TokenListInput
         id={catId}
         values={value.categories}
@@ -86,8 +101,8 @@ export function PublicationMetadata({ value, taxonomy, onChange, slugHint, disab
         maxQuickPresets={Math.max(16, categories.length)}
         allowCustom={false}
         onChange={next => onChange({ categories: next })}
-        placeholder="点选下方货架分类（至少 1 项）…"
-        ariaLabel="市场分类"
+        placeholder={en ? "Pick catalog categories below (at least 1)…" : "点选下方货架分类（至少 1 项）…"}
+        ariaLabel={en ? "Market Categories" : "市场分类"}
         maxItems={16}
         disabled={disabled}
         tone="category"
@@ -98,12 +113,20 @@ export function PublicationMetadata({ value, taxonomy, onChange, slugHint, disab
       open={slugDetailsOpen}
       onToggle={event => setSlugDetailsOpen(event.currentTarget.open)}
     >
-      <summary id={resolvedSlugSummaryId}>{slugConflict ? `请更换公开资源 ID（当前：${value.slug}）` : slugMissing ? "设置公开资源 ID（必填）" : !slugCheck.valid ? `资源 ID 格式无效（当前：${value.slug}）` : `高级：资源 ID · ${value.slug}（点击修改）`}</summary>
+      <summary id={resolvedSlugSummaryId}>
+        {slugConflict
+          ? (en ? `Choose another public resource ID (current: ${value.slug})` : `请更换公开资源 ID（当前：${value.slug}）`)
+          : slugMissing
+            ? (en ? "Set public resource ID (required)" : "设置公开资源 ID（必填）")
+            : !slugCheck.valid
+              ? (en ? `Invalid resource ID format (current: ${value.slug})` : `资源 ID 格式无效（当前：${value.slug}）`)
+              : (en ? `Advanced: Resource ID · ${value.slug} (click to edit)` : `高级：资源 ID · ${value.slug}（点击修改）`)}
+      </summary>
       <div style={{ marginTop: 8 }}>
         <ResourceIdField
           id={resolvedSlugId}
           name="slug"
-          label="资源 ID（全局唯一，仅小写字母、数字和连字符）"
+          label={en ? "Resource ID (globally unique; lowercase letters, digits, hyphens)" : "资源 ID（全局唯一，仅小写字母、数字和连字符）"}
           value={value.slug}
           onChange={slug => onChange({ slug })}
           sourceName={value.name}
@@ -113,8 +136,12 @@ export function PublicationMetadata({ value, taxonomy, onChange, slugHint, disab
           required
           disabled={disabled}
           showEmptyError={showErrors}
-          externalError={slugConflict ? "当前资源 ID 已被占用；改成一个新的唯一 ID 即可作为全新模板直接发布。" : undefined}
-          placeholder={slugHint || "例如 my-architect-lead"}
+          externalError={
+            slugConflict
+              ? (en ? "This resource ID is already taken. Enter a new unique ID to publish as a separate template." : "当前资源 ID 已被占用；改成一个新的唯一 ID 即可作为全新模板直接发布。")
+              : undefined
+          }
+          placeholder={slugHint || (en ? "e.g. my-architect-lead" : "例如 my-architect-lead")}
           resetKey={draftKey}
         />
       </div>
@@ -128,14 +155,19 @@ export function PublicTagsField({ values, userTags = [], onChange, disabled }: {
   onChange: (next: string[]) => void;
   disabled?: boolean;
 }) {
+  const en = useUiLocale().startsWith("en");
   const id = useId();
   const cleanUserTags = [...new Set(userTags.map(t => t.trim()).filter(Boolean))];
   const availableUserTags = cleanUserTags.filter(t => !values.includes(t));
   return (
     <Field
-      label="公开检索关键词（选填）"
+      label={en ? "Public Search Keywords (Optional)" : "公开检索关键词（选填）"}
       htmlFor={id}
-      hint="仅供他人搜索；默认不自动带入本机「我的标签」以防泄露私密信息，如需公开可一键点选。"
+      hint={
+        en
+          ? "Helps others discover this entry. Private local tags are never included automatically; click below to opt in."
+          : "仅供他人搜索；默认不自动带入本机「我的标签」以防泄露私密信息，如需公开可一键点选。"
+      }
     >
       <TokenListInput
         id={id}
@@ -145,8 +177,8 @@ export function PublicTagsField({ values, userTags = [], onChange, disabled }: {
         maxQuickPresets={12}
         allowCustom
         onChange={onChange}
-        placeholder="输入公开关键词或点选下方我的标签…"
-        ariaLabel="公开检索关键词"
+        placeholder={en ? "Type public keywords or click your local tags below…" : "输入公开关键词或点选下方我的标签…"}
+        ariaLabel={en ? "Public Search Keywords" : "公开检索关键词"}
         maxItems={16}
         disabled={disabled}
         tone="category"
@@ -158,12 +190,13 @@ export function PublicTagsField({ values, userTags = [], onChange, disabled }: {
 export function validatePublicationSlugField(
   slug: string,
   ids: { slugId: string; slugSummaryId?: string; slugConflict?: boolean },
+  en = false,
 ): { fieldId: string; message: string } | null {
   const slugCheck = validateHikooIdInput(slug, { required: true, ...MARKET_PUBLICATION_SLUG_OPTS });
   const baseMessage = !slugCheck.valid
     ? slugCheck.message
     : ids.slugConflict
-      ? "当前资源 ID 已被占用，请更换一个新的唯一 ID。"
+      ? (en ? "This resource ID is already taken. Choose a unique ID." : "当前资源 ID 已被占用，请更换一个新的唯一 ID。")
       : "";
   if (!baseMessage) return null;
   const inputEl = typeof document !== "undefined" ? document.getElementById(ids.slugId) : null;
@@ -171,7 +204,7 @@ export function validatePublicationSlugField(
   if (detailsEl && !detailsEl.open) {
     return {
       fieldId: ids.slugSummaryId ?? ids.slugId,
-      message: `${baseMessage} 请展开「高级：资源 ID」修改。`,
+      message: en ? `${baseMessage} Expand "Advanced: Resource ID" to edit.` : `${baseMessage} 请展开「高级：资源 ID」修改。`,
     };
   }
   return { fieldId: ids.slugId, message: baseMessage };
@@ -180,11 +213,12 @@ export function validatePublicationSlugField(
 export function validatePublicationMetadataFields(
   meta: Pick<Metadata, "name" | "slug">,
   ids: { nameId: string; slugId: string; slugSummaryId?: string; slugConflict?: boolean },
+  en = false,
 ): { fieldId: string; message: string } | null {
   if (!meta.name.trim()) {
-    return { fieldId: ids.nameId, message: "请填写名称。" };
+    return { fieldId: ids.nameId, message: en ? "Please enter a name." : "请填写名称。" };
   }
-  return validatePublicationSlugField(meta.slug, ids);
+  return validatePublicationSlugField(meta.slug, ids, en);
 }
 
 export function SubmitForm({ children, busy, ready, signedIn = true, onPreview, validateBeforePreview }: {
@@ -192,6 +226,7 @@ export function SubmitForm({ children, busy, ready, signedIn = true, onPreview, 
   validateBeforePreview?: () => { fieldId?: string; message: string } | null;
 }) {
   const toast = usePaperToast();
+  const en = useUiLocale().startsWith("en");
   function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !ready) return;
@@ -208,10 +243,12 @@ export function SubmitForm({ children, busy, ready, signedIn = true, onPreview, 
     <div className="market-pub-footer">
       <p className="market-pub-license-note">
         {!signedIn
-          ? "请先在上方完成 GitHub 登录，登录后即可预览脱敏送审文件并提交审核。"
-          : "公开发布将提交至市场公开仓库，默认采用 MIT 开源协议（保留署名，允许他人自由使用与修改）。"}
+          ? (en ? "Sign in with GitHub above to preview redacted files and submit for review." : "请先在上方完成 GitHub 登录，登录后即可预览脱敏送审文件并提交审核。")
+          : (en ? "Public releases are submitted to the Market repository under the MIT License by default." : "公开发布将提交至市场公开仓库，默认采用 MIT 开源协议（保留署名，允许他人自由使用与修改）。")}
       </p>
-      <Button type="submit" variant="primary" busy={busy} disabled={busy || !ready}>预览脱敏送审内容</Button>
+      <Button type="submit" variant="primary" busy={busy} disabled={busy || !ready}>
+        {en ? "Preview Redacted Files" : "预览脱敏送审内容"}
+      </Button>
     </div>
   </form>;
 }
@@ -220,29 +257,43 @@ export function SkillContributionForm({ draft, busy, signedIn, edit }: {
   draft: SkillContributionDraft; busy: boolean; signedIn: boolean;
   edit?: { onVersion: (version: string) => void; onPreview: () => void };
 }) {
+  const en = useUiLocale().startsWith("en");
   const selected = draft.selection;
-  if (!selected) return <p>从市场详情的本机 Skill 副本选取贡献改动，再点「在 Hikoo 回传所选改动」。</p>;
+  if (!selected) {
+    return (
+      <p>
+        {en
+          ? "Select changes from a local Skill copy in Market details, then click \"Send selected changes\"."
+          : "从市场详情的本机 Skill 副本选取贡献改动，再点「在 Hikoo 回传所选改动」。"}
+      </p>
+    );
+  }
   const selection = <fieldset className="market-pub-card" disabled={busy}>
-    <legend>所选贡献</legend>
-    <p className="market-pin">本机副本 <code>{selected.local_id}</code> · 封存基线 v{selected.base.version}</p>
-    <p className="market-pin">目标 <code>{selected.target.repository}{selected.target.path && "/" + selected.target.path}</code></p>
+    <legend>{en ? "Selected Contribution" : "所选贡献"}</legend>
+    <p className="market-pin">
+      {en ? "Local copy " : "本机副本 "}<code>{selected.local_id}</code> · {en ? "Base " : "封存基线 "}v{selected.base.version}
+    </p>
+    <p className="market-pin">
+      {en ? "Target " : "目标 "}<code>{selected.target.repository}{selected.target.path && "/" + selected.target.path}</code>
+    </p>
     <ul>{selected.paths.map(path => <li key={path}><code>{path}</code></li>)}</ul>
     {selected.requiresVersion && (edit
-      ? <TextField label="建议的新版本" required value={draft.version ?? ""} onChange={edit.onVersion} placeholder={"高于 " + selected.base.version}/>
-      : <p className="market-pin">建议的新版本 <code>{draft.version}</code></p>)}
+      ? <TextField label={en ? "Suggested new version" : "建议的新版本"} required value={draft.version ?? ""} onChange={edit.onVersion} placeholder={(en ? "Higher than " : "高于 ") + selected.base.version}/>
+      : <p className="market-pin">{en ? "Suggested new version " : "建议的新版本 "}<code>{draft.version}</code></p>)}
   </fieldset>;
   return edit
     ? <SubmitForm busy={busy} ready={signedIn && (!selected.requiresVersion || !!draft.version?.trim())} onPreview={edit.onPreview}>{selection}</SubmitForm>
     : selection;
 }
 
-export function PublicationSource({ label, localId, sources, onSelect, disabled, placeholder = "选择本机内容" }: {
+export function PublicationSource({ label, localId, sources, onSelect, disabled, placeholder }: {
   label: string; localId?: string; sources: IdentityPublicationSource[]; onSelect: (id: string) => void;
   disabled: boolean; placeholder?: string;
 }) {
+  const en = useUiLocale().startsWith("en");
   if (!sources.length) return null;
   return <SelectField label={label} disabled={disabled} value={localId ?? ""} onChange={onSelect}
-    options={[{ value: "", label: placeholder, disabled: true },
+    options={[{ value: "", label: placeholder ?? (en ? "Select local item" : "选择本机内容"), disabled: true },
       ...sources.map(row => ({ value: row.id, label: row.name?.trim() || row.id }))]}/>;
 }
 
@@ -260,6 +311,7 @@ export function SkillPublicationForm({ draft, sources = [], taxonomy, busy, sign
   draft: SkillPublicationDraft; sources?: IdentityPublicationSource[]; taxonomy?: PublicationTaxonomy; busy: boolean; signedIn: boolean; slugConflict?: boolean;
   draftKey: string; onSelectLocal?: (localId: string) => void; onSelect?: () => void; onChange: (form: SkillPublicationForm) => void; onPreview: () => void;
 }) {
+  const en = useUiLocale().startsWith("en");
   const { form } = draft;
   const idPrefix = useId();
   const [showErrors, setShowErrors] = useState(false);
@@ -274,7 +326,7 @@ export function SkillPublicationForm({ draft, sources = [], taxonomy, busy, sign
     draftKey,
     formVersion: form,
     strictLength: false,
-    label: "摘要（你可以交给它什么）",
+    label: en ? "Summary (what you can delegate to it)" : "摘要（你可以交给它什么）",
     publicTemplate: {
       type: "skill",
       name: form.name,
@@ -290,20 +342,35 @@ export function SkillPublicationForm({ draft, sources = [], taxonomy, busy, sign
     ready={!!draft.selected && signedIn && hasLicense && form.categories.length > 0 && !!form.summary.trim()}
     validateBeforePreview={() => {
       setShowErrors(true);
-      if (!form.name.trim()) return { fieldId: nameId, message: "请填写名称。" };
-      if (!form.version.trim()) return { fieldId: versionId, message: "请填写版本号。" };
-      return validatePublicationSlugField(form.slug, { slugId, slugSummaryId, slugConflict });
+      if (!form.name.trim()) return { fieldId: nameId, message: en ? "Please enter a name." : "请填写名称。" };
+      if (!form.version.trim()) return { fieldId: versionId, message: en ? "Please enter a version." : "请填写版本号。" };
+      return validatePublicationSlugField(form.slug, { slugId, slugSummaryId, slugConflict }, en);
     }}
     onPreview={onPreview}
   >
     <fieldset className="market-pub-card" disabled={busy}>
-      <legend>发布内容</legend>
+      <legend>{en ? "Content to Publish" : "发布内容"}</legend>
       {onSelectLocal && (
-        <PublicationSource label="从本机 Skill 预填" disabled={busy} localId={draft.localId} sources={sources} onSelect={onSelectLocal} placeholder="选择本机已安装 Skill…"/>
+        <PublicationSource
+          label={en ? "Prefill from local Skill" : "从本机 Skill 预填"}
+          disabled={busy}
+          localId={draft.localId}
+          sources={sources}
+          onSelect={onSelectLocal}
+          placeholder={en ? "Choose an installed Skill…" : "选择本机已安装 Skill…"}
+        />
       )}
       <div className="market-actions">
-        <Button size="small" disabled={!onSelect} onClick={onSelect}>{sources.length ? "或选择其他 Skill 目录" : "选择 Skill 目录"}</Button>
-        {draft.selected && <span className="market-field-note">{draft.selected.directory} · {draft.selected.files.length} 个文件</span>}
+        <Button size="small" disabled={!onSelect} onClick={onSelect}>
+          {sources.length
+            ? (en ? "Or choose another Skill folder" : "或选择其他 Skill 目录")
+            : (en ? "Choose Skill folder" : "选择 Skill 目录")}
+        </Button>
+        {draft.selected && (
+          <span className="market-field-note">
+            {draft.selected.directory} · {en ? `${draft.selected.files.length} file(s)` : `${draft.selected.files.length} 个文件`}
+          </span>
+        )}
       </div>
       {draft.selected && <ul className="market-packages">{draft.selected.files.map(file => {
         const sizeLabel = file.bytes >= 1024 * 1024
@@ -315,25 +382,29 @@ export function SkillPublicationForm({ draft, sources = [], taxonomy, busy, sign
           <code>{file.path}</code> <small>{sizeLabel}</small>
         </li>;
       })}</ul>}
-      <PublicationMetadata value={form} taxonomy={taxonomy} onChange={edit} disabled={busy} slugConflict={slugConflict} slugHint="与 SKILL.md 的 name 一致"
+      <PublicationMetadata value={form} taxonomy={taxonomy} onChange={edit} disabled={busy} slugConflict={slugConflict}
+        slugHint={en ? "Matches the name in SKILL.md" : "与 SKILL.md 的 name 一致"}
         nameId={nameId} slugId={slugId} slugSummaryId={slugSummaryId} showErrors={showErrors} draftKey={draftKey} fallbackPrefix="skill"
         purpose={purpose}
-        extraRow={<TextField id={versionId} label="版本" required reserveMessageSlot error={showErrors && !form.version.trim() ? "请填写版本号。" : undefined} value={form.version} onChange={version => edit({ version })}/>}/>
+        extraRow={<TextField id={versionId} label={en ? "Version" : "版本"} required reserveMessageSlot error={showErrors && !form.version.trim() ? (en ? "Please enter a version." : "请填写版本号。") : undefined} value={form.version} onChange={version => edit({ version })}/>}/>
     </fieldset>
     <fieldset className="market-pub-card" disabled={busy}>
-      <legend>公开权限声明</legend>
+      <legend>{en ? "Public Permission Declaration" : "公开权限声明"}</legend>
       <div className="market-pub-grid">
         <div>
           {(["shell", "network"] as const).map(field => <label className="market-check" key={field}>
             <input type="checkbox" checked={form.permissions[field]} onChange={event => editPermission({ [field]: event.target.checked })}/>
-            <span>{field === "shell" ? "执行 Shell 命令" : "访问网络"}</span>
+            <span>{field === "shell" ? (en ? "Run shell commands" : "执行 Shell 命令") : (en ? "Network access" : "访问网络")}</span>
           </label>)}
         </div>
-        <SelectField label="文件系统权限" disabled={busy} value={form.permissions.filesystem} options={FILESYSTEM_OPTIONS}
+        <SelectField label={en ? "Filesystem access" : "文件系统权限"} disabled={busy} value={form.permissions.filesystem} options={filesystemOptions(en)}
           onChange={filesystem => editPermission({ filesystem: filesystem as SkillPublicationForm["permissions"]["filesystem"] })}/>
       </div>
-      <TextField label="所需环境变量名（选填，空格分隔）" value={form.permissions.env.join(" ")} onChange={value =>
-        editPermission({ env: value ? value.split(/[\s,，]+/) : [] })}/>
+      <TextField
+        label={en ? "Required environment variables (optional, space-separated)" : "所需环境变量名（选填，空格分隔）"}
+        value={form.permissions.env.join(" ")}
+        onChange={value => editPermission({ env: value ? value.split(/[\s,，]+/) : [] })}
+      />
     </fieldset>
   </SubmitForm>;
 }
@@ -341,15 +412,20 @@ export function SkillPublicationForm({ draft, sources = [], taxonomy, busy, sign
 export function PublishAvatarField({ avatar, includeAvatar, name, disabled, onToggle, label }: {
   avatar?: string; includeAvatar?: boolean; name?: string; disabled?: boolean; onToggle: (include: boolean) => void; label?: string;
 }) {
+  const en = useUiLocale().startsWith("en");
   const src = avatar?.trim();
   if (!src) return null;
   const checked = includeAvatar !== false;
   return (
     <div className="sp-field" style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 10px", border: "1px solid var(--sp-line)", borderRadius: 8, background: "var(--sp-paper-raised)" }}>
-      <AvatarBadge src={checked ? src : undefined} name={name || "模板"} size="m" tone="gold" />
+      <AvatarBadge src={checked ? src : undefined} name={name || (en ? "Template" : "模板")} size="m" tone="gold" />
       <label className="market-check" style={{ margin: 0, flex: "1 1 0", minWidth: 0 }}>
         <input type="checkbox" disabled={disabled} checked={checked} style={{ flex: "none" }} onChange={e => onToggle(e.target.checked)} />
-        <span style={{ overflowWrap: "anywhere" }}>{label ?? "公开附带此头像（预览送审内容时将上传为平台托管链接；不勾选仅不随模板公开，不影响本机头像）"}</span>
+        <span style={{ overflowWrap: "anywhere" }}>
+          {label ?? (en
+            ? "Include this avatar publicly (uploaded to a platform-hosted URL on preview; unchecking keeps your local avatar unchanged)"
+            : "公开附带此头像（预览送审内容时将上传为平台托管链接；不勾选仅不随模板公开，不影响本机头像）")}
+        </span>
       </label>
     </div>
   );
@@ -360,6 +436,7 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
   draftKey: string; publishedPin?: MarketPin;
   onSelect: (localId: string) => void; onChange: (form: IdentityPublicationForm) => void; onPreview: () => void;
 }) {
+  const en = useUiLocale().startsWith("en");
   const { form } = draft;
   const idPrefix = useId();
   const [showErrors, setShowErrors] = useState(false);
@@ -377,43 +454,51 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
     ready={signedIn && harnessReady && templatePurpose(form.summary).valid && hasLicense && form.categories.length > 0}
     validateBeforePreview={() => {
       setShowErrors(true);
-      return validatePublicationMetadataFields(form, { nameId, slugId, slugSummaryId, slugConflict });
+      return validatePublicationMetadataFields(form, { nameId, slugId, slugSummaryId, slugConflict }, en);
     }}
     onPreview={onPreview}
   >
     <fieldset className="market-pub-card" disabled={busy}>
-      <legend>公开信息</legend>
-      <PublicationSource label="从本机身份预填" disabled={busy} placeholder="选择身份"
-        localId={draft.localId} sources={sources} onSelect={onSelect}/>
+      <legend>{en ? "Public Details" : "公开信息"}</legend>
+      <PublicationSource
+        label={en ? "Prefill from local identity" : "从本机身份预填"}
+        disabled={busy}
+        placeholder={en ? "Choose an identity" : "选择身份"}
+        localId={draft.localId}
+        sources={sources}
+        onSelect={onSelect}
+      />
       <PublicationMetadata value={form} taxonomy={taxonomy} onChange={edit} disabled={busy} slugConflict={slugConflict}
         nameId={nameId} slugId={slugId} slugSummaryId={slugSummaryId} showErrors={showErrors} draftKey={draftKey} fallbackPrefix="identity"
         extraRow={
-          <SelectField label="兼容的本机 AI 引擎" required disabled={busy} value={form.harness} onChange={harness => edit({ harness })}
-            options={[{ value: "", label: "选择兼容的本机 AI 引擎" },
+          <SelectField label={en ? "Compatible Local AI Engine" : "兼容的本机 AI 引擎"} required disabled={busy} value={form.harness} onChange={harness => edit({ harness })}
+            options={[{ value: "", label: en ? "Select compatible local AI engine" : "选择兼容的本机 AI 引擎" },
               ...(form.harness && !harnessReady ? [{ value: form.harness, label: resolveAccountEngineName(form.harness), disabled: true }] : []),
               ...targets.map(target => ({ value: target, label: resolveAccountEngineName(target, target) }))]}/>
         }
         purpose={{ draftKey, formVersion: form, publishedPin, publicTemplate: { type: "identity_template", name: form.name,
           categories: form.categories, tags: form.tags, systemPrompt: form.systemPrompt, description: form.summary, tools: [] } }}/>
-      {taxonomy && !targets.length && <p role="status">市场的引擎目录尚未就绪。</p>}
+      {taxonomy && !targets.length && <p role="status">{en ? "The Market engine catalog is not ready yet." : "市场的引擎目录尚未就绪。"}</p>}
       <PublishAvatarField avatar={form.avatar} includeAvatar={form.includeAvatar} name={form.name || form.slug} disabled={busy}
         onToggle={includeAvatar => edit({ includeAvatar })}/>
       <div className="market-pub-grid">
-        <TextField label="推荐模型（选填）" value={form.model ?? ""} placeholder="例如 gpt-6.2-astra / claude-sonnet-4-6"
+        <TextField label={en ? "Recommended model (optional)" : "推荐模型（选填）"} value={form.model ?? ""} placeholder={en ? "e.g. gpt-5.4 / claude-sonnet-4-6" : "例如 gpt-5.4 / claude-sonnet-4-6"}
           onChange={model => edit({ model })}/>
-        <SelectField label="推荐推理强度（选填）" disabled={busy} value={form.reasoningEffort ?? ""}
+        <SelectField label={en ? "Recommended reasoning effort (optional)" : "推荐推理强度（选填）"} disabled={busy} value={form.reasoningEffort ?? ""}
           onChange={reasoningEffort => edit({ reasoningEffort: reasoningEffort || undefined })}
           options={[
-            { value: "", label: "跟随引擎默认" },
-            { value: "low", label: "low（轻量）" },
-            { value: "medium", label: "medium（均衡）" },
-            { value: "high", label: "high（深度）" },
-            { value: "max", label: "max（最高）" },
+            { value: "", label: en ? "Engine default" : "跟随引擎默认" },
+            { value: "low", label: en ? "low (light)" : "low（轻量）" },
+            { value: "medium", label: en ? "medium (balanced)" : "medium（均衡）" },
+            { value: "high", label: en ? "high (deep)" : "high（深度）" },
+            { value: "max", label: en ? "max (maximum)" : "max（最高）" },
           ]}/>
       </div>
       {Boolean(form.tools?.length) && (
         <div className="sp-field">
-          <span className="sp-field-label">附带的公开工具依赖（仅保留市场已上架的 Skill / MCP）</span>
+          <span className="sp-field-label">
+            {en ? "Bundled public tool dependencies (Market Skills / MCP only)" : "附带的公开工具依赖（仅保留市场已上架的 Skill / MCP）"}
+          </span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {form.tools!.map((tool, i) => (
               <span key={`${tool.kind}:${tool.id}`} className="sp-tag" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -425,7 +510,7 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
           </div>
         </div>
       )}
-      <label className="sp-field"><span className="sp-field-label">系统提示词</span>
+      <label className="sp-field"><span className="sp-field-label">{en ? "System Prompt" : "系统提示词"}</span>
         <textarea className="sp-input market-skill-editor" value={form.systemPrompt}
           onChange={event => edit({ systemPrompt: event.target.value })}/>
       </label>

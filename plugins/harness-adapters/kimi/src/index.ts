@@ -36,7 +36,9 @@ import {
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, findPathExecutables, isExecutableFile, quitMacApp, runProcess } from "@hikoo-core/ai-tide-core";
-import { adapterMethods, buildAcpMcpServers, captureAcpCommands, composeTuiCleanups, createTuiTempDir, discoverStandardNativeAssets, extractAcpUsageUpdate, isConfiguredAcpMcpPermission, serveHarnessAdapter, type AcpUsageUpdate, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
+import { acpSessionPermissions, adapterMethods, buildAcpMcpServers, captureAcpCommands, composeTuiCleanups, createTuiTempDir,
+  discoverStandardNativeAssets, effectiveSessionPermissionMode, extractAcpUsageUpdate, isConfiguredAcpMcpPermission,
+  serveHarnessAdapter, type AcpUsageUpdate, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
 import { KimiAuthController } from "./auth.js";
 import { KimiDaimonSession, readDaimonHistory } from "./daimon-session.js";
 import { findDaimonConversation } from "./daimon-store.js";
@@ -68,6 +70,12 @@ export { KIMI_TARGET_ID };
 
 const CLI_VERSION_RANGE = ">=0.1.0";
 const installNames = { appBaseName: "Kimi", cliName: "Kimi CLI" };
+function kimiPermissionArgs(options: HarnessSessionOptions): string[] {
+  const mode = effectiveSessionPermissionMode(options);
+  if (mode === "read-only") return ["--plan"];
+  if (mode === "full-access") return ["--yolo"];
+  return [];
+}
 const desktopAppPaths = (home: string) => [join(home, "Applications", "Kimi.app"), "/Applications/Kimi.app"];
 
 async function findKimiDesktopApp(home: string, entryPath: string): Promise<string | undefined> {
@@ -84,6 +92,7 @@ async function findKimiDesktopApp(home: string, entryPath: string): Promise<stri
 }
 
 const KIMI_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "full-access"],
   openTui: true,
   tuiResume: true,
   openDesktop: process.platform === "darwin",
@@ -214,12 +223,12 @@ export class KimiAdapter implements HarnessAdapter {
     const base = { targetId: this.targetId, displayName: formatHarnessInstallName(installNames, source), kind: this.kind,
       entryPath: target, configDir: nativeKimiDir(target) };
     const unavailable = { ...base, available: false, capabilities: { openTui: false, tuiResume: false, openDesktop,
-      openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [] } };
+      openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [], ...(daimon && { permissionModes: [] }) } };
     if (!(await isExecutableFile(target))) {
       return { ...unavailable, version: null, reason: "ENTRY_NOT_EXECUTABLE" };
     }
     const capabilities = { openTui: !daimon, tuiResume: !daimon, openDesktop, openDesktopDirectory: false,
-      identityLogin: !daimon, ...(daimon && { supportedModelProtocols: [] }) };
+      identityLogin: !daimon, ...(daimon && { supportedModelProtocols: [], permissionModes: [] }) };
     const bundleVersion = daimon ? await readDaimonBundleVersion(resolved) : null;
     if (bundleVersion) return { ...base, version: bundleVersion, available: true, capabilities };
     const result = daimon
@@ -275,7 +284,10 @@ export class KimiAdapter implements HarnessAdapter {
       throw notSupported("Kimi Desktop uses its configured provider. Gateway routing requires the Kimi CLI.");
     }
     const env = kimiEnv(command, environment);
-    const args = isKimiDaimonEntry(command) ? ["run"] : ["acp"];
+    const daimon = isKimiDaimonEntry(command);
+    const permissionArgs = kimiPermissionArgs(options);
+    if (daimon && permissionArgs.length) throw notSupported("Execution permission modes require the standalone Kimi CLI.");
+    const args = daimon ? ["run"] : [...permissionArgs, "acp"];
     const { HIKOO_SANDBOX_EXEC: launcher, HIKOO_SANDBOX_WRITE_BOUNDARY: _writeBoundary, HIKOO_SANDBOX_TMP_ROOT: _tempRoot, ...childEnv } = env;
     return { command: launcher ?? command, args: launcher ? [command, ...args] : args, cwd: resolve(options.cwd), env: childEnv };
   }
@@ -291,8 +303,7 @@ export class KimiAdapter implements HarnessAdapter {
     const env = kimiEnv(options.entryPath, options.environment);
     const args: string[] = [];
     if (options.nativeSessionId) args.push("-S", options.nativeSessionId);
-    if (options.permissionMode === "read-only") args.push("--plan");
-    if (options.permissionMode === "full-access") args.push("--yolo");
+    args.push(...kimiPermissionArgs(options));
     for (const dir of options.extraDirs ?? []) args.push("--add-dir", resolve(options.cwd, dir));
     const endpoint = options.modelEndpoint;
     const identity = kimiIdentityProfile(options.environment);
@@ -443,7 +454,7 @@ export class KimiAdapter implements HarnessAdapter {
         configOptions,
         initialUsage,
         initialCommands: commands.read(nativeSessionId, attached),
-        approvePermissionOnce: params => isConfiguredAcpMcpPermission(params, configuredMcpServers),
+        ...acpSessionPermissions(options, params => isConfiguredAcpMcpPermission(params, configuredMcpServers)),
         cleanup,
       });
     } catch (error) {

@@ -14,9 +14,10 @@ import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { failedPrecondition, isVortexError, timeoutError, unavailable, type HostMcpCatalog, type HostMcpSyncResult } from "@hikoo-core/ai-law-contracts";
+import { failedPrecondition, isVortexError, timeoutError, unavailable, type ExecutionPermissionMode, type HostMcpCatalog, type HostMcpSyncResult } from "@hikoo-core/ai-law-contracts";
 import { JsonRpcPeer, LineTransport, SerialQueue, ensureDir, redactLogText, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
 import { asRecord, HOST_MCP_NAMES, type HostMcpName, type StdioMcpProxy } from "./mcp-proxy.js";
 import { ANTIGRAVITY_TARGET_ID } from "./location.js";
@@ -28,12 +29,58 @@ import {
 } from "./desktop-errors.js";
 
 const SIDECAR_ID = "hikoo-antigravity-bridge";
+const APPROVAL_HOOK_ID = "hikoo-approval-guard";
+const MANAGED_CLOSE_TIMEOUT_MS = 180_000;
+const MANAGED_CLOSE_POLL_MS = 1_000;
 const LIST_CHANGED = JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\n";
 const bridgeMessages = new Set([
   desktopDeliveryTimeout, desktopDeliveryUnconfirmed, desktopDisconnected, desktopNotConnected, desktopNotSubmitted,
   desktopRefused, desktopRequestFailed, desktopTimeout,
 ]);
 type SyncResult = HostMcpSyncResult & { connectedAdapterVersion?: string };
+
+const READ_TOOLS = new Set([
+  "read_file", "view_file", "view_file_outline", "view_content_chunk", "list_dir", "list_directory", "grep_search",
+  "find_by_name", "search_web", "read_url_content", "list_resources", "read_resource",
+]);
+const EDIT_TOOLS = new Set(["write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "apply_patch"]);
+
+function evaluateManagedHookDecision(permissionMode: ExecutionPermissionMode, toolName: string, mountedMcp: boolean) {
+  if (toolName === "ask_question" || toolName === "AskUserQuestion") {
+    return { decision: "deny", reason: "当前会话由 Hikoo 托管，用户看不到原生客户端的交互式弹窗。请改用纯文本回复或已挂载的 ask_user 工具。" };
+  }
+  if (permissionMode === "inherit") return {};
+  if (permissionMode === "full-access" || READ_TOOLS.has(toolName) || mountedMcp ||
+      (permissionMode === "edits" && EDIT_TOOLS.has(toolName))) return { decision: "allow" };
+  return { decision: "deny", reason: permissionMode === "read-only"
+    ? "当前 Hikoo 会话为只读模式，仅允许读取和 Hikoo MCP 工具。若需要修改文件或执行命令，请在对话中说明阻塞原因。"
+    : "当前 Hikoo 会话为编辑模式，仅允许文件读写和 Hikoo MCP 工具。若需要执行命令，请在对话中说明阻塞原因。" };
+}
+
+function quoteHookArgument(value: string): string {
+  return process.platform === "win32" ? `"${value}"` : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function isHikooApprovalHook(entry: unknown, hookScript: string, socketPath: string, currentCommand: string): boolean {
+  const preToolUse = asRecord(entry)?.PreToolUse;
+  const handlers = Array.isArray(preToolUse) && preToolUse.length === 1 ? asRecord(preToolUse[0])?.hooks : undefined;
+  const command = Array.isArray(handlers) && handlers.length === 1 ? asRecord(handlers[0])?.command : undefined;
+  if (typeof command !== "string") return false;
+  if (command === currentCommand) return true;
+
+  // Match the command shape emitted by earlier Hikoo installs, including quoted paths.
+  const invocation = command.trim().replace(/^(?:\/usr\/bin\/env )?ELECTRON_RUN_AS_NODE=1 /u, "").replaceAll("'\\''", "\0");
+  const args = invocation.match(/'[^']*'|"[^"]*"|[^\s'";&|<>]+/gu);
+  if (args?.length !== 3 || args.join(" ") !== invocation) return false;
+  const [runner, script, socket] = args.map(word => word.replace(/^(['"])(.*)\1$/u, "$2").replaceAll("\0", "'"));
+  const nodeRunner = [basename(process.execPath), "node", "node.exe", "Electron", "Hikoo"].includes(basename(runner));
+  return nodeRunner && (script === hookScript || basename(script) === "hook-bridge.js") &&
+    (socket === socketPath || /(?:^|[/\\])(?:hikoo-ag-[0-9a-f]{12}[/\\]h\.sock|antigravity-hook\.sock)$/u.test(socket));
+}
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
 
 async function readOptionalJsonObject(filePath: string): Promise<Record<string, unknown>> {
   const raw = await readFile(filePath, "utf8").catch((err: NodeJS.ErrnoException) => {
@@ -59,12 +106,18 @@ interface HostMcpChannel {
 
 export class AntigravityBridgeHost {
   readonly bridgeSocketPath: string;
+  readonly hookSocketPath: string;
   private readonly socketDir: string;
   private bindDir?: string;
   private bridgeServer?: Server;
+  private hookServer?: Server;
+  private readonly hookClients = new Set<Socket>();
+  private readonly managedSessions = new Map<string, {
+    permissionMode: ExecutionPermissionMode; owner: string; mcpProxy?: StdioMcpProxy; pendingSends: number;
+  }>();
   private bridgePeer?: JsonRpcPeer;
   private bridgeSocket?: Socket;
-  private sidecar?: { socket: Socket; version?: string };
+  private sidecar?: { socket: Socket; version?: string; userInput: boolean };
   private upgradedSetup = false;
   private readonly mcpChannels = new Map<HostMcpName, HostMcpChannel>();
   private readonly cacheWriter = new SerialQueue();
@@ -78,6 +131,7 @@ export class AntigravityBridgeHost {
       process.platform !== "win32" && Buffer.byteLength(join(preferredDir, "m.sock")) > 96;
     this.socketDir = useShort ? join(tmpdir(), socketDirName) : preferredDir;
     this.bridgeSocketPath = join(this.socketDir, "b.sock");
+    this.hookSocketPath = join(this.socketDir, "h.sock");
     const locations = {
       "hikoo-group-chat": ["m.sock", "antigravity-mcp-tools.json"],
       "hikoo-secretary": ["s.sock", "antigravity-secretary-mcp-tools.json"],
@@ -107,6 +161,79 @@ export class AntigravityBridgeHost {
 
   get connected(): boolean {
     return Boolean(this.bridgePeer && !this.bridgePeer.isClosed);
+  }
+
+  get supportsUserInput(): boolean {
+    return this.sidecar?.socket === this.bridgeSocket && this.sidecar?.userInput === true;
+  }
+
+  registerManagedSession(conversationId: string, permissionMode: ExecutionPermissionMode, owner: string, mcpProxy?: StdioMcpProxy) {
+    this.managedSessions.set(conversationId, { permissionMode, owner, mcpProxy, pendingSends: 0 });
+  }
+
+  unregisterManagedSession(conversationId: string, owner: string) {
+    if (this.managedSessions.get(conversationId)?.owner === owner) this.managedSessions.delete(conversationId);
+  }
+
+  async releaseManagedSessionWhenIdle(conversationId: string, owner: string): Promise<void> {
+    const session = this.managedSessions.get(conversationId);
+    if (session?.owner !== owner) return;
+    const deadline = Date.now() + MANAGED_CLOSE_TIMEOUT_MS;
+    while (this.managedSessions.get(conversationId) === session && Date.now() < deadline) {
+      // An idle snapshot taken before a pending send arrives says nothing about that turn.
+      if (session.pendingSends === 0 && this.connected) {
+        const status = await this.callBridge<{ state?: { runState?: string } } | null>(
+          "conversation.get", { conversationId }, Math.min(MANAGED_CLOSE_POLL_MS, deadline - Date.now()),
+        ).catch(() => undefined);
+        if (status?.state?.runState === "RUN_STATE_IDLE") break;
+      }
+      await delay(Math.min(MANAGED_CLOSE_POLL_MS, Math.max(0, deadline - Date.now())), undefined, { ref: false });
+    }
+    this.unregisterManagedSession(conversationId, owner);
+  }
+
+  private hookDecision(value: unknown) {
+    const request = asRecord(value);
+    const toolCall = asRecord(request?.toolCall);
+    if (request?.hookEventName !== "PreToolUse" || !nonEmptyString(request.conversationId) || !nonEmptyString(toolCall?.name)) return {};
+    const { conversationId } = request;
+    const { name } = toolCall;
+    const managed = this.managedSessions.get(conversationId);
+    if (!managed) return {};
+
+    const channel = managed.mcpProxy && this.mcpChannels.get(managed.mcpProxy.serverName);
+    const mounted = channel !== undefined && channel.routes.get(conversationId) === managed.mcpProxy;
+    if (name === "call_mcp_tool") {
+      const args = asRecord(toolCall.args);
+      if (!nonEmptyString(args?.ServerName) || !nonEmptyString(args.ToolName)) {
+        return { decision: "deny", reason: "Hikoo 托管会话需要明确的 MCP 服务与工具名称。" };
+      }
+      return evaluateManagedHookDecision(managed.permissionMode, name, mounted && args.ServerName === channel.name);
+    }
+    const mountedTool = mounted && [`mcp__${channel.name}__`, `mcp_${channel.name}_`]
+      .some(prefix => name.startsWith(prefix) && name.length > prefix.length);
+    return evaluateManagedHookDecision(managed.permissionMode, name, mountedTool);
+  }
+
+  private acceptHook(socket: Socket) {
+    this.hookClients.add(socket);
+    socket.once("close", () => this.hookClients.delete(socket));
+    socket.once("error", () => socket.destroy());
+    socket.setTimeout(1_200, () => socket.destroy());
+    socket.setEncoding("utf8");
+    let buffer = "";
+    const receive = (chunk: string) => {
+      buffer += chunk;
+      const newline = buffer.indexOf("\n");
+      if (newline < 0 && buffer.length < 4_096) return;
+      socket.off("data", receive);
+      let reply = {};
+      try {
+        if (newline >= 0 && newline < 4_096) reply = this.hookDecision(JSON.parse(buffer.slice(0, newline)));
+      } catch { /* Malformed input leaves native permission handling in effect. */ }
+      socket.end(JSON.stringify(reply) + "\n");
+    };
+    socket.on("data", receive);
   }
 
   get aligned(): boolean {
@@ -166,9 +293,9 @@ export class AntigravityBridgeHost {
         const transport = new LineTransport({ input: socket, output: socket, onClose: () => socket.destroy() });
         const peer = new JsonRpcPeer(transport, { defaultTimeoutMs: 30_000 });
         this.bridgePeer = peer;
-        peer.onNotification("bridge.hello", ({ adapterVersion: version }) => {
+        peer.onNotification("bridge.hello", ({ adapterVersion: version, userInput }) => {
           if (this.bridgePeer !== peer) return;
-          this.sidecar = { socket, version: typeof version === "string" ? version : undefined };
+          this.sidecar = { socket, version: typeof version === "string" ? version : undefined, userInput: userInput === true };
           const result = this.syncResult();
           for (const listener of this.listeners) listener(result);
         });
@@ -185,6 +312,11 @@ export class AntigravityBridgeHost {
       this.bridgeServer = bridgeServer;
       await once(bridgeServer.listen(bridgeBindPath), "listening");
       await chmod(bridgeBindPath, 0o600);
+
+      const hookBindPath = join(bindDir, basename(this.hookSocketPath));
+      this.hookServer = createServer(socket => this.acceptHook(socket));
+      await once(this.hookServer.listen(hookBindPath), "listening");
+      await chmod(hookBindPath, 0o600);
 
       for (const channel of this.mcpChannels.values()) {
         const savedTools = await readOptionalJsonObject(channel.toolsCachePath).catch(() => ({} as Record<string, unknown>));
@@ -239,11 +371,16 @@ export class AntigravityBridgeHost {
     }));
   }
 
-  private async writeJsonIfChanged(filePath: string, data: Record<string, unknown>, mode: number): Promise<void> {
+  private async writeJsonIfChanged(filePath: string, data: Record<string, unknown>, mode: number, preserveMode = false,
+    expected?: string | null): Promise<void> {
     const next = JSON.stringify(data, null, 2) + "\n";
-    const current = await readFile(filePath, "utf8").catch(() => "");
-    if (current === next) return;
+    const current = await readFile(filePath, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (expected !== undefined && error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (current === next || (expected !== undefined && current !== expected)) return;
     await writeJsonAtomic(filePath, data, { mode });
+    if (preserveMode && (mode & process.umask()) !== 0) await chmod(filePath, mode);
   }
 
   private isHikooManagedMcpEntry(entry: unknown, mcpScript: string, channel: HostMcpChannel): boolean {
@@ -327,6 +464,27 @@ export class AntigravityBridgeHost {
       };
     }
     await this.writeJsonIfChanged(mcpConfigPath, { ...mcpDoc, mcpServers: servers }, existingMode);
+
+    const hooksPath = join(configDir, "hooks.json");
+    const rawHooks = await readFile(hooksPath, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    let hooks: Record<string, unknown> | null;
+    try { hooks = rawHooks?.trim() ? asRecord(JSON.parse(rawHooks)) : {}; }
+    catch { return { conflictedChannels }; }
+    if (!hooks) return { conflictedChannels };
+    const hookScript = fileURLToPath(new URL("./hook-bridge.js", import.meta.url));
+    const runAsNode = isElectron && process.platform !== "win32" ? "ELECTRON_RUN_AS_NODE=1 " : "";
+    const command = runAsNode + [process.execPath, hookScript, this.hookSocketPath].map(quoteHookArgument).join(" ");
+    if (Object.hasOwn(hooks, APPROVAL_HOOK_ID) && !isHikooApprovalHook(hooks[APPROVAL_HOOK_ID], hookScript, this.hookSocketPath, command)) {
+      return { conflictedChannels };
+    }
+    const hooksMode = await stat(hooksPath).then(file => file.mode & 0o777, () => 0o600);
+    await this.writeJsonIfChanged(hooksPath, {
+      ...hooks,
+      [APPROVAL_HOOK_ID]: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command, timeout: 5 }] }] },
+    }, hooksMode, true, rawHooks);
     return { conflictedChannels };
   }
 
@@ -380,14 +538,9 @@ export class AntigravityBridgeHost {
     channel.proxies.add(proxy);
   }
 
-  unregisterMcp(conversationId: string, serverName?: HostMcpName): void {
-    if (serverName) {
-      this.mcpChannels.get(serverName)?.routes.delete(conversationId);
-      return;
-    }
-    for (const channel of this.mcpChannels.values()) {
-      channel.routes.delete(conversationId);
-    }
+  unregisterMcp(conversationId: string, proxy: StdioMcpProxy): void {
+    const routes = this.mcpChannels.get(proxy.serverName)?.routes;
+    if (routes?.get(conversationId) === proxy) routes.delete(conversationId);
   }
 
   async callBridge<T = unknown>(method: string, params: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<T> {
@@ -396,6 +549,9 @@ export class AntigravityBridgeHost {
     if (!peer || peer.isClosed) {
       throw unavailable(desktopNotConnected, sending ? { code: "NOT_SENT" } : undefined);
     }
+    const managed = method === "conversation.send" && typeof params.conversationId === "string"
+      ? this.managedSessions.get(params.conversationId) : undefined;
+    if (managed) managed.pendingSends++;
     try {
       return await peer.call<T>(method, params, timeoutMs);
     } catch (error) {
@@ -421,6 +577,8 @@ export class AntigravityBridgeHost {
         ...(notSent ? { code: "NOT_SENT" } : message === desktopRefused && code === "ECONNREFUSED" ? { code: "ECONNREFUSED" } : {}),
       };
       throw unavailable(message ?? desktopRequestFailed, Object.keys(details).length ? details : undefined);
+    } finally {
+      if (managed) managed.pendingSends--;
     }
   }
 
@@ -505,6 +663,12 @@ export class AntigravityBridgeHost {
   }
 
   private async closeServers(): Promise<void> {
+    this.managedSessions.clear();
+    const hookServer = this.hookServer;
+    this.hookServer = undefined;
+    const hookClosed = hookServer?.listening ? new Promise<void>(done => hookServer.close(() => done())) : undefined;
+    for (const socket of this.hookClients) socket.destroy();
+    this.hookClients.clear();
     const bridgeServer = this.bridgeServer;
     this.bridgeServer = undefined;
     const bridgeClosed = bridgeServer?.listening
@@ -523,6 +687,7 @@ export class AntigravityBridgeHost {
       await closed;
     }
     await bridgeClosed;
+    await hookClosed;
     if (this.bindDir) {
       await rm(this.bindDir, { recursive: true, force: true }).catch(() => {});
       this.bindDir = undefined;

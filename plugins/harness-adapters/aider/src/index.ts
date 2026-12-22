@@ -37,6 +37,7 @@ import {
   adapterMethods,
   commonCliExtraDirs,
   discoverStandardNativeAssets,
+  effectiveSessionPermissionMode,
   gatewayBaseUrl,
   pageHistory,
   serveHarnessAdapter,
@@ -51,6 +52,7 @@ const CLI_VERSION_RANGE = ">=0.70.0";
 const AIDER_TURN_MODES = new Set(["ask", "code", "architect"]);
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
@@ -149,6 +151,7 @@ class AiderHeadlessSession implements HarnessSession {
     nativeSessionId: string,
     hasExistingHistory: boolean,
     systemPrompt?: string,
+    private readonly readOnly = false,
   ) {
     this.nativeSessionId = nativeSessionId;
     this.hasHistory = hasExistingHistory;
@@ -175,6 +178,10 @@ class AiderHeadlessSession implements HarnessSession {
     const messageId = options.messageId ?? randomUUID();
     const match = /^\/(\S+)(?:\s+([\s\S]+))?$/.exec(trimmed);
     const name = match?.[1] ?? "", argsText = match?.[2] ?? "";
+    if (this.readOnly && name && name !== "ask" &&
+        (AIDER_TURN_MODES.has(name) || !CAPABILITIES.nativeCommands?.some(command => command.name === name))) {
+      throw failedPrecondition("This Aider command is unavailable in read-only mode.");
+    }
     const mode = AIDER_TURN_MODES.has(name);
     if (mode && !argsText) throw invalidArgument(`Aider /${name} requires a request for this turn.`);
     const local = CAPABILITIES.nativeCommands?.some(command => command.name === name) && !mode && !(name === "help" && argsText);
@@ -432,7 +439,10 @@ export class AiderAdapter implements HarnessAdapter {
       if (dir) await ensureDir(dir);
     }
     const env = aiderEnv(options.environment);
-    const args = ["--yes-always", "--no-pretty", "--no-auto-commits", "--no-check-update"];
+    const args = ["--no-pretty", "--no-auto-commits", "--no-check-update"];
+    const permission = effectiveSessionPermissionMode(options);
+    if (permission === "read-only") args.push("--chat-mode", "ask");
+    if (permission === "full-access") args.push("--yes-always");
     const model =
       options.model?.trim() ||
       options.modelEndpoint?.defaultModelId?.trim() ||
@@ -467,13 +477,11 @@ export class AiderAdapter implements HarnessAdapter {
   async prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions) {
     const { options } = prepareOptions;
     const { env, args: launchArgs } = await this.prepareLaunch(options);
-    const args = launchArgs.filter(arg => arg !== "--yes-always" && arg !== "--no-pretty");
+    const args = launchArgs.filter(arg => arg !== "--no-pretty");
     const sessionsDir = join(env.HOME, ".aider", "hikoo-sessions");
     const nativeSessionId = options.nativeSessionId?.trim().replace(/[^A-Za-z0-9._-]/g, "_") ?? `aider-${randomUUID()}`;
     args.push("--chat-history-file", join(sessionsDir, nativeSessionId + ".md"));
     if (options.nativeSessionId) args.push("--restore-chat-history");
-    if (options.permissionMode === "read-only") args.push("--chat-mode", "ask");
-    if (options.permissionMode === "full-access") args.push("--yes-always");
     return prepareStandardCliTuiLaunch({ prepareOptions, env, args, nativeSessionId, ensureDirs: [sessionsDir] });
   }
 
@@ -486,7 +494,8 @@ export class AiderAdapter implements HarnessAdapter {
       ? options.nativeSessionId!.trim().replace(/[^A-Za-z0-9._-]/g, "_")
       : `aider-${randomUUID()}`;
     const historyFile = join(sessionsDir, `${nativeSessionId}.md`);
-    return new AiderHeadlessSession(plan, historyFile, nativeSessionId, isResume, options.systemPrompt);
+    return new AiderHeadlessSession(plan, historyFile, nativeSessionId, isResume, options.systemPrompt,
+      effectiveSessionPermissionMode(options) === "read-only");
   }
 }
 

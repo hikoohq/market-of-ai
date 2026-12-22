@@ -11,6 +11,7 @@ import {
   StatusBadge,
   resolveAccountEngineName,
   useUiBridge,
+  useUiLocale,
   useViewportTier,
   type ListDetailMode,
 } from "@hikoo-core/ai-weaver-ui/react";
@@ -167,6 +168,7 @@ export function MarketLocalEvaluationPanel({
   onNavigateGroups,
 }: Props) {
   const bridge = useUiBridge();
+  const en = useUiLocale().startsWith("en");
   const tier = useViewportTier();
   const [desktopMode, setDesktopMode] = useState<ListDetailMode>("split");
   const [mobileView, setMobileView] = useState<"list" | "detail">("list");
@@ -1524,7 +1526,10 @@ export function MarketLocalEvaluationPanel({
                                 label="市场分类"
                                 value={publicCategory}
                                 disabled={cloudBusy}
-                                options={SCENARIO_PUBLIC_CATEGORIES.map(c => ({ value: c, label: c }))}
+                                options={SCENARIO_PUBLIC_CATEGORIES.map(c => ({
+                                  value: c,
+                                  label: c === "忆庭" ? (en ? "Knowledge" : "知识库") : c,
+                                }))}
                                 onChange={val => {
                                   setPublicCategory(val);
                                   setPublicPreview(null);

@@ -251,7 +251,7 @@ function parseClaudeUsage(value: unknown, checkedAt: string): HarnessQuotaUpdate
 }
 
 const readClaudeManualQuota = manualQuotaReader(
-  ["-p", "/usage", "--output-format", "json", "--tools", "", "--strict-mcp-config"],
+  ["-p", "/usage", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence"],
   (stdout, checkedAt) => {
     try {
       const reply = asRecord(JSON.parse(stdout));

@@ -33,6 +33,7 @@
         "adapter.session.close",
         "adapter.history.read",
         "adapter.history.list",
+        "adapter.usage.read",
         "adapter.session.fileSize",
         "adapter.quota.resolveModelBuckets"
       ]
@@ -58,6 +59,7 @@
       "launch": true,
       "resume": true,
       "interrupt": false,
+      "permissionModes": ["read-only", "edits", "full-access"],
       "history": true,
       "mcp": false,
       "skills": true,

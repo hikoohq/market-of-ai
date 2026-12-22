@@ -150,7 +150,7 @@ export async function resolveAssessmentSubject(home: string, catalog: Pick<Marke
     const active = found?.kind === 'identity' ? found : undefined;
     const candidates = registrations.harnesses.filter(row => row.available && (active ? row.id === active.harness : row.targetId === recommended));
     if (candidates.length !== 1) throw error('EVAL_HARNESS_REQUIRED',
-      '请在 Hikoo「命途」中扫描并确认一个可用于 ' + pkg.id + ' 的本机 Harness 引擎（' + (recommended ?? '封存身份') + '）。');
+      '请在 Hikoo「身份」中扫描并确认一个可用于 ' + pkg.id + ' 的本机 Harness 引擎（' + (recommended ?? '封存身份') + '）。');
     if (!active && (identity.login === 'identity' || identity.gateway)) {
       throw error('EVAL_IDENTITY_LOGIN', '请先安装此封存身份并完成登录。');
     }

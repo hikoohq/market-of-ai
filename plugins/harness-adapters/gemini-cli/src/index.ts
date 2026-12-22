@@ -25,6 +25,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions, effectiveSessionPermissionMode,
   adapterMethods,
   commonCliExtraDirs,
   connectAcpStdio,
@@ -47,6 +48,7 @@ const BINARIES = ["gemini"];
 const CLI_VERSION_RANGE = ">=0.10.0";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "edits", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
@@ -267,6 +269,9 @@ export class GeminiCliAdapter implements HarnessAdapter {
     const env = geminiEnv(options.environment);
     await ensureDir(join(env.GEMINI_CLI_HOME, ".gemini"));
     const args = ["--acp"];
+    const permission = effectiveSessionPermissionMode(options);
+    const mode = { inherit: undefined, "read-only": "plan", edits: "auto_edit", "full-access": "yolo" }[permission];
+    if (mode) args.push("--approval-mode", mode);
     if (options.model?.trim()) {
       args.push("--model", options.model.trim());
     }
@@ -282,9 +287,6 @@ export class GeminiCliAdapter implements HarnessAdapter {
     const { options } = prepareOptions;
     const { env, args: [, ...args] } = await this.prepareLaunch(options);
     if (options.nativeSessionId) args.push("--resume", options.nativeSessionId);
-    const permission = options.permissionMode ?? "inherit";
-    const mode = { inherit: undefined, "read-only": "plan", edits: "auto_edit", "full-access": "yolo" }[permission];
-    if (mode) args.push("--approval-mode", mode);
     const cleanup = await prepareTuiMcpProfile(prepareOptions, join(env.GEMINI_CLI_HOME, ".gemini", "settings.json"),
       "mcpServers", options.environment?.env?.GEMINI_CLI_HOME, geminiMcpServers);
     return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.GEMINI_CLI_HOME, ".gemini", "skills"),
@@ -319,7 +321,7 @@ export class GeminiCliAdapter implements HarnessAdapter {
         extraDirs: options.extraDirs,
         model: options.model?.trim() ? { model: options.model.trim() } : undefined,
         usingGateway: false,
-        approvePermissionOnce: (params) => isConfiguredGeminiMcpPermission(params, configured),
+        ...acpSessionPermissions(options, (params) => isConfiguredGeminiMcpPermission(params, configured)),
       });
       // A live legacy session can migrate to JSONL while the original JSON remains.
       // Resolve on each read so the shared path cache cannot keep reporting the old file.

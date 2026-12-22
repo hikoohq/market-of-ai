@@ -8,7 +8,7 @@ import {
 import { templateTypes } from '@hikoo-plugins/system-shared';
 
 export const PLUGIN_ID = MARKET_PLUGIN_ID;
-export const PLUGIN_NAME = 'AI 市集 · Market of AI';
+export const PLUGIN_NAME = '插件与市场 · Plugins & Market';
 
 const publicationDraftMethods = ['load', 'claimPrelogin', 'review', 'confirm', 'editAgain', 'new', 'preview'];
 const submissionDraftMethods = [...publicationDraftMethods, 'saveFiles'];
@@ -62,7 +62,7 @@ export const PLUGIN_MANIFEST: PluginManifest = {
   name: PLUGIN_NAME,
   version: '0.1.9',
   kind: 'composite',
-  description: 'Market of AI distribution, catalog management, local adoption upgrades, and community publication.',
+  description: 'Plugins & Market distribution, catalog management, local adoption upgrades, and community publication.',
   privileges: ['market', 'harness', 'avatar'],
   capabilities: [
     { name: MARKET_CAPABILITY, version: 1, methods: [...MARKET_METHODS] },

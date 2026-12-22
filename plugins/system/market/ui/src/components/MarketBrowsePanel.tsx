@@ -3,6 +3,8 @@ import type { ScenarioRef } from "@hikoo-core/ai-law-contracts";
 import { AvatarBadge, Button, marketPin, nextSelectionAfterCatalogRefresh, resolveAvatarSrc, usePaperToast, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketAdoptedCopy, MarketCatalogView, MarketPin, PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
+import { findDiscoverBrowseTarget } from "../market-intent.js";
+import { formatGroupLeadFact } from "../market-validation.js";
 import {
   mergeDiscoverCatalog,
   runtimeRowId,
@@ -73,10 +75,10 @@ export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: bool
       profile.tool_count > 0 ? (en ? `${profile.tool_count} tools` : `${profile.tool_count} 个工具`) : undefined,
     ];
   } else if (profile?.kind === "group_template") {
-    const cleanLead = profile.lead_name?.replace(/\{identity\}/g, "").trim();
+    const leadFact = formatGroupLeadFact(profile.lead_name, en);
     facts = [
       en ? `${profile.member_count} roles` : `${profile.member_count} 个岗位`,
-      cleanLead && `${en ? "Lead " : "负责人 "}${cleanLead}`,
+      leadFact,
       profile.patrol_enabled ? (en ? "Scheduled patrol" : "定时巡检") : undefined,
     ];
   } else if (harness) {
@@ -110,9 +112,17 @@ export interface PublishLaunchRequest {
   onOfflineExport?: () => void;
 }
 
+export interface BrowseFocusRequest {
+  itemId: string;
+  seq: number;
+}
+
 interface Props {
   active: boolean;
   selection: MarketSelection | null;
+  browseFocus?: BrowseFocusRequest | null;
+  onConsumeBrowseFocus?: (seq: number) => void;
+  inventoryLoaded?: boolean;
   onSelect: (pin: MarketPin, options?: { source?: "user" | "refresh" }) => void;
   onClear: (options?: { source?: "user" | "refresh" }) => void;
   onBusy: (busy: boolean) => void;
@@ -129,6 +139,9 @@ interface Props {
   onReturnToPage?: (pageId: string) => void;
   publishRequest?: PublishLaunchRequest | null;
   onClearPublishRequest?: () => void;
+  externalRefreshSeq?: number;
+  onLoadingChange?: (loading: boolean) => void;
+  headerActionsMoved?: boolean;
 }
 
 function catalogSignature(catalog?: MarketCatalogView): string {
@@ -142,6 +155,9 @@ function catalogSignature(catalog?: MarketCatalogView): string {
 export function MarketBrowsePanel({
   active,
   selection,
+  browseFocus,
+  onConsumeBrowseFocus,
+  inventoryLoaded = true,
   onSelect,
   onClear,
   onBusy,
@@ -158,6 +174,9 @@ export function MarketBrowsePanel({
   onReturnToPage,
   publishRequest,
   onClearPublishRequest,
+  externalRefreshSeq = 0,
+  onLoadingChange,
+  headerActionsMoved = false,
 }: Props) {
   const bridge = useUiBridge();
   const en = useUiLocale().startsWith("en");
@@ -178,6 +197,7 @@ export function MarketBrowsePanel({
   const [dirty, setDirty] = useState(false);
   const request = useRef(0);
   const runtimeSeq = useRef(0);
+  const consumedBrowseFocusSeqRef = useRef(0);
   const catalogRef = useRef<MarketCatalogView | undefined>(undefined);
   const browseHistoryRef = useRef(browseHistory);
   browseHistoryRef.current = browseHistory;
@@ -186,6 +206,7 @@ export function MarketBrowsePanel({
   const dirtyRef = useRef(false);
   const followLatestRef = useRef(false);
   const lastRefreshAtRef = useRef(0);
+  const lastExternalRefreshRef = useRef(externalRefreshSeq);
   const activePublication = publishRequest?.mode ?? publication;
   const publicationOpenRef = useRef(Boolean(activePublication));
   publicationOpenRef.current = Boolean(activePublication);
@@ -319,6 +340,16 @@ export function MarketBrowsePanel({
   }, [bridge, en]);
 
   useEffect(() => {
+    onLoadingChange?.(loading);
+  }, [loading, onLoadingChange]);
+
+  useEffect(() => {
+    if (externalRefreshSeq === lastExternalRefreshRef.current) return;
+    lastExternalRefreshRef.current = externalRefreshSeq;
+    void reload(true, true);
+  }, [externalRefreshSeq, reload]);
+
+  useEffect(() => {
     if (!effectiveActive) return;
     const timer = window.setTimeout(() => void reload(false), 0);
     return () => { window.clearTimeout(timer); loadingRef.current = false; request.current++; };
@@ -342,6 +373,10 @@ export function MarketBrowsePanel({
     if (selection?.source === "focus") {
       followLatestRef.current = false;
       setBrowseHistory([]);
+      if (browseFocus) {
+        consumedBrowseFocusSeqRef.current = Math.max(consumedBrowseFocusSeqRef.current, browseFocus.seq);
+        onConsumeBrowseFocus?.(browseFocus.seq);
+      }
     }
     if (!selection || !("pin" in selection)) {
       setBrowseHistory([]);
@@ -351,7 +386,7 @@ export function MarketBrowsePanel({
       setPublication(undefined);
       setPublicationLocalId(undefined);
     }
-  }, [selection]);
+  }, [browseFocus, onConsumeBrowseFocus, selection]);
   useEffect(() => {
     if (busy || dirty || busyRef.current || dirtyRef.current || activePublication || !catalog) return;
     syncSelectionWithCatalog(catalog, catalog);
@@ -362,6 +397,10 @@ export function MarketBrowsePanel({
     return item && marketPin(item);
   };
   const handleOpenRow = useCallback((item: DiscoverCatalogRow) => {
+    if (browseFocus) {
+      consumedBrowseFocusSeqRef.current = Math.max(consumedBrowseFocusSeqRef.current, browseFocus.seq);
+      onConsumeBrowseFocus?.(browseFocus.seq);
+    }
     setBrowseHistory([]);
     if (item.originKind === "runtime" && item.runtimePlugin) {
       followLatestRef.current = false;
@@ -372,7 +411,7 @@ export function MarketBrowsePanel({
     setRuntimeSelection(null);
     followLatestRef.current = true;
     onSelect(marketPin(item), { source: "user" });
-  }, [onClear, onSelect]);
+  }, [browseFocus, onClear, onConsumeBrowseFocus, onSelect]);
   const handleSelectVersion = useCallback((nextPin: MarketPin) => {
     followLatestRef.current = Boolean(
       catalogRef.current?.items.some(
@@ -432,11 +471,32 @@ export function MarketBrowsePanel({
     onSelect(entry.pin, { source: "user" });
   }, [onSelect]);
   const handleClearSelection = useCallback(() => {
+    if (browseFocus) {
+      consumedBrowseFocusSeqRef.current = Math.max(consumedBrowseFocusSeqRef.current, browseFocus.seq);
+      onConsumeBrowseFocus?.(browseFocus.seq);
+    }
     followLatestRef.current = false;
     setBrowseHistory([]);
     setRuntimeSelection(null);
     onClear();
-  }, [onClear]);
+  }, [browseFocus, onClear, onConsumeBrowseFocus]);
+
+  const catalogSettled = Boolean(catalog || loadError);
+  useEffect(() => {
+    if (!browseFocus || browseFocus.seq <= consumedBrowseFocusSeqRef.current) return;
+    if (busy || dirty || activePublication) return;
+    const matched = findDiscoverBrowseTarget(mergedCatalog?.items, browseFocus.itemId);
+    if (matched) {
+      consumedBrowseFocusSeqRef.current = browseFocus.seq;
+      onConsumeBrowseFocus?.(browseFocus.seq);
+      handleOpenRow(matched);
+      return;
+    }
+    if (catalogSettled && inventoryLoaded) {
+      consumedBrowseFocusSeqRef.current = browseFocus.seq;
+      onConsumeBrowseFocus?.(browseFocus.seq);
+    }
+  }, [activePublication, browseFocus, busy, catalogSettled, dirty, handleOpenRow, inventoryLoaded, mergedCatalog, onConsumeBrowseFocus]);
 
   const selectedRuntimePlugin = useMemo(() => {
     if (!runtimeSelection) return undefined;
@@ -507,7 +567,11 @@ export function MarketBrowsePanel({
   ) : selection && pin ? (() => {
     const mergedRow = mergedCatalog?.items.find((row) => row.id === pin.id);
     const item = catalog?.items.find(row => row.id === pin.id);
-    const subjectMeta = item ? { id: item.id, name: item.name, type: item.type, categories: item.categories, tags: item.tags } : { id: pin.id };
+    const subjectMeta = item
+      ? { id: item.id, name: item.name, type: item.type, categories: item.categories, tags: item.tags }
+      : mergedRow
+        ? { id: mergedRow.id, name: mergedRow.name, type: mergedRow.type, categories: mergedRow.categories, tags: mergedRow.tags }
+        : { id: pin.id };
     const returnPageId = selection.returnPageId;
     const returnToOrigin = returnPageId && onReturnToPage ? () => {
       handleClearSelection();
@@ -555,19 +619,22 @@ export function MarketBrowsePanel({
       selectionKey={activeSelectionKey}
       selectedId={activeSelectedId}
       onRefresh={() => void reload(true, true)}
+      hideHeaderRefresh={headerActionsMoved}
       showCompactSummary
       cardComposition={(item, isEn) => renderDiscoverCardComposition(item, isEn)}
       actions={
-        <>
-          {updates.length > 0 && (
-            <Button size="small" onClick={() => onAdopted()}>
-              {pt("path.adopted.count", { count: updates.length })}
+        headerActionsMoved ? undefined : (
+          <>
+            {updates.length > 0 && (
+              <Button size="small" onClick={() => onAdopted()}>
+                {pt("path.adopted.count", { count: updates.length })}
+              </Button>
+            )}
+            <Button size="small" onClick={() => setPublication("identity")}>
+              {en ? "Publish / Update" : "发布 / 更新"}
             </Button>
-          )}
-          <Button size="small" onClick={() => setPublication("identity")}>
-            {en ? "Publish / Update" : "发布 / 更新"}
-          </Button>
-        </>
+          </>
+        )
       }
       onOpen={handleOpenRow}
       onClearSelection={handleClearSelection}

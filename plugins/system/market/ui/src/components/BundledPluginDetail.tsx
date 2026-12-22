@@ -7,6 +7,7 @@ import {
   useUiLocale,
 } from "@hikoo-core/ai-weaver-ui/react";
 import { errorText } from "../identity-model.js";
+import { formatPluginTargetLabel } from "../market-validation.js";
 import {
   classifyInventoryPlugin,
   fineTypeLabel,
@@ -219,7 +220,7 @@ export function PluginDetailPanel({
         <dd className="market-num">
           v{activeVersion}
           {hasUpdate && updateVersion && <> → v{updateVersion}</>}
-          {plugin.activeTarget ? ` · ${plugin.activeTarget}` : ""}
+          {plugin.activeTarget ? ` · ${formatPluginTargetLabel(plugin.activeTarget, en)}` : ""}
         </dd>
         <dt>{en ? "Distribution" : "安装来源"}</dt>
         <dd>{pluginSourceLabel(plugin.source, en)}</dd>
@@ -276,6 +277,7 @@ export function PluginDetailPanel({
               <Button
                 size="small"
                 variant={hasUpdate ? "quiet" : plugin.enabled ? "quiet" : "primary"}
+                className={protectedCore || !mutable ? "market-btn-disabled-outline" : undefined}
                 busy={workingAction === "toggle"}
                 disabled={disabledAll || !bridge || protectedCore || !mutable}
                 title={
@@ -338,6 +340,7 @@ export function PluginDetailPanel({
               <Button
                 size="small"
                 variant="quiet"
+                className={protectedCore || !mutable ? "market-btn-disabled-outline" : undefined}
                 disabled={disabledAll || !bridge || protectedCore || !mutable}
                 title={
                   protectedCore
@@ -403,7 +406,7 @@ export function PluginDetailPanel({
                 <li key={`${rel.version}@${rel.target}`} className="market-plugin-version-row">
                   <span className="market-plugin-version-meta market-num">
                     <code>v{rel.version}</code>
-                    <small>{rel.target}</small>
+                    <small>{formatPluginTargetLabel(rel.target, en)}</small>
                     {rel.active && <StatusBadge tone="ok">{en ? "Active" : "当前使用"}</StatusBadge>}
                     {!rel.compatible && <StatusBadge tone="idle">{en ? "Incompatible" : "不兼容"}</StatusBadge>}
                   </span>

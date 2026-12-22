@@ -324,15 +324,22 @@ test("antigravity-cli declines an effort excluded by the attached model", async 
 });
 
 test("antigravity-cli resolves ACP permissions with one-time decisions", async t => {
-  const fixture = await fakeAgy(t);
-  for (const [name, options, shellDecision] of [
-    ["default", {}, "allow_once"],
-    ["inherit", { permissionMode: "inherit" }, "allow_once"],
-    ["edits", { permissionMode: "edits" }, "allow_once"],
-    ["full-access", { permissionMode: "full-access" }, "allow_once"],
-    ["read-only", { permissionMode: "read-only" }, "reject_once"],
-    ["assessment", { assessmentWorkspace: true }, "reject_once"],
-    ["omit tools", { omitTools: true }, "reject_once"],
+  const fixture = await fakeAgy(t, { permissions: [
+    { toolCall: { name: "mcp__team__echo" } },
+    { toolCall: { name: "read_file" } },
+    { toolCall: { _meta: { toolName: "list_dir" } } },
+    { toolCall: { name: "grep_search" } },
+    { toolCall: { name: "write_file" } },
+    { toolCall: { name: "shell" } },
+  ] });
+  for (const [name, options, readDecision, writeDecision] of [
+    ["default", {}, "allow_once", "allow_once"],
+    ["inherit", { permissionMode: "inherit" }, "allow_once", "allow_once"],
+    ["edits", { permissionMode: "edits" }, "allow_once", "allow_once"],
+    ["full-access", { permissionMode: "full-access" }, "allow_once", "allow_once"],
+    ["read-only", { permissionMode: "read-only" }, "allow_once", "reject_once"],
+    ["assessment", { assessmentWorkspace: true, permissionMode: "read-only" }, "reject_once", "reject_once"],
+    ["omit tools", { omitTools: true, permissionMode: "read-only" }, "reject_once", "reject_once"],
   ] as const) {
     await t.test(name, async () => {
       const session = await createAntigravityCliAdapter().openSession({
@@ -344,7 +351,7 @@ test("antigravity-cli resolves ACP permissions with one-time decisions", async t
         if (name === "default") assert.equal(await session.fileSize?.(), 0);
         const result = await session.send("Check permissions");
         assert.equal(result.complete, true);
-        assert.deepEqual(JSON.parse(result.text ?? ""), ["allow_once", shellDecision]);
+        assert.deepEqual(JSON.parse(result.text ?? ""), ["allow_once", readDecision, readDecision, readDecision, writeDecision, writeDecision]);
         if (name === "default") assert.ok((await session.fileSize?.())! > 0);
       } finally {
         await session.close();

@@ -68,7 +68,7 @@ export function skillPackageFiles(pkg: VerifiedMarketPackage) {
 
 export function packageResourceDocument(pkg: VerifiedMarketPackage, type: ResourceType): Document {
   if (type === 'skill') return { files: Object.fromEntries(skillPackageFiles(pkg).map(file => {
-    if (file.mode === '120000') throw error('INVALID_SKILL', `AI之手的 Skill 安装不支持符号链接：${file.path}`);
+    if (file.mode === '120000') throw error('INVALID_SKILL', `工具库的 Skill 安装不支持符号链接：${file.path}`);
     return [file.path, { contentBase64: file.bytes.toString('base64'), mode: file.mode }];
   })) };
   if (type === 'group_template' || type === 'secretary_template') return templateSource(pkg, type);

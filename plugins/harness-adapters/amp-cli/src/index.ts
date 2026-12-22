@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   HARNESS_ADAPTER_CAPABILITY,
+  HOST_MCP_BY_SCOPE,
   PLUGIN_MANIFEST_VERSION,
   PLUGIN_PROTOCOL_MAJOR,
   failedPrecondition,
@@ -31,11 +32,14 @@ import {
   type HarnessTurnResult,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
+import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
 import {
   adapterMethods,
   commonCliExtraDirs,
+  composeTuiCleanups,
+  createTuiTempDir,
   discoverStandardNativeAssets,
+  effectiveSessionPermissionMode,
   mountHarnessSkills,
   pageHistory,
   serveHarnessAdapter,
@@ -50,6 +54,7 @@ const BINARIES = ["amp"];
 const CLI_VERSION_RANGE = ">=0.0.1";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only"],
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
@@ -147,6 +152,28 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
+async function prepareAmpReadOnlySettings(options: HarnessSessionOptions, tempRoot = options.environment?.tempDir) {
+  if (effectiveSessionPermissionMode(options) !== "read-only") return undefined;
+  const { dir, cleanup } = await createTuiTempDir(tempRoot ? await ensureDir(tempRoot) : undefined);
+  const file = join(dir, "settings.json");
+  const hostTools = Object.values(HOST_MCP_BY_SCOPE)
+    .filter(name => options.mcpServers?.some(server => server.name === name))
+    .map(name => `mcp__${name}__*`);
+  try {
+    await writeJsonAtomic(file, {
+      "amp.dangerouslyAllowAll": false,
+      "amp.permissions": [
+        ...["Read", "grep", "glob", ...hostTools].map(tool => ({ tool, action: "allow" })),
+        { tool: "*", action: "reject" },
+      ],
+    }, { mode: 0o600 });
+    return { args: ["--settings-file", file], cleanup };
+  } catch (error) {
+    await cleanup().catch(() => undefined);
+    throw error;
+  }
+}
+
 class AmpStreamSession implements HarnessSession {
   readonly id = randomUUID();
   readonly targetId = AMP_CLI_TARGET_ID;
@@ -168,6 +195,7 @@ class AmpStreamSession implements HarnessSession {
     private readonly mcpConfigJson: string | undefined,
     initialSessionId: string | undefined,
     private readonly cleanup: () => Promise<void>,
+    private readonly permissionArgs: readonly string[],
   ) {
     this.nativeSessionId = initialSessionId?.trim() || null;
     if (this.nativeSessionId) {
@@ -198,6 +226,7 @@ class AmpStreamSession implements HarnessSession {
     const args: string[] = this.nativeSessionId
       ? ["threads", "continue", this.nativeSessionId, "--execute", promptText, "--stream-json", "--stream-json-thinking"]
       : ["--execute", promptText, "--stream-json", "--stream-json-thinking"];
+    args.push(...this.permissionArgs);
     if (this.mcpConfigJson) {
       args.push("--mcp-config", this.mcpConfigJson);
     }
@@ -511,9 +540,17 @@ export class AmpCliAdapter implements HarnessAdapter {
   }
 
   async prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions) {
-    const { options } = prepareOptions;
+    const { options, sandboxTempRoot } = prepareOptions;
     const env = ampEnv(options.environment);
     const args = options.nativeSessionId ? ["threads", "continue", options.nativeSessionId] : [];
+    const readOnly = await prepareAmpReadOnlySettings(options, sandboxTempRoot ?? options.environment?.tempDir);
+    if (readOnly) {
+      const mcp = buildAmpMcpConfigJson(options.mcpServers);
+      args.push(...readOnly.args);
+      if (mcp) args.push("--mcp-config", mcp);
+      return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.XDG_CONFIG_HOME, "amp", "skills"),
+        cleanups: [readOnly.cleanup] });
+    }
     const cleanup = await prepareTuiMcpProfile(prepareOptions, join(env.XDG_CONFIG_HOME, "amp", "settings.json"),
       "amp.mcpServers", options.environment?.env?.XDG_CONFIG_HOME,
       servers => Object.fromEntries(Object.entries(servers).map(([name, server]) => {
@@ -528,16 +565,16 @@ export class AmpCliAdapter implements HarnessAdapter {
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
     const plan = await this.prepareLaunch(options);
     const mcpConfigJson = buildAmpMcpConfigJson(options.mcpServers);
-    const cleanup = await mountHarnessSkills(join(plan.env.XDG_CONFIG_HOME, "amp", "skills"), options.skills);
-    return new AmpStreamSession(
-      plan.command,
-      plan.cwd,
-      plan.env,
-      options.systemPrompt,
-      mcpConfigJson,
-      options.action === "resume" ? options.nativeSessionId : undefined,
-      cleanup,
-    );
+    const readOnly = await prepareAmpReadOnlySettings(options);
+    try {
+      const unmountSkills = await mountHarnessSkills(join(plan.env.XDG_CONFIG_HOME, "amp", "skills"), options.skills);
+      const cleanup = readOnly ? composeTuiCleanups([unmountSkills, readOnly.cleanup])! : unmountSkills;
+      return new AmpStreamSession(plan.command, plan.cwd, plan.env, options.systemPrompt, mcpConfigJson,
+        options.action === "resume" ? options.nativeSessionId : undefined, cleanup, readOnly?.args ?? []);
+    } catch (error) {
+      await readOnly?.cleanup().catch(() => undefined);
+      throw error;
+    }
   }
 }
 

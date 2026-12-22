@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, link, lstat, open, readdir, readFile, realpath, rename, rm, rmdir, stat, utimes } from "node:fs/promises";
+import { copyFile, link, lstat, open, readdir, readFile, realpath, rename, rm, rmdir, stat, utimes, type FileHandle } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -118,30 +118,60 @@ type ClaudeStep = {
 };
 type TurnEvidence = Pick<HarnessTurnResult, "turnUsage" | "toolObservable" | "toolCalls">;
 
+function projectUsage(sample: ClaudeUsageSample, responseIds: string[], reconciled: boolean): HarnessTurnUsage | undefined {
+  const { inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, thinkingTokens } = sample;
+  const fullInput = inputTokens !== undefined && (!reconciled || (cacheReadTokens !== undefined && cacheWriteTokens !== undefined))
+    ? nativeCount(inputTokens + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0)) : undefined;
+  if ([fullInput, cacheReadTokens, cacheWriteTokens, outputTokens, thinkingTokens].every(value => value === undefined)) return;
+  return {
+    source: reconciled ? "claude_stream_message_dedup_verified_result" : "claude_stream_message_dedup",
+    responseIds,
+    ...(fullInput !== undefined ? { inputTokens: fullInput } : {}),
+    ...(cacheReadTokens !== undefined ? { cachedInputTokens: cacheReadTokens } : {}),
+    ...(cacheWriteTokens !== undefined ? { cacheWriteInputTokens: cacheWriteTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(thinkingTokens !== undefined ? { reasoningOutputTokens: thinkingTokens } : {}),
+  };
+}
+
+function mergeUsageSample(sample: ClaudeUsageSample, usage: ClaudeUsageSample | undefined) {
+  for (const key of usageKeys) {
+    const count = usage?.[key];
+    if (count !== undefined) sample[key] = Math.max(sample[key] ?? 0, count);
+  }
+}
+
 class ClaudeTurnEvidence {
   private readonly steps = new Map<string, ClaudeStep>();
+  private readonly usageSteps = new Map<string, { sample: ClaudeUsageSample; settled: boolean }>();
+  private readonly usageActiveIds = new Map<string, string>();
   private readonly calls = new Map<string, { name: string; stepId: string }>();
   private readonly outcomes = new Map<string, HarnessTurnToolCall["status"]>();
   private readonly childParents = new Set<string>();
+  private readonly childCalls = new Set<string>();
   private activeStepId?: string;
   private incomplete = false;
   private usageIdMismatch = false;
   private uncertainTools = false;
 
   consume(frame: Record<string, unknown>, turnId: string) {
-    if (frame.parent_tool_use_id != null) {
-      const id = asString(frame.parent_tool_use_id);
-      if (id) this.childParents.add(id);
-      else this.uncertainTools = true;
-      return;
-    }
     const owner = asString(frame.user_message_uuid);
     const owners = frame.user_message_uuids;
-    if ((owner && owner !== turnId) || (Array.isArray(owners) && owners.some(id => id !== turnId))) {
+    const parent = asString(frame.parent_tool_use_id);
+    if (frame.parent_tool_use_id != null) {
+      if (parent) this.childParents.add(parent);
+      else this.uncertainTools = true;
+      if (parent && (this.calls.has(parent) || this.childCalls.has(parent))) this.consumeUsage(frame, parent);
+      return;
+    }
+    const matchesTurn = (owner ? owner === turnId : !this.incomplete || (Array.isArray(owners) && owners.includes(turnId))) &&
+      (!Array.isArray(owners) || owners.every(id => id === turnId));
+    if (!matchesTurn) {
       this.incomplete = true;
       return;
     }
 
+    this.consumeUsage(frame, "");
     if (frame.type === "stream_event") {
       const event = asRecord(frame.event);
       if (event) this.consumeStream(frame, event);
@@ -166,6 +196,31 @@ class ClaudeTurnEvidence {
         this.outcomes.set(id, block.is_error === true ? "error" : "completed");
       }
     }
+  }
+
+  private consumeUsage(frame: Record<string, unknown>, parent: string) {
+    const event = frame.type === "stream_event" ? asRecord(frame.event) : null;
+    const message = asRecord(event?.message ?? (frame.type === "assistant" ? frame.message : undefined));
+    if (message?.model === "<synthetic>") return;
+    const id = message ? asString(message.id) : this.usageActiveIds.get(parent);
+    if (!id || (Object.hasOwn(frame, "api_message_id") && frame.api_message_id !== id)) return;
+    if (event?.type === "message_start") this.usageActiveIds.set(parent, id);
+    if (event?.type === "message_stop") this.usageActiveIds.delete(parent);
+    if (parent) {
+      const blocks = event?.type === "content_block_start" ? [event.content_block] : message?.content;
+      if (Array.isArray(blocks)) {
+        for (const raw of blocks) {
+          const block = asRecord(raw);
+          const callId = block?.type === "tool_use" && asString(block.id);
+          if (callId) this.childCalls.add(callId);
+        }
+      }
+    }
+    const usage = extractClaudeUsage(message?.usage ?? (event?.type === "message_delta" ? event.usage : undefined), { native: true });
+    const step = this.usageSteps.get(id) ?? { sample: {}, settled: false };
+    step.settled ||= event?.type === "message_delta" || event?.type === "message_stop" || (frame.type === "assistant" && usage !== undefined);
+    mergeUsageSample(step.sample, usage);
+    this.usageSteps.set(id, step);
   }
 
   private checkUsageMessageId(frame: Record<string, unknown>, expected: string): boolean {
@@ -211,7 +266,7 @@ class ClaudeTurnEvidence {
         const usage = extractClaudeUsage(event.usage, { native: true });
         step.sawDelta = true;
         // Claude streams cumulative values for the current message.
-        for (const key of usageKeys) if (usage?.[key] !== undefined) step.usage[key] = usage[key];
+        mergeUsageSample(step.usage, usage);
       }
     }
   }
@@ -229,55 +284,71 @@ class ClaudeTurnEvidence {
     this.calls.set(id, { name, stepId });
   }
 
-  result(frame: Record<string, unknown>): TurnEvidence {
+  result(frame: Record<string, unknown>, allowIncomplete: boolean): TurnEvidence {
+    const totals = extractClaudeUsage(frame.usage, { native: true });
+    const usageSteps = new Map<string, ClaudeUsageSample>();
+    for (const [id, step] of this.usageSteps) {
+      if (step.settled && Object.keys(step.sample).length) usageSteps.set(id, step.sample);
+    }
+    if (allowIncomplete) {
+      const reconciled = this.matchesBegunMessages(frame, usageSteps) && this.reconcileUsage(usageSteps, totals);
+      const turnUsage = reconciled && reconciled.inputTokens !== undefined &&
+        (reconciled.outputTokens !== undefined || reconciled.reasoningOutputTokens !== undefined)
+        ? reconciled : this.partialUsage(usageSteps);
+      return turnUsage ? { turnUsage } : {};
+    }
     const steps = [...this.steps.values()];
-    if (this.incomplete || this.activeStepId || steps.length === 0 || steps.some(step => !step.stopped) ||
-        (frame.num_turns !== undefined && frame.num_turns !== steps.length)) return {};
-    const turnUsage = !this.usageIdMismatch && this.matchesBegunMessages(frame) && steps.every(step => step.sawDelta)
-      ? this.reconcileUsage(steps, extractClaudeUsage(frame.usage, { native: true })) : undefined;
-    const toolCalls = this.pairedCalls(frame.permission_denials);
+    if (this.incomplete || this.activeStepId || steps.length === 0 || steps.some(step => !step.stopped)) return {};
+    for (const [id, step] of this.steps) usageSteps.set(id, step.usage);
+    const mainCountMatches = frame.num_turns === undefined || frame.num_turns === steps.length;
+    const turnUsage = (mainCountMatches || frame.num_turns === usageSteps.size) && !this.usageIdMismatch &&
+      this.matchesBegunMessages(frame, usageSteps) && steps.every(step => step.sawDelta)
+      ? this.reconcileUsage(usageSteps, totals) : undefined;
+    const toolCalls = mainCountMatches ? this.pairedCalls(frame.permission_denials) : undefined;
     return { ...(turnUsage ? { turnUsage } : {}), ...(toolCalls ? { toolObservable: true, toolCalls } : {}) };
   }
 
-  private matchesBegunMessages(frame: Record<string, unknown>): boolean {
+  private matchesBegunMessages(frame: Record<string, unknown>, usageSteps: ReadonlyMap<string, ClaudeUsageSample>): boolean {
     if (!Object.hasOwn(frame, "begun_message_ids")) return true;
     const begun = frame.begun_message_ids;
-    if (!Array.isArray(begun) || begun.length !== this.steps.size) return false;
+    if (!Array.isArray(begun)) return false;
     const ids = new Set(begun);
-    return ids.size === this.steps.size && [...this.steps.keys()].every(id => ids.has(id));
+    return ids.size === begun.length && ([usageSteps, this.steps].some(steps =>
+      steps.size === ids.size && [...steps.keys()].every(id => ids.has(id))));
   }
 
-  private reconcileUsage(steps: ClaudeStep[], totals: ClaudeUsageSample | undefined): HarnessTurnUsage | undefined {
-    if (!totals) return;
+  private reconcileUsage(steps: ReadonlyMap<string, ClaudeUsageSample>, totals: ClaudeUsageSample | undefined): HarnessTurnUsage | undefined {
+    if (!totals || !steps.size) return;
     const matched: ClaudeUsageSample = {};
     for (const key of usageKeys) {
       const total = totals[key];
       if (total === undefined) continue;
       let observed = 0;
-      for (const step of steps) {
-        const value = step.usage[key];
-        if (value === undefined) {
+      for (const step of steps.values()) {
+        const value = step[key];
+        if (value === undefined && (key === "inputTokens" || key === "outputTokens")) {
           observed = NaN;
           break;
         }
-        observed += value;
+        observed += value ?? 0;
       }
       if (Number.isNaN(observed)) continue;
       if (!Number.isSafeInteger(observed) || observed !== total) return;
       matched[key] = total;
     }
-    const { inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, thinkingTokens } = matched;
-    const fullInput = inputTokens !== undefined && cacheReadTokens !== undefined && cacheWriteTokens !== undefined
-      ? nativeCount(inputTokens + cacheReadTokens + cacheWriteTokens) : undefined;
-    if ([fullInput, cacheReadTokens, cacheWriteTokens, outputTokens, thinkingTokens].every(value => value === undefined)) return;
-    return {
-      source: "claude_stream_message_dedup_verified_result", responseIds: [...this.steps.keys()],
-      ...(fullInput !== undefined ? { inputTokens: fullInput } : {}),
-      ...(cacheReadTokens !== undefined ? { cachedInputTokens: cacheReadTokens } : {}),
-      ...(cacheWriteTokens !== undefined ? { cacheWriteInputTokens: cacheWriteTokens } : {}),
-      ...(outputTokens !== undefined ? { outputTokens } : {}),
-      ...(thinkingTokens !== undefined ? { reasoningOutputTokens: thinkingTokens } : {}),
-    };
+    return projectUsage(matched, [...steps.keys()], true);
+  }
+
+  private partialUsage(steps: ReadonlyMap<string, ClaudeUsageSample>) {
+    const totals: ClaudeUsageSample = {};
+    for (const step of steps.values()) {
+      for (const key of usageKeys) {
+        const count = step[key];
+        if (count !== undefined) totals[key] = (totals[key] ?? 0) + count;
+      }
+    }
+    if (!steps.size || !Object.values(totals).every(Number.isSafeInteger)) return;
+    return projectUsage(totals, [...steps.keys()], false);
   }
 
   private pairedCalls(denials: unknown): HarnessTurnToolCall[] | undefined {
@@ -330,8 +401,8 @@ export class ClaudeTurnStream {
     this.stepReportedStream = false;
   }
 
-  terminalEvidence(frame: Record<string, unknown>): TurnEvidence {
-    return this.evidence.result(frame);
+  terminalEvidence(frame: Record<string, unknown>, { allowIncomplete = false } = {}): TurnEvidence {
+    return this.evidence.result(frame, allowIncomplete);
   }
 
   private emitTool(event: Extract<HarnessTurnEvent, { type: "tool-update" }>): void {
@@ -479,6 +550,77 @@ export class ClaudeTurnStream {
 function parseLine(line: string) {
   try { return asRecord(JSON.parse(line)); } catch { return null; }
 }
+
+const localCommandTags = "local-command-caveat|command-name|command-message|command-args|local-command-stdout|local-command-stderr";
+const leadingLocalCommandBlock = new RegExp("^\\s*<(" + localCommandTags + ")\\s*(?:/>|>([\\s\\S]*?)</\\1\\s*>)", "i");
+
+function cleanLocalCommandText(text: string, includeCommandOutput = false) {
+  let rest = text;
+  const fields = new Map<string, string>(), output: string[] = [];
+  for (let block = leadingLocalCommandBlock.exec(rest); block; block = leadingLocalCommandBlock.exec(rest)) {
+    const kind = block[1].toLowerCase(), value = block[2]?.trim() ?? "";
+    fields.set(kind, value);
+    if (includeCommandOutput && (kind === "local-command-stdout" || kind === "local-command-stderr")) output.push(value);
+    rest = rest.slice(block[0].length);
+  }
+  const body = rest.trim();
+  // A leading caveat can precede normal dialogue. Otherwise the whole text must be a command record.
+  if (!fields.size || (!fields.has("local-command-caveat") && (body || (fields.size === 1 && fields.has("command-args"))))) {
+    return { text, usage: false, otherCommand: false };
+  }
+  const name = fields.get("command-name") || fields.get("command-message") || "";
+  const usage = /^\/?usage$/i.test(name);
+  const otherCommand = !!name && !usage;
+  const command = includeCommandOutput && otherCommand ? [name, fields.get("command-args")].filter(Boolean).join(" ") : "";
+  return { text: [command, ...output, body].filter(Boolean).join("\n"), usage, otherCommand };
+}
+
+const SCAN_CLAUDE_SESSION_MAX_BYTES = 512 * 1024;
+
+async function scanClaudeSession(file: FileHandle, cwd: string | undefined, size: number) {
+  let directory: string | undefined, createdAt: string | undefined, title: string | undefined;
+  let sawUsage = false, sawConversation = false;
+  for await (const line of file.readLines({ autoClose: false, start: 0, end: SCAN_CLAUDE_SESSION_MAX_BYTES - 1 })) {
+    const entry = parseLine(line);
+    if (!entry) continue;
+    if (!directory) {
+      directory = asString(entry.cwd) ?? undefined;
+      if (directory) {
+        if (cwd && (!isAbsolute(directory) || !isPathWithin(cwd, directory))) return;
+        createdAt = asString(entry.timestamp) ?? undefined;
+      }
+    }
+    if ((entry.type === "user" || entry.type === "assistant") && entry.parent_tool_use_id == null) {
+      const body = asRecord(entry.message);
+      const conversational = entry.isMeta !== true && (entry.type === "user" || body?.model !== "<synthetic>");
+      if (conversational && Array.isArray(body?.content)) {
+        sawConversation ||= body.content.some(raw => {
+          const type = asRecord(raw)?.type;
+          return type === "image" || type === "document";
+        });
+      }
+      for (const part of extractParts(body?.content)) {
+        if (part.type !== "text") {
+          sawConversation ||= conversational;
+          continue;
+        }
+        const cleaned = cleanLocalCommandText(part.text);
+        const text = asString(cleaned.text);
+        const bareUsage = entry.type === "user" && text?.toLowerCase() === "/usage";
+        sawUsage ||= cleaned.usage || bareUsage;
+        sawConversation ||= cleaned.otherCommand;
+        if (conversational && text && !bareUsage) {
+          sawConversation = true;
+          if (!title && entry.type === "user") title = text.replace(/\s+/g, " ").slice(0, 120);
+        }
+      }
+    }
+    if (directory && title) break;
+  }
+  if ((cwd && !directory) || (size <= SCAN_CLAUDE_SESSION_MAX_BYTES && sawUsage && !sawConversation)) return;
+  return { cwd: directory, createdAt, ...(title && { title }) };
+}
+
 async function projectDirs(configDir: string, allowMissing = true) {
   const projects = join(configDir, "projects");
   const dirs = await readdir(projects, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
@@ -559,7 +701,9 @@ export async function readClaudeHistory(configDir: string, nativeSessionId: stri
         const tool = tools.get(result.callId);
         if (tool) Object.assign(tool, result);
       }
-      const parts = extractParts(body?.content);
+      const parts = extractParts(body?.content).map(part => part.type === "text"
+        ? { ...part, text: cleanLocalCommandText(part.text, true).text } : part)
+        .filter(part => part.type !== "text" || part.text);
       for (const part of parts) if (part.type === "tool" && part.callId) tools.set(part.callId, part);
       if (parts.length) {
         const modelId = asString(body?.model) ?? undefined;
@@ -581,7 +725,7 @@ export async function listClaudeSessions({ environment, limit = 50, cwd }: Harne
     return Promise.all(entries.filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl")).map(async ({ name }) => {
       const file = join(project, name);
       const info = await stat(file).catch(() => undefined);
-      return { file, nativeSessionId: name.slice(0, -6), mtime: info?.mtimeMs ?? 0 };
+      return { file, nativeSessionId: name.slice(0, -6), mtime: info?.mtimeMs ?? 0, size: info?.size ?? 0 };
     }));
   }))).flat().filter((row) => row.mtime).sort((a, b) => b.mtime - a.mtime);
   const items = [];
@@ -590,19 +734,13 @@ export async function listClaudeSessions({ environment, limit = 50, cwd }: Harne
     try { checkNativeSessionId(row.nativeSessionId); } catch { continue; }
     const fd = await open(row.file, "r").catch(() => undefined);
     if (!fd) continue;
-    let entry: Record<string, unknown> | null = null;
+    let summary: Awaited<ReturnType<typeof scanClaudeSession>>;
     try {
-      const buffer = Buffer.alloc(256 * 1024);
-      const { bytesRead } = await fd.read(buffer);
-      for (const line of buffer.subarray(0, bytesRead).toString("utf8").split("\n")) {
-        const parsed = parseLine(line);
-        if (asString(parsed?.cwd)) { entry = parsed; break; }
-      }
+      summary = await scanClaudeSession(fd, cwd, row.size);
     } finally { await fd.close(); }
-    const directory = asString(entry?.cwd) ?? undefined;
-    if (cwd && (!directory || !isAbsolute(directory) || !isPathWithin(cwd, directory))) continue;
-    items.push({ targetId: CLAUDE_TARGET_ID, nativeSessionId: row.nativeSessionId, cwd: directory,
-      createdAt: asString(entry?.timestamp) ?? undefined, updatedAt: new Date(row.mtime).toISOString(), sourceDir: dirname(row.file) });
+    if (!summary) continue;
+    items.push({ targetId: CLAUDE_TARGET_ID, nativeSessionId: row.nativeSessionId, ...summary,
+      updatedAt: new Date(row.mtime).toISOString(), sourceDir: dirname(row.file) });
   }
   return items;
 }

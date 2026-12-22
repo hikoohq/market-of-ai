@@ -529,7 +529,7 @@ export async function resolveLocalSubjectBlueprint(
       ? local.resources.find(row => row.kind === 'identity' && row.id === opts.identityId)
       : undefined;
     if (opts.identityId && foundIdentity?.kind !== 'identity') {
-      throw error('EVAL_IDENTITY_MISSING', `找不到本机身份「${opts.identityId}」，请先在「命途」核对该身份配置。`);
+      throw error('EVAL_IDENTITY_MISSING', `找不到本机身份「${opts.identityId}」，请先在「身份」核对该身份配置。`);
     }
     const activeIdentity = foundIdentity?.kind === 'identity' ? foundIdentity : undefined;
     const requestedHarnessId = activeIdentity?.harness ?? opts.harnessId;
@@ -542,7 +542,7 @@ export async function resolveLocalSubjectBlueprint(
     if (!harness) {
       throw error(
         'EVAL_HARNESS_REQUIRED',
-        `席位「${opts.memberName}」依赖的本机引擎「${requestedHarnessId}」不可用或未扫描登记，请先在「命途」检查该引擎。`,
+        `席位「${opts.memberName}」依赖的本机引擎「${requestedHarnessId}」不可用或未扫描登记，请先在「身份」检查该引擎。`,
       );
     }
     const capabilities = registrations.adapters?.find(a => a.targetId === harness.targetId)?.capabilities;

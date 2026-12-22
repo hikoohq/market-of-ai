@@ -31,7 +31,7 @@ import {
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, isPathWithin, quitMacApp, runProcess, SerialQueue } from "@hikoo-core/ai-tide-core";
-import { BaseHarnessAdapter, adapterMethods, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
+import { BaseHarnessAdapter, adapterMethods, effectiveSessionPermissionMode, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import {
   ANTIGRAVITY_BUNDLE_ID,
   ANTIGRAVITY_TARGET_ID,
@@ -51,6 +51,7 @@ import { AntigravityDesktopSession } from "./session.js";
 import { adapterVersion } from "./adapter-version.js";
 import { desktopNotConnected } from "./desktop-errors.js";
 import { PLUGIN_ERROR_REGISTRY } from "./error-registry.js";
+import { readUsage } from "./usage.js";
 
 registerErrorRefs(PLUGIN_ERROR_REGISTRY);
 
@@ -62,6 +63,7 @@ const ANTIGRAVITY_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapab
   launch: true,
   resume: true,
   interrupt: false,
+  permissionModes: ["read-only", "edits", "full-access"],
   history: true,
   mcp: false,
   skills: true,
@@ -122,6 +124,10 @@ export class AntigravityDesktopAdapter extends BaseHarnessAdapter implements Har
   readonly displayName = "Antigravity Desktop";
   readonly kind = "desktop" as const;
   readonly capabilities = ANTIGRAVITY_CAPABILITIES;
+
+  readUsage(options?: Parameters<typeof readUsage>[2]) {
+    return readUsage(this.targetId, resolve(process.env.HIKOO_NATIVE_ANTIGRAVITY_DIR || defaultAntigravityDataDir(this.homeDir)), options);
+  }
   readonly loginSharing = "link" as const;
   resolveLocation = (options: HarnessLocationOptions) => antigravityLocation(options, this.homeDir);
   discoverNativeAssets = () => discoverAntigravityNativeAssets(this.configDir, this.homeDir);
@@ -307,6 +313,8 @@ export class AntigravityDesktopAdapter extends BaseHarnessAdapter implements Har
       options.environment?.env?.ANTIGRAVITY_APP_DATA_DIR?.trim() || isolatedAntigravityDataDir(this.homeDir),
       undefined,
       this.steerConfirmationMs,
+      undefined,
+      effectiveSessionPermissionMode(options),
     );
   }
 
@@ -332,7 +340,7 @@ export const antigravityAdapterPlugin: PluginModule = {
       {
         name: HARNESS_ADAPTER_CAPABILITY,
         version: 1,
-        methods: [...adapterMethods, "adapter.session.fileSize", "adapter.quota.resolveModelBuckets"],
+        methods: [...adapterMethods, "adapter.session.fileSize", "adapter.usage.read", "adapter.quota.resolveModelBuckets"],
       },
     ],
   },

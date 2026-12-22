@@ -53,6 +53,7 @@ import {
   stopOwned,
   type RunProcessOptions,
 } from "@hikoo-core/ai-tide-core";
+import { effectiveSessionPermissionMode } from "@hikoo-core/ai-tide-core/adapter";
 import { buildOpenCodeConfigContent, chooseLoopbackPort, LOOPBACK_HOST, MODEL_KEY_ENV, SERVER_USERNAME } from "./launch.js";
 import { OpenCodeHttpSession } from "./session.js";
 import { readUsage } from "./usage.js";
@@ -64,6 +65,7 @@ registerErrorRefs(PLUGIN_ERROR_REGISTRY);
 export { OPENCODE_TARGET_ID };
 
 const OPENCODE_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "edits", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "ga",
@@ -148,7 +150,9 @@ export class OpenCodeAdapter implements HarnessAdapter {
   async prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions) {
     const { options, connection } = prepareOptions;
     requireGatewayForContextWindow(options);
-    if (connection || !options.modelEndpoint) return prepareTuiLaunch(prepareOptions);
+    if (connection || (!options.modelEndpoint && effectiveSessionPermissionMode(options) === "inherit")) {
+      return prepareTuiLaunch(prepareOptions);
+    }
     const major = await runtimeMajor(resolve(options.entryPath), undefined, {
       cwd: resolve(options.cwd), env: openCodeEnv(options.environment), timeoutMs: Math.min(options.timeoutMs ?? 4_000, 4_000),
     });

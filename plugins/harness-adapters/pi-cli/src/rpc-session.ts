@@ -20,20 +20,64 @@ import {
   type HarnessTurnEvent,
   type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
-import { pageHistory } from "@hikoo-core/ai-tide-core/adapter";
-import { isPathWithin } from "@hikoo-core/ai-tide-core";
+import { createActivityWatchdog, DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS, pageHistory, type ActivityWatchdog } from "@hikoo-core/ai-tide-core/adapter";
+import { isPathWithin, stopOwned } from "@hikoo-core/ai-tide-core";
 
-const PROMPT_COMPLETION_TIMEOUT_MS = 900_000;
 const AGENT_END_GRACE_MS = 25;
+const ASSISTANT_MESSAGE_EVENTS = new Set([
+  "start", "text_start", "text_end", "thinking_start", "thinking_end", "toolcall_start", "toolcall_end", "done", "error",
+]);
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
+function nonempty(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isCompactionActivity(record: Record<string, unknown>): boolean {
+  if (record.type === "auto_compaction_start") return nonempty(record.reason);
+  return record.type === "auto_compaction_end" && typeof record.aborted === "boolean";
+}
+
+function isPromptActivity(record: Record<string, unknown>): boolean {
+  switch (record.type) {
+    case "agent_start":
+    case "turn_start":
+      return true;
+    case "message_start":
+    case "message_end":
+    case "turn_end":
+      return nonempty(asRecord(record.message)?.role);
+    case "message_update": {
+      const event = asRecord(record.assistantMessageEvent);
+      if (event?.type === "text_delta" || event?.type === "thinking_delta" || event?.type === "toolcall_delta")
+        return typeof event.delta === "string" && event.delta.length > 0;
+      return typeof event?.type === "string" && ASSISTANT_MESSAGE_EVENTS.has(event.type);
+    }
+    case "tool_execution_start":
+    case "tool_execution_update":
+    case "tool_execution_end":
+      return nonempty(record.toolName);
+    case "agent_end":
+      return (record.messages === undefined || Array.isArray(record.messages)) &&
+        (record.willRetry === undefined || typeof record.willRetry === "boolean");
+    case "agent_settled":
+      return record.aborted === undefined || typeof record.aborted === "boolean";
+    case "auto_retry_start":
+    case "auto_retry_end":
+      return typeof record.attempt === "number";
+    default:
+      return isCompactionActivity(record);
+  }
+}
+
 interface PendingCommand {
+  type: unknown;
   resolve: (data: Record<string, unknown>) => void;
   reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 interface ActiveTurn {
@@ -43,11 +87,14 @@ interface ActiveTurn {
   textParts: string[];
   finalText?: string;
   error?: string;
-  completionTimer?: NodeJS.Timeout;
+  watchdog: ActivityWatchdog;
+  interrupted?: boolean;
+  interruptTimer?: NodeJS.Timeout;
   agentEndTimer?: NodeJS.Timeout;
   resolve: (result: HarnessTurnResult) => void;
 }
 
+type TurnOutcome = { turn: ActiveTurn; error?: string };
 type TurnCommand = { type: "prompt"; message: string } | { type: "compact"; customInstructions?: string };
 
 /**
@@ -68,6 +115,7 @@ export class PiRpcSession implements HarnessSession {
   private commands?: HarnessNativeCommand[];
   private activeTurn?: ActiveTurn;
   private closed = false;
+  private closing?: Promise<void>;
   private stdoutBuf = "";
   private stderrTail = "";
   private cleanupPromise?: Promise<void>;
@@ -77,6 +125,7 @@ export class PiRpcSession implements HarnessSession {
     targetId: string,
     plan: HarnessLaunchPlan,
     private readonly cleanup: () => Promise<void>,
+    private readonly idleTimeoutMs = DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS,
   ) {
     this.targetId = targetId;
     this.sessionsDir = join(plan.env.PI_CODING_AGENT_DIR, "sessions");
@@ -84,26 +133,17 @@ export class PiRpcSession implements HarnessSession {
       cwd: plan.cwd,
       env: plan.env,
       stdio: ["pipe", "pipe", "pipe"],
+      detached: process.platform !== "win32",
     });
     this.child.stdout.on("data", (chunk: Buffer) => this.onStdout(chunk));
     this.child.stderr.on("data", (chunk: Buffer) => {
       this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-8192);
     });
+    this.child.on("error", error => this.retire(error.message));
+    this.child.stdin.on("error", error => this.retire(error.message));
     this.child.on("close", (code, signal) => {
-      const reason = this.closed ? undefined : this.stderrTail.trim() || `Pi RPC exited (${code ?? signal ?? "unknown"}).`;
-      this.closed = true;
-      for (const [id, entry] of this.pending) {
-        clearTimeout(entry.timer);
-        entry.reject(unavailable(reason ?? "Pi RPC process closed."));
-        this.pending.delete(id);
-      }
-      if (this.activeTurn) {
-        this.finishTurn(this.activeTurn, reason ?? "Pi RPC process closed during turn.");
-      }
-      this.emit({ type: "session-closed", ...(reason ? { reason } : {}) });
-      this.listeners.clear();
-      this.nativeListeners.clear();
-      void this.runCleanup();
+      this.retire(this.stderrTail.trim() || `Pi RPC exited (${code ?? signal ?? "unknown"}).`);
+      void this.shutdown();
     });
   }
 
@@ -134,12 +174,11 @@ export class PiRpcSession implements HarnessSession {
   async command(payload: Record<string, unknown>, timeoutMs = 15_000, id = `hikoo-${randomUUID()}`): Promise<Record<string, unknown>> {
     if (this.closed) throw unavailable("Pi RPC session is closed.");
     return new Promise<Record<string, unknown>>((resolveCmd, rejectCmd) => {
-      const timer = setTimeout(() => {
+      const timer = timeoutMs > 0 ? setTimeout(() => {
         this.pending.delete(id);
         rejectCmd(unavailable(`Pi RPC command "${String(payload.type)}" timed out.`));
-      }, timeoutMs);
-      timer.unref();
-      this.pending.set(id, { resolve: resolveCmd, reject: rejectCmd, timer });
+      }, timeoutMs).unref() : undefined;
+      this.pending.set(id, { type: payload.type, resolve: resolveCmd, reject: rejectCmd, timer });
       const line = JSON.stringify({ id, ...payload }) + "\n";
       this.child.stdin.write(line, "utf8", (err) => {
         if (err) {
@@ -202,16 +241,22 @@ export class PiRpcSession implements HarnessSession {
 
     let settle!: ActiveTurn["resolve"];
     const result = new Promise<HarnessTurnResult>(resolveTurn => { settle = resolveTurn; });
-    const turn: ActiveTurn = { kind: payload.type, requestId: `hikoo-${randomUUID()}`, messageId, textParts: [], resolve: settle };
+    const turn: ActiveTurn = {
+      kind: payload.type, requestId: `hikoo-${randomUUID()}`, messageId, textParts: [], resolve: settle,
+      watchdog: createActivityWatchdog(this.idleTimeoutMs, () => {
+        void this.shutdown({ turn, error: `Pi did not report a terminal event and was silent for ${this.idleTimeoutMs} ms. Reopen the session to continue.` });
+      }),
+    };
     this.activeTurn = turn;
     const compact = payload.type === "compact";
     const onAbort = () => { void this.interrupt().catch(() => undefined); };
     options.signal?.addEventListener("abort", onAbort, { once: true });
-    const request = this.command(payload, compact ? 300_000 : 30_000, turn.requestId);
+    const request = this.command(payload, compact ? 0 : 30_000, turn.requestId);
     this.emit({ type: "turn-started", messageId });
     void request.then(res => {
+      if (this.activeTurn !== turn) return;
       const data = asRecord(res.data);
-      if (res.success === false || (compact && res.success !== true)) {
+      if (res.success === false) {
         const error = typeof res.error === "string" ? res.error : `Pi rejected ${payload.type}.`;
         this.finishTurn(turn, error, !compact);
       } else if (compact) {
@@ -219,15 +264,11 @@ export class PiRpcSession implements HarnessSession {
         this.finishTurn(turn);
       } else if (data?.disposition === "handled") {
         this.finishTurn(turn);
-      } else if (this.activeTurn === turn) {
-        turn.completionTimer = setTimeout(() => {
-          // Pi's stream events have no request ID. Retire the connection before a late event can settle another turn.
-          void this.close().catch(() => undefined);
-          this.finishTurn(turn, "Pi did not report a terminal event. Reopen the session to continue.");
-        }, PROMPT_COMPLETION_TIMEOUT_MS).unref();
       }
     }, error => {
-      this.finishTurn(turn, error instanceof Error ? error.message : String(error));
+      if (this.activeTurn === turn) {
+        void this.shutdown({ turn, error: error instanceof Error ? error.message : String(error) });
+      }
     });
     return result.finally(() => options.signal?.removeEventListener("abort", onAbort));
   }
@@ -251,9 +292,19 @@ export class PiRpcSession implements HarnessSession {
 
   async interrupt(): Promise<void> {
     if (this.closed) return;
-    await this.command({ type: "abort" }, 10_000).catch(() => {
-      this.child.kill("SIGTERM");
-    });
+    const turn = this.activeTurn;
+    if (turn?.interrupted) return;
+    if (turn) {
+      turn.interrupted = true;
+      turn.watchdog.clear();
+      turn.interruptTimer = setTimeout(() => {
+        void this.shutdown({ turn, error: "Turn interrupted." });
+      }, 10_000).unref();
+    }
+    const reply = await this.command({ type: "abort" }, 10_000).catch(() => undefined);
+    if (reply?.success !== true && this.activeTurn === turn) {
+      await this.shutdown(turn && { turn, error: "Turn interrupted." });
+    }
   }
 
   async history(options: HarnessHistoryOptions = {}): Promise<HarnessHistoryResult> {
@@ -271,22 +322,47 @@ export class PiRpcSession implements HarnessSession {
     return () => this.nativeListeners.delete(listener);
   }
 
-  async close(): Promise<void> {
-    if (!this.closed) {
-      this.closed = true;
+  close(): Promise<void> {
+    return this.shutdown();
+  }
+
+  private shutdown(outcome?: TurnOutcome): Promise<void> {
+    if (this.closing) return this.closing;
+    this.closing = Promise.resolve().then(() => this.closeProcess());
+    this.retire(undefined, outcome);
+    return this.closing;
+  }
+
+  private retire(reason?: string, outcome?: TurnOutcome): void {
+    if (this.closed) return;
+    this.closed = true;
+    for (const entry of this.pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(unavailable(reason ?? "Pi RPC process closed."));
+    }
+    this.pending.clear();
+    const turn = this.activeTurn;
+    if (turn) this.finishTurn(turn, outcome?.turn === turn ? outcome.error : reason ?? "Pi RPC process closed during turn.");
+    this.emit({ type: "session-closed", ...(reason ? { reason } : {}) });
+    this.listeners.clear();
+    this.nativeListeners.clear();
+  }
+
+  private async closeProcess(): Promise<void> {
+    if (this.child.pid && this.child.exitCode === null && this.child.signalCode === null) {
       this.child.stdin.end();
       await new Promise<void>((resolveClose) => {
-        const timer = setTimeout(() => {
-          this.child.kill("SIGTERM");
-          resolveClose();
-        }, 1_500);
-        timer.unref();
-        this.child.once("close", () => {
+        const finish = () => {
           clearTimeout(timer);
+          this.child.off("close", finish);
           resolveClose();
-        });
+        };
+        const timer = setTimeout(finish, 1_500);
+        timer.unref();
+        this.child.once("close", finish);
       });
     }
+    await stopOwned(this.child);
     await this.runCleanup();
   }
 
@@ -296,6 +372,7 @@ export class PiRpcSession implements HarnessSession {
   }
 
   private onStdout(chunk: Buffer): void {
+    if (this.closed) return;
     this.stdoutBuf += chunk.toString("utf8");
     let lf = this.stdoutBuf.indexOf("\n");
     while (lf >= 0) {
@@ -307,6 +384,7 @@ export class PiRpcSession implements HarnessSession {
   }
 
   private handleRecord(line: string): void {
+    if (this.closed) return;
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
@@ -317,8 +395,11 @@ export class PiRpcSession implements HarnessSession {
     if (!rec) return;
 
     if (rec.type === "response" && typeof rec.id === "string") {
+      if (typeof rec.success !== "boolean") return;
       const pending = this.pending.get(rec.id);
       if (pending) {
+        if (rec.command !== undefined && rec.command !== pending.type) return;
+        if (rec.id === this.activeTurn?.requestId) this.activeTurn.watchdog?.touch();
         clearTimeout(pending.timer);
         this.pending.delete(rec.id);
         pending.resolve(rec);
@@ -333,7 +414,17 @@ export class PiRpcSession implements HarnessSession {
     }
 
     const turn = this.activeTurn;
-    if (!turn || turn.kind !== "prompt") return;
+    if (!turn || (rec.requestId !== undefined && rec.requestId !== turn.requestId)) return;
+    if (turn.kind === "compact") {
+      if (isCompactionActivity(rec)) turn.watchdog.touch();
+      return;
+    }
+    if (!isPromptActivity(rec)) return;
+    turn.watchdog.touch();
+    if (rec.type !== "agent_end" || rec.willRetry === true) {
+      clearTimeout(turn.agentEndTimer);
+      turn.agentEndTimer = undefined;
+    }
 
     if (rec.type === "message_update") {
       const ev = asRecord(rec.assistantMessageEvent);
@@ -383,16 +474,26 @@ export class PiRpcSession implements HarnessSession {
       const err = turn.error ?? (rec.aborted === true ? "Pi turn aborted." : undefined);
       this.finishTurn(turn, err);
     } else if (rec.type === "agent_end" && rec.willRetry !== true) {
-      // Pi 0.57 emits agent_end without willRetry. Newer versions may also send agent_settled.
-      turn.agentEndTimer ??= setTimeout(() => this.finishTurn(turn, turn.error), AGENT_END_GRACE_MS).unref();
+      // A legacy agent_end can precede continuation on this untagged stream.
+      turn.agentEndTimer ??= setTimeout(() => {
+        const error = turn.error ?? (turn.interrupted ? "Turn interrupted." : undefined);
+        void this.shutdown({ turn, error });
+      }, AGENT_END_GRACE_MS).unref();
     }
   }
 
   private finishTurn(turn: ActiveTurn, error?: string, accepted = true): void {
     if (this.activeTurn !== turn) return;
     this.activeTurn = undefined;
-    clearTimeout(turn.completionTimer);
+    turn.watchdog.clear();
+    clearTimeout(turn.interruptTimer);
     clearTimeout(turn.agentEndTimer);
+    const pending = this.pending.get(turn.requestId);
+    if (pending) {
+      clearTimeout(pending.timer);
+      this.pending.delete(turn.requestId);
+      pending.reject(unavailable("Pi turn ended before the command response."));
+    }
     const text = turn.textParts.length ? turn.textParts.join("") : (turn.finalText ?? "");
     if (error) {
       this.emit({ type: "turn-failed", messageId: turn.messageId, error });

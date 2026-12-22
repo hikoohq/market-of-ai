@@ -25,6 +25,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, isPathWithin, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions, effectiveSessionPermissionMode,
   adapterMethods,
   checkNativeSessionId,
   commonCliExtraDirs,
@@ -50,6 +51,7 @@ const BINARIES = ["copilot"];
 const CLI_VERSION_RANGE = ">=0.0.350";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
@@ -237,6 +239,7 @@ export class CopilotCliAdapter implements HarnessAdapter {
     }
     const env = copilotEnv(options.environment);
     const args = ["--acp"];
+    if (effectiveSessionPermissionMode(options) === "full-access") args.push("--allow-all-tools");
     const model = resolveTargetModel(options);
     const endpoint = options.modelEndpoint;
 
@@ -270,7 +273,6 @@ export class CopilotCliAdapter implements HarnessAdapter {
     const { options } = prepareOptions;
     const { env, args: [, ...args] } = await this.prepareLaunch(options);
     if (options.nativeSessionId) args.push("--resume=" + options.nativeSessionId);
-    if (options.permissionMode === "full-access") args.push("--allow-all-tools");
     for (const dir of options.extraDirs ?? []) args.push("--add-dir", resolve(options.cwd, dir));
     const mcp = await prepareTuiMcpFile(prepareOptions, servers => ({
       mcpServers: Object.fromEntries(Object.entries(servers).map(([name, server]) => [
@@ -317,7 +319,7 @@ export class CopilotCliAdapter implements HarnessAdapter {
         model: model && !options.modelEndpoint ? { model } : undefined,
         reasoningEffort: options.reasoningEffort,
         usingGateway: Boolean(options.modelEndpoint),
-        approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
+        ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configured)),
       });
     } catch (error) {
       await connection.stop();

@@ -71,15 +71,14 @@
         "openDesktop": true,
         "contextWindowOverride": false,
         "history": true,
-        "usage": false,
-        "usageExtraDirs": false,
+        "usage": true,
+        "usageExtraDirs": true,
         "fileSize": true
       },
       "unsupportedReasons": {
         "mcp": "Antigravity Desktop 仅通过本地 Sidecar MCP Proxy 挂载 Hikoo 宿主通道，openSession 显式拒绝第三方外部 MCP 服务器注入。",
         "openTui": "纯 GUI 桌面应用（macOS App），无终端交互式 TUI 形态。",
-        "contextWindowOverride": "Antigravity Sidecar conversation.create 协议仅支持 projectId/title/model，未提供上下文窗口覆盖参数。",
-        "usage": "Antigravity Desktop 使用内部 transcript 与配额流，未开放标准化离线 token 用量账本目录及 adapter.usage.read 接口。"
+        "contextWindowOverride": "Antigravity Sidecar conversation.create 协议仅支持 projectId/title/model，未提供上下文窗口覆盖参数。"
       }
     },
     "antigravity-cli": {
@@ -100,14 +99,13 @@
         "openDesktop": false,
         "contextWindowOverride": false,
         "history": true,
-        "usage": false,
-        "usageExtraDirs": false,
+        "usage": true,
+        "usageExtraDirs": true,
         "fileSize": true
       },
       "unsupportedReasons": {
         "openDesktop": "纯终端 CLI 引擎（agy acp），桌面端由独立的 antigravity-desktop 适配器承接。",
-        "contextWindowOverride": "标准 ACP v1 协议与 agy 启动参数未暴露会话级上下文窗口覆盖选项。",
-        "usage": "agy CLI 仅提供手动在线配额查询（quotaMode=manual-online），未落盘标准化离线 token 用量账本，未实现 adapter.usage.read。"
+        "contextWindowOverride": "标准 ACP v1 协议与 agy 启动参数未暴露会话级上下文窗口覆盖选项。"
       }
     },
     "auggie-cli": {

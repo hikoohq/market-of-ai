@@ -1,6 +1,5 @@
 import { prepareTuiMcpFile } from "@hikoo-ext/cli-tui-core";
 import { createRequire } from "node:module";
-import { configureQoderGateway, type QoderWizardDriver } from "@hikoo-core/ai-tide-core/adapter";
 import type { HarnessConfigureGatewayOptions, HarnessConfigureGatewayResult } from "@hikoo-core/ai-law-contracts";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -29,6 +28,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions, effectiveSessionPermissionMode, configureQoderGateway, type QoderWizardDriver,
   discoverStandardNativeAssets, mountHarnessSkills, adapterMethods, commonCliExtraDirs, connectAcpStdio, isConfiguredAcpMcpPermission, listAcpNativeSessions,
   openAcpSession, readAcpHistory, serveHarnessAdapter,
   prepareStandardCliTuiLaunch,
@@ -46,6 +46,7 @@ const CONFIG_DIR_ENV = "QODER_CONFIG_DIR";
 const AUTH_ENV = "QODER_PERSONAL_ACCESS_TOKEN";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "edits", "full-access"],
   openTui: true,
   tuiResume: true,
   releaseTier: "beta",
@@ -197,6 +198,9 @@ export class QoderAdapter implements HarnessAdapter {
     }
     const env = qoderEnv(options.environment);
     const args = [...ACP_ARGS, "--config-dir", env[CONFIG_DIR_ENV]];
+    const permission = effectiveSessionPermissionMode(options);
+    const mode = { inherit: undefined, "read-only": "plan", edits: "accept_edits", "full-access": "bypass_permissions" }[permission];
+    if (mode) args.push("--permission-mode", mode);
     if (options.model) args.push("--model", options.model);
     if (options.reasoningEffort && options.reasoningEffort !== "default") args.push("--reasoning-effort", options.reasoningEffort);
     return { command: resolve(options.entryPath), args, cwd: resolve(options.cwd), env };
@@ -206,9 +210,6 @@ export class QoderAdapter implements HarnessAdapter {
     const { options } = prepareOptions;
     const { env, args: [, ...args] } = await this.prepareLaunch(options);
     if (options.nativeSessionId) args.push("--resume", options.nativeSessionId);
-    const permission = options.permissionMode ?? "inherit";
-    const mode = { inherit: undefined, "read-only": "plan", edits: "accept_edits", "full-access": "bypass_permissions" }[permission];
-    if (mode) args.push("--permission-mode", mode);
     for (const dir of options.extraDirs ?? []) args.push("--add-dir", resolve(options.cwd, dir));
     const mcp = await prepareTuiMcpFile(prepareOptions);
     if (mcp) args.push("--mcp-config", mcp.file);
@@ -237,7 +238,7 @@ export class QoderAdapter implements HarnessAdapter {
         model: options.model ? { model: options.model } : undefined,
         reasoningEffort: options.reasoningEffort,
         usingGateway: false,
-        approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configured),
+        ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configured)),
       }).catch(async error => { await cleanup(); throw error; });
     } catch (error) {
       await connection.stop();

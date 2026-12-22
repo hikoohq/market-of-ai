@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePaperToast, useUiBridge } from "@hikoo-core/ai-weaver-ui/react";
+import { usePaperToast, useUiBridge, useUiEvent } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketAdoptedView } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "./identity-model.js";
 
@@ -43,5 +43,10 @@ export function useMarketAdopted() {
     void reload(false);
     return () => { sequence.current++; };
   }, [reload]);
+
+  useUiEvent("opendata.changed", () => {
+    void reload(false);
+  });
+
   return { ...view, error, loading, reload };
 }

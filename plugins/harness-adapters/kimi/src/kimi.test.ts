@@ -130,14 +130,21 @@ if (!resuming) {
   fs.writeFileSync(file, JSON.stringify({ type: "metadata", protocol_version: "1.5" }) + "\\n");
 }
 const promptId = "prompt-" + turnId, replyId = "reply-" + turnId;
+const usage = { inputOther: 6, inputCacheRead: 2, inputCacheCreation: 1, output: 3 };
+const interrupted = prompt === "Fail after step";
 fs.appendFileSync(file, [
   { type: "turn.prompt", turnId, promptId, origin: { kind: "user" }, input: prompt },
   { type: "step.begin", turnId, step: 1, uuid: replyId },
-  { type: "step.end", turnId, step: 1, uuid: replyId, messageId: replyId, finishReason: "end_turn" },
+  { type: "llm.request", model: "fixture", turnStep: turnId + ".1" },
+  { type: "usage.record", model: "fixture", usage },
+  { type: "token_counting.measured", tokens: 12 },
+  { type: "step.end", turnId, step: 1, uuid: replyId, messageId: replyId, finishReason: "end_turn", usage },
   { type: "agent.message.appended", message: { meta: { source: "llm", messageId: replyId },
     message: { role: "assistant", content: [{ type: "text", text: "reply" }] } } },
-  { type: "turn.ended", turnId, reason: "completed" }, { type: "prompt.completed", promptId, reason: "completed" },
+  ...(interrupted ? [{ type: "step.begin", turnId, step: 2, uuid: "unfinished" }]
+    : [{ type: "turn.ended", turnId, reason: "completed" }, { type: "prompt.completed", promptId, reason: "completed" }]),
 ].map(row => JSON.stringify(row)).join("\\n") + "\\n");
+if (interrupted) process.exitCode = 9;
 `, { mode: 0o755 });
   const adapter = createKimiAdapter();
   const systemPrompt = "Fixture instructions 🧪\n\nFollow the second paragraph too.";
@@ -165,8 +172,16 @@ fs.appendFileSync(file, [
   assert.deepEqual(history.messages.filter(message => message.role === "user").map(message => message.parts),
     [userParts("First"), userParts(secondText)]);
   const resumed = await reopened.openSession({ ...options, action: "resume", nativeSessionId: key });
-  try { assert.deepEqual((await resumed.send("Third")).messages?.[0].parts, userParts("Third")); }
-  finally { await resumed.close(); }
+  try {
+    assert.deepEqual((await resumed.send("Third")).messages?.[0].parts, userParts("Third"));
+    const failed: HarnessTurnEvent[] = [];
+    resumed.onEvent(event => { if (event.type === "turn-failed") failed.push(event); });
+    await assert.rejects(resumed.send("Fail after step", { messageId: "partial" }), /exited with code 9/);
+    assert.deepEqual(failed, [{ type: "turn-failed", messageId: "partial", nativeSessionId: key, nativeTurnId: "prompt-3",
+      servedModel: "fixture", error: "kimi-daimon run exited with code 9.",
+      turnUsage: { source: "kimi_daimon_wire_v1_5_turn_verified", responseIds: ["reply-3"], inputTokens: 9,
+        cachedInputTokens: 2, cacheWriteInputTokens: 1, outputTokens: 3 } }]);
+  } finally { await resumed.close(); }
 });
 
 test("Kimi applies native settings and keeps first-turn instructions across a rejected prompt", async t => {
@@ -269,7 +284,7 @@ test("kimi probe recognizes CLI, daimon bundle, and arbitrary Kimi.app paths", a
   assert.deepEqual([fromApp.available, fromApp.version, fromApp.entryPath, launch.command, launch.args], [true, "1.0.14", appBin, appBin, ["run"]]);
   assert.equal(fromApp.displayName, "Kimi (Kimi.app)");
   assert.deepEqual(fromApp.capabilities, { openTui: false, tuiResume: false, openDesktop: process.platform === "darwin",
-    openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [] });
+    openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [], permissionModes: [] });
   assert.equal(cli.capabilities?.identityLogin, true);
   assert.equal(fromApp.configDir, (await adapter.resolveLocation({ installation: fromApp })).nativeDir);
   assert.equal(fromApp.configDir, cli.configDir);
@@ -305,6 +320,7 @@ test("kimi probe recognizes CLI, daimon bundle, and arbitrary Kimi.app paths", a
   assert.equal(failed.reason, "VERSION_NOT_RECOGNIZED");
   assert.deepEqual([failed.capabilities?.openTui, failed.capabilities?.identityLogin, failed.capabilities?.supportedModelProtocols],
     [false, false, []]);
+  assert.deepEqual(failed.capabilities?.permissionModes, []);
   assert.deepEqual([bad.available, bad.reason], [false, "ENTRY_NOT_EXECUTABLE"]);
 });
 

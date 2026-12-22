@@ -485,6 +485,7 @@ export function MarketInstallPanel({
         )}
         <SharedMarketInstallPanel
           pin={pin}
+          fallbackName={subjectMeta?.name?.trim() || bundledPlugin?.name?.trim() || undefined}
           active={active && !editing && !installingBundled}
           versions={versions}
           installer={installer}
@@ -636,8 +637,8 @@ export function MarketInstallPanel({
             return (
               <p className="market-field-note">
                 {en
-                  ? "Provider presets are installed once and maintained locally in Gate of AI."
-                  : "供应商预设仅安装一次，安装后在万径通中自行维护，不提供升级入口。"}
+                  ? "Provider presets are installed once and maintained locally in Gateway."
+                  : "供应商预设仅安装一次，安装后在网关中自行维护，不提供升级入口。"}
               </p>
             );
           }}
@@ -698,7 +699,7 @@ export function MarketInstallPanel({
                       variant="primary"
                       onClick={() => navigateLocalTarget(t)}
                     >
-                      {en ? "Configure engine in Path of AI" : "前往命途配置引擎"}
+                      {en ? "Configure engine in Identities" : "前往身份配置引擎"}
                     </Button>
                   ))}
               {p.type === "secretary_template" &&
@@ -769,7 +770,7 @@ export function MarketInstallPanel({
                     variant="primary"
                     onClick={() => navigateLocalTarget(t)}
                   >
-                    {en ? "Open in Hand of AI" : "前往 AI之手 查看"}
+                    {en ? "Open in Tools" : "前往工具查看"}
                   </Button>
                 ))}
               {p.targets
@@ -781,7 +782,7 @@ export function MarketInstallPanel({
                     variant="primary"
                     onClick={() => navigateLocalTarget(t)}
                   >
-                    {en ? "Configure key & enable in Gate of AI" : "前往万径通配置密钥并启用"}
+                    {en ? "Configure key & enable in Gateway" : "前往网关配置密钥并启用"}
                   </Button>
                 ))}
               {evaluationEnabled && p.id === pin.id && assessmentType && (

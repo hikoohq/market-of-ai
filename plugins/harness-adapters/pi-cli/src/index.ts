@@ -38,6 +38,7 @@ import {
   adapterMethods,
   commonCliExtraDirs,
   discoverStandardNativeAssets,
+  effectiveSessionPermissionMode,
   gatewayBaseUrl,
   mountHarnessSkills,
   reserveGatewayProfile,
@@ -65,6 +66,7 @@ const BINARIES = ["pi"];
 const CLI_VERSION_RANGE = ">=0.40.0";
 
 const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only"],
   openTui: true,
   tuiResume: true,
   releaseTier: "ga",
@@ -357,6 +359,7 @@ export class PiCliAdapter implements HarnessAdapter {
     await ensureDir(sessionsDir);
 
     const args = ["--mode", "rpc", "--agent-dir", agentDir, "--session-dir", sessionsDir];
+    if (effectiveSessionPermissionMode(options) === "read-only") args.push("--no-extensions", "--tools", "read,grep,find,ls");
     const model =
       options.model?.trim() ||
       endpoint?.defaultModelId?.trim() ||
@@ -395,12 +398,14 @@ export class PiCliAdapter implements HarnessAdapter {
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
     const plan = await this.prepareLaunch(options);
     const cleanup = await prepareSessionResources(options, plan.env) ?? (async () => {});
+    let session: PiRpcSession | undefined;
     try {
-      const session = new PiRpcSession(this.targetId, plan, cleanup);
+      session = new PiRpcSession(this.targetId, plan, cleanup);
       await session.initialize(options.timeoutMs ?? 15_000);
       return session;
     } catch (error) {
-      await cleanup();
+      if (session) await session.close();
+      else await cleanup();
       throw error;
     }
   }

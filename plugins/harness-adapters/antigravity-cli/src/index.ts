@@ -36,6 +36,7 @@ import {
 } from "@hikoo-core/ai-tide-core/adapter";
 import { AntigravityAuthController, hasIsolatedAntigravityCredentials } from "./auth.js";
 import { wrapAntigravityCliSession } from "./turn-evidence.js";
+import { readUsage } from "./usage.js";
 
 export const ANTIGRAVITY_CLI_TARGET_ID = "antigravity-cli" as const;
 
@@ -87,6 +88,13 @@ function asString(value: unknown): string | null {
 
 // An undefined name is absent. A null name records conflicting claims for the same call.
 type AcpToolName = string | null | undefined;
+
+const READ_ONLY_TOOLS = new Set([
+  "read_file", "view_file",
+  "list_dir", "list_directory",
+  "grep_search", "search_directory",
+  "find_by_name", "find_file",
+]);
 
 function mergeAcpToolNames(first: AcpToolName, second: AcpToolName): AcpToolName {
   if (first === null || second === null || (first && second && first !== second)) return null;
@@ -401,6 +409,10 @@ export function appendAntigravityMcpMappingPrompt(
 }
 
 export class AntigravityCliAdapter extends BaseHarnessAdapter implements HarnessAdapter {
+  readUsage(options?: Parameters<typeof readUsage>[2]) {
+    return readUsage(this.targetId, resolve(process.env.HIKOO_NATIVE_ANTIGRAVITY_CLI_DIR || NATIVE_DIR), options);
+  }
+
   protected override resolveCustomModelQuotaBuckets(model: string): readonly string[] | undefined {
     return resolveAgyModelQuotaBuckets(model);
   }
@@ -614,6 +626,7 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
           const tracked = key ? trackedInputs.get(key) : undefined;
           const toolName = mergeAcpToolNames(acpToolName(toolCall), tracked?.toolName);
           if (!toolName) return false;
+          if (!restricted && options.permissionMode === "read-only" && READ_ONLY_TOOLS.has(toolName)) return true;
           return isConfiguredAntigravityMcpPermission({
             toolCall: { name: toolName, rawInput: toolCall?.rawInput },
           }, configured, tracked?.rawInput);
@@ -652,7 +665,7 @@ export const antigravityCliAdapterPlugin: PluginModule = {
     version: createRequire(import.meta.url)("../plugin.json").version,
     description: "Harness adapter plugin for Google Antigravity CLI (agy) via ACP stdio.",
     kind: "harness-adapter",
-    capabilities: [{ name: HARNESS_ADAPTER_CAPABILITY, version: 1, methods: [...adapterMethods, "adapter.session.fileSize", "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.quota.readOffline", "adapter.quota.resolveModelBuckets"] }],
+    capabilities: [{ name: HARNESS_ADAPTER_CAPABILITY, version: 1, methods: [...adapterMethods, "adapter.session.fileSize", "adapter.tui.prepare", "adapter.tui.cleanup", "adapter.models.list", "adapter.usage.read", "adapter.quota.readOffline", "adapter.quota.resolveModelBuckets"] }],
   },
   activate(context) {
     return serveHarnessAdapter(createAntigravityCliAdapter(), context);

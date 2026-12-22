@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { normalizeScenarioRef, type ShellFocusPayload } from "@hikoo-core/ai-law-contracts";
 import { Button, PaperSegmented, PaperToastProvider, StatusBadge, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketCatalogItem, MarketCatalogView } from "@hikoo-plugins/system-shared/browser";
-import { clearConsumedHashFocus, marketHashFocus, readInstalledFocus } from "./market-intent.js";
+import { pt } from "./i18n.js";
+import { clearConsumedHashFocus, marketHashFocus, readBrowseFocus, readInstalledFocus } from "./market-intent.js";
 import { MarketAdopted, type InstalledFocusRequest } from "./components/MarketAdopted.js";
-import { MarketBrowsePanel, type PublishLaunchRequest } from "./components/MarketBrowsePanel.js";
+import { MarketBrowsePanel, type BrowseFocusRequest, type PublishLaunchRequest } from "./components/MarketBrowsePanel.js";
 import type { MarketPublicationMode } from "./components/MarketPublicationPanel.js";
 import { useMarketAdopted } from "./useMarketAdopted.js";
 import { useMarketNavigation } from "./useMarketNavigation.js";
@@ -57,12 +58,29 @@ function initialPublishRequest(
   return null;
 }
 
-function initialInstalledState(): { view: MarketSubView; focus: InstalledFocusRequest | null } {
-  const installed = readInstalledFocus(marketHashFocus(window.location.hash));
+function initialFocusState(): {
+  view: MarketSubView;
+  installedFocus: InstalledFocusRequest | null;
+  browseFocus: BrowseFocusRequest | null;
+} {
+  const focus = marketHashFocus(window.location.hash);
+  const installed = readInstalledFocus(focus);
   if (installed) {
-    return { view: "installed", focus: installed.itemId ? { itemId: installed.itemId, seq: 1 } : null };
+    return {
+      view: "installed",
+      installedFocus: installed.itemId ? { itemId: installed.itemId, seq: 1 } : null,
+      browseFocus: null,
+    };
   }
-  return { view: "browse", focus: null };
+  const browse = readBrowseFocus(focus);
+  if (browse) {
+    return {
+      view: "browse",
+      installedFocus: null,
+      browseFocus: { itemId: browse.itemId, seq: 1 },
+    };
+  }
+  return { view: "browse", installedFocus: null, browseFocus: null };
 }
 
 export function MarketHubApp() {
@@ -81,16 +99,17 @@ function MarketHubAppInner() {
     void bridge.invoke("shell.navigate", { pageId }).catch(() => {});
   }, [bridge]);
 
-  const initial = useMemo(() => initialInstalledState(), []);
+  const initial = useMemo(() => initialFocusState(), []);
   const [marketView, setMarketView] = useState<MarketSubView>(initial.view);
-  const [installedFocus, setInstalledFocus] = useState<InstalledFocusRequest | null>(initial.focus);
+  const [installedFocus, setInstalledFocus] = useState<InstalledFocusRequest | null>(initial.installedFocus);
+  const [browseFocus, setBrowseFocus] = useState<BrowseFocusRequest | null>(initial.browseFocus);
   const [adoptedBusy, setAdoptedBusy] = useState(false);
   const [platformOrigin, setPlatformOrigin] = useState(DEFAULT_PLATFORM_ORIGIN);
   const [catalogItems, setCatalogItems] = useState<MarketCatalogItem[]>([]);
   const [publishRequest, setPublishRequest] = useState<PublishLaunchRequest | null>(() => initialPublishRequest(navigateBack));
+  const [browseRefreshSeq, setBrowseRefreshSeq] = useState(0);
+  const [browseLoading, setBrowseLoading] = useState(false);
   const focusSeqRef = useRef(1);
-  const marketViewRef = useRef<MarketSubView>(initial.view);
-  marketViewRef.current = marketView;
   const catalogLoadedOnceRef = useRef(false);
 
   useEffect(() => {
@@ -114,9 +133,7 @@ function MarketHubAppInner() {
       void reloadAdopted(false);
     },
     () => {
-      if (marketViewRef.current === "installed") {
-        void reloadAdopted(false);
-      }
+      void reloadAdopted(false);
     },
   );
   const { reload: reloadInventory } = pluginInventory;
@@ -124,7 +141,8 @@ function MarketHubAppInner() {
   const handleCatalogLoaded = useCallback((next: MarketCatalogView) => {
     catalogLoadedOnceRef.current = true;
     setCatalogItems(next.items);
-  }, []);
+    void reloadAdopted(false);
+  }, [reloadAdopted]);
 
   const refreshCatalogItems = useCallback(async (refresh: boolean) => {
     if (!bridge) return;
@@ -149,8 +167,16 @@ function MarketHubAppInner() {
     setMarketView("browse");
   }, []);
 
+  const openBrowseItem = useCallback((itemId: string) => {
+    setMarketView("browse");
+    setPublishRequest(null);
+    setBrowseFocus({ itemId: itemId.trim(), seq: ++focusSeqRef.current });
+    void reloadInventory();
+  }, [reloadInventory]);
+
   const openInstalled = useCallback((itemId?: string) => {
     setMarketView("installed");
+    setBrowseFocus(null);
     if (itemId && itemId.trim()) {
       setInstalledFocus({ itemId: itemId.trim(), seq: ++focusSeqRef.current });
     } else {
@@ -159,6 +185,10 @@ function MarketHubAppInner() {
     void reloadAdopted(false);
     void reloadInventory();
   }, [reloadAdopted, reloadInventory]);
+
+  const handleConsumeBrowseFocus = useCallback((seq: number) => {
+    setBrowseFocus((prev) => (prev && prev.seq <= seq ? null : prev));
+  }, []);
 
   const updates = useMemo(
     () => adopted.copies.filter((copy) => copy.type !== "provider_preset" && Boolean(copy.update)),
@@ -172,7 +202,13 @@ function MarketHubAppInner() {
       openInstalled(installedTarget.itemId);
       return;
     }
+    const browseTarget = readBrowseFocus(payload);
+    if (browseTarget) {
+      openBrowseItem(browseTarget.itemId);
+      return;
+    }
     if (payload.tab === "publish" || payload.tab === "market" || payload.intentId || payload.action === "publish") {
+      setBrowseFocus(null);
       setMarketView("browse");
       if (payload.tab === "publish" || (payload.action === "publish" && payload.itemId)) {
         const returnPageId = payload.returnPageId;
@@ -186,7 +222,7 @@ function MarketHubAppInner() {
         });
       }
     }
-  }, [navigateBack, openInstalled]);
+  }, [navigateBack, openBrowseItem, openInstalled]);
 
   useUiEvent("shell.focus", (raw) => {
     if (raw && typeof raw === "object") {
@@ -196,7 +232,7 @@ function MarketHubAppInner() {
 
   useEffect(() => {
     const hashFocus = marketHashFocus(window.location.hash);
-    if (hashFocus?.intentId || readInstalledFocus(hashFocus)) {
+    if (hashFocus?.intentId || readInstalledFocus(hashFocus) || readBrowseFocus(hashFocus)) {
       const cleaned = clearConsumedHashFocus(window.location.hash);
       if (cleaned !== window.location.hash) {
         window.history.replaceState(null, "", cleaned || window.location.pathname + window.location.search);
@@ -242,6 +278,7 @@ function MarketHubAppInner() {
                 const view = next as MarketSubView;
                 setMarketView(view);
                 if (view === "installed") {
+                  setBrowseFocus(null);
                   setInstalledFocus(null);
                   void reloadAdopted(false);
                   void reloadInventory();
@@ -262,15 +299,45 @@ function MarketHubAppInner() {
               </button>
             )}
           </div>
-          {bridge?.openExternal && (
-            <Button
-              size="small"
-              variant="quiet"
-              onClick={() => void bridge.openExternal?.(`${platformOrigin}/market`).catch(() => undefined)}
-            >
-              {en ? "Open Web Market ↗" : "在 Web 查看开源市场 ↗"}
-            </Button>
-          )}
+          <div className="path-market-subnav-right">
+            {marketView === "browse" && !publishRequest && (
+              <>
+                {updates.length > 0 && (
+                  <Button size="small" onClick={() => openInstalled()}>
+                    {pt("path.adopted.count", { count: updates.length })}
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  variant="quiet"
+                  disabled={adoptedBusy}
+                  onClick={() => setPublishRequest({ seq: Date.now(), mode: "identity" })}
+                >
+                  {en ? "Publish / Update" : "发布 / 更新"}
+                </Button>
+                <Button
+                  size="small"
+                  variant="quiet"
+                  data-action="refresh-catalog"
+                  busy={browseLoading}
+                  disabled={adoptedBusy}
+                  title={en ? "Fetch latest catalog from market" : "从市场拉取最新目录"}
+                  onClick={() => setBrowseRefreshSeq((n) => n + 1)}
+                >
+                  {browseLoading ? (en ? "Refreshing…" : "刷新中…") : en ? "Refresh catalog" : "刷新目录"}
+                </Button>
+              </>
+            )}
+            {bridge?.openExternal && (
+              <Button
+                size="small"
+                variant="quiet"
+                onClick={() => void bridge.openExternal?.(`${platformOrigin}/market`).catch(() => undefined)}
+              >
+                {en ? "Open Web Market ↗" : "在 Web 查看开源市场 ↗"}
+              </Button>
+            )}
+          </div>
         </div>
         <div className="path-market-view">
           {marketView === "installed" ? (
@@ -288,6 +355,7 @@ function MarketHubAppInner() {
               onBusy={(busy) => { setAdoptedBusy(busy); marketNavigation.onBusy(busy); }}
               onApplied={handleInstalledApplied}
               onMarket={(pin) => {
+                setBrowseFocus(null);
                 if (pin) marketNavigation.onSelect(pin);
                 else marketNavigation.onClear();
                 openMarket();
@@ -300,8 +368,14 @@ function MarketHubAppInner() {
             <MarketBrowsePanel
               active={marketView === "browse"}
               {...marketNavigation}
+              browseFocus={browseFocus}
+              onConsumeBrowseFocus={handleConsumeBrowseFocus}
+              inventoryLoaded={pluginInventory.loaded}
               publishRequest={publishRequest}
               onClearPublishRequest={() => setPublishRequest(null)}
+              externalRefreshSeq={browseRefreshSeq}
+              onLoadingChange={setBrowseLoading}
+              headerActionsMoved
               updates={updates}
               reloadAdopted={reloadAdopted}
               inventory={pluginInventory.inventory}

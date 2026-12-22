@@ -24,6 +24,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  acpSessionPermissions, effectiveSessionPermissionMode,
   adapterMethods, connectAcpStdio, discoverStandardNativeAssets, gatewayBaseUrl, isConfiguredAcpMcpPermission, linkLoginFile,
   listAcpNativeSessions, mergeNativeSessionLists, mountHarnessSkills, openAcpSession, readAcpHistory, serveHarnessAdapter,
 } from "@hikoo-core/ai-tide-core/adapter";
@@ -44,6 +45,7 @@ const TRAE_WIRE_APIS: Record<GatewayProtocol, string> = {
 };
 
 const TRAE_CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
+  permissionModes: ["read-only", "edits", "full-access"],
   openTui: false,
   detect: false,
   launch: false,
@@ -196,6 +198,9 @@ export class TraeAdapter implements HarnessAdapter {
     const targetModel = resolveTargetModel(options);
     const endpoint = options.modelEndpoint;
     const args = ["acp", "serve"];
+    const permission = effectiveSessionPermissionMode(options);
+    const sandbox = { inherit: undefined, "read-only": "read-only", edits: "workspace-write", "full-access": "danger-full-access" }[permission];
+    if (sandbox) args.push("--sandbox", sandbox);
 
     if (endpoint) {
       const protocol: GatewayProtocol = endpoint.protocol ?? "openai-chat";
@@ -281,7 +286,7 @@ export class TraeAdapter implements HarnessAdapter {
       model: resolveTargetModel(options),
       reasoningEffort: options.reasoningEffort,
       usingGateway: Boolean(options.modelEndpoint),
-      approvePermissionOnce: (params) => isConfiguredAcpMcpPermission(params, configuredMcpServers),
+      ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configuredMcpServers)),
       locateFile: async nativeId => {
         if (knownRollout && nativeId === options.nativeSessionId) {
           if ((await lstat(knownRollout).catch(() => undefined))?.isFile()) return knownRollout;

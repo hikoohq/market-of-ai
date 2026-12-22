@@ -165,6 +165,7 @@ function bindHandlers(peer: JsonRpcPeer): void {
     const text = String(p.text ?? "");
     if (!conversationId || !text.trim()) throw new Error("conversationId and text are required.");
     const args = ["send-message"];
+    if (p.asUser === true) args.push("--as-user");
     if (typeof p.title === "string" && p.title.trim()) args.push(`--title=${p.title.trim()}`);
     args.push("--", conversationId, text);
     const bin = await resolveAgentApi();
@@ -200,6 +201,7 @@ function bindHandlers(peer: JsonRpcPeer): void {
     if (!isAntigravityTurnInput(p.input) || typeof p.payload !== "string") return {};
     return (await readAntigravityTurnEvidence(
       String(p.conversationId ?? ""), typeof p.dataDir === "string" ? p.dataDir : undefined, p.input, p.payload, p.baseline,
+      { allowIncomplete: p.allowIncomplete === true },
     ).catch(() => undefined)) ?? {};
   });
 }
@@ -255,7 +257,7 @@ while (!lifetime.signal.aborted) {
       const transport = new LineTransport({ input: socket, output: socket, onClose: finish });
       const peer = new JsonRpcPeer(transport);
       bindHandlers(peer);
-      peer.notify("bridge.hello", { pid: process.pid, adapterVersion });
+      peer.notify("bridge.hello", { pid: process.pid, adapterVersion, userInput: true });
     });
     socket.once("error", finish);
     socket.once("close", finish);

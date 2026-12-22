@@ -19,7 +19,7 @@ const update = (id: number, sender: number, text: string, group?: number): Teleg
 
 async function fixture(t: TestContext, failures: Record<string, Error> = {}) {
   const home = await mkdtemp(join(tmpdir(), "hikoo-telegram-")), dataDir = await mkdtemp(join(home, "private-"));
-  const state: { rejectBot?: boolean; onMedia?: (filename: string) => Promise<void> } = {}, vault = new Map<string, string>();
+  const state: { botErrorStatus?: 401 | 404; onMedia?: (filename: string) => Promise<void> } = {}, vault = new Map<string, string>();
   const polls: Array<{ offset?: number; send(...updates: TelegramUpdate[]): void }> = [];
   const sent: Array<{ chat_id: string; text: string; reply_parameters?: { message_id: number } }> = [];
   const inbound: string[] = [], warnings: string[] = [], mediaRows: ChannelBridgeInboundInput[] = [], lookups: string[] = [];
@@ -38,9 +38,11 @@ async function fixture(t: TestContext, failures: Record<string, Error> = {}) {
       mediaSends.push({ method, form: await new Response(body, { headers: init.headers }).formData() });
       return ok({ message_id: 99 + mediaSends.length });
     }
-    if (url.endsWith("/getMe")) return state.rejectBot
-      ? Response.json({ ok: false, description: `Rejected /bot${TOKEN}/getMe` }, { status: 401 })
-      : ok({ id: 123456, first_name: "Fixture" });
+    if (url.endsWith("/getMe")) {
+      if (state.botErrorStatus === 404) return new Response("Not Found", { status: 404 });
+      if (state.botErrorStatus === 401) return Response.json({ ok: false, description: `Rejected /bot${TOKEN}/getMe` }, { status: 401 });
+      return ok({ id: 123456, first_name: "Fixture" });
+    }
     const params = JSON.parse(String(body));
     if (method === "getFile") {
       lookups.push(params.file_id);
@@ -100,18 +102,33 @@ test("RPC permissions, Vault-only token and redacted feedback", async (t) => {
   const f = await fixture(t);
   for (const [callerKind, callerId] of [["ui", PLUGIN_ID], ["member", "m"], ["plugin", "other.plugin"]] as const)
     for (const method of [...CHANNEL_PROVIDER_METHODS, ...CHANNEL_MANAGER_METHODS]) await assert.rejects(f.call(method, {}, { callerKind, callerId }), { code: "FORBIDDEN" });
+  for (const botToken of ["not-a-token", "id:fixture-bot-token", "123456:short", "123456:fixture bot token"]) {
+    await assert.rejects(f.call("channel.config.save", { secrets: { botToken } }), {
+      code: "INVALID_ARGUMENT", message: /Bot Token 格式应为/,
+    });
+  }
   assert.deepEqual(await f.call("channel.secret.reveal", { key: "botToken" }), { key: "botToken", value: TOKEN });
-  f.state.rejectBot = true;
-  await assert.rejects(f.call("channel.auth.action", { action: "test" }), (error: unknown) => {
-    const err = error as { code?: string; message?: string };
-    assert.equal(err.code, "UNAUTHORIZED");
-    assert.match(err.message ?? "", /Telegram 拒绝了当前 Bot Token/);
-    assert.ok(!(err.message ?? "").includes(TOKEN));
-    return true;
-  });
+  const connect = () => f.call("channel.auth.action", { action: "test" });
+  assert.deepEqual(await connect(), { ok: true, botId: "123456", botUsername: undefined, botDisplayName: "Fixture" });
+  for (const status of [401, 404] as const) {
+    f.state.botErrorStatus = status;
+    await assert.rejects(connect(), (error: unknown) => {
+      const err = error as { code?: string; message?: string; details?: Record<string, unknown> };
+      assert.equal(err.code, "UNAUTHORIZED");
+      assert.match(err.message ?? "", /Telegram 拒绝了当前 Bot Token/);
+      assert.ok(!(err.message ?? "").includes(TOKEN));
+      assert.equal(err.details?.httpStatus, status);
+      assert.equal(err.details?.userFacing, true);
+      return true;
+    });
+  }
   assert.deepEqual((await f.snapshot()).fields[0], { key: "botToken", label: "Bot Token", kind: "secret", required: true, configured: true });
   await f.call("channel.config.save", { secrets: { botToken: null } });
   await assert.rejects(f.call("channel.secret.reveal", { key: "botToken" }), { code: "NOT_FOUND" });
+  await assert.rejects(connect(), {
+    code: "FAILED_PRECONDITION", message: /尚未设置 Telegram Bot Token。请先在「加密凭据」中保存 Token/,
+    details: { userFacing: true },
+  });
 });
 
 test("private pairing invalidates after three wrong attempts and can be started again", async (t) => {
