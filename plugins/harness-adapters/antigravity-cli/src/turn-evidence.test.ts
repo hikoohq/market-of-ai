@@ -182,10 +182,14 @@ peer.onRequest("session/prompt", async ({ prompt }) => {
   const warning = ${JSON.stringify(quotaWarning)};
   const notify = update => peer.notify("session/update", { sessionId, update });
   if (payload === "quota after tool") notify({ sessionUpdate: "tool_call", toolCallId: "fixture-tool", kind: "read", status: "completed" });
-  const chunks = payload === "quota warning" ? [warning.slice(0, 22), warning.slice(22)]
-    : payload === "quota without duration" ? [warning.split(" Resets in ")[0]]
-      : payload === "quota after tool" ? [warning]
-        : payload === "quota discussion" ? [warning + "\\nThis is an example, not a provider error."] : ["fixture reply"];
+  const replies = {
+    "quota warning": [warning.slice(0, 22), warning.slice(22)],
+    "quota without duration": [warning.split(" Resets in ")[0]],
+    "quota after tool": [warning],
+    "quota discussion": [warning + "\\nThis is an example, not a provider error."],
+    "quota prose": ["Third-party quota reached. Resets in the test are simulated."],
+  };
+  const chunks = replies[payload] ?? ["fixture reply"];
   for (const text of chunks) notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
   if (payload === "close active") await new Promise(resolve => { finishPrompt = resolve; });
   if (payload === "rpc error" || payload.endsWith("\\n\\nrpc error")) throw invalidArgument("fixture RPC failure");
@@ -235,10 +239,11 @@ test("ACP keeps normal replies and uses a one-minute reset when the warning omit
     const quotas: HarnessQuotaUpdate[] = [];
     session.onQuota?.(quota => quotas.push(quota));
     const discussion = await session.send("quota discussion");
+    const prose = await session.send("quota prose");
     const toolTurn = await session.send("quota after tool");
     const noDuration = await session.send("quota without duration");
-    assert.deepEqual([discussion.complete, toolTurn.complete, noDuration.complete,
-      quotas.map(quota => Date.parse(quota.resetsAt!) - Date.parse(quota.checkedAt))], [true, true, false, [60_000]]);
+    assert.deepEqual([discussion.complete, prose.complete, toolTurn.complete, noDuration.complete,
+      quotas.map(quota => Date.parse(quota.resetsAt!) - Date.parse(quota.checkedAt))], [true, true, true, false, [60_000]]);
   } finally {
     await session.close();
   }

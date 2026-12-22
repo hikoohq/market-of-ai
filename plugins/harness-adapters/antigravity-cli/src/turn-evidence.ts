@@ -9,7 +9,6 @@ import {
 import { isPathWithin, readJsonlWindow } from "@hikoo-core/ai-tide-core";
 import { checkNativeSessionId } from "@hikoo-core/ai-tide-core/adapter";
 
-import { detectAntigravityPlainTextQuotaError } from "./quota.js";
 import { nativeTurnUsage } from "./usage.js";
 export { ANTIGRAVITY_CLI_TURN_USAGE_SOURCE } from "./usage.js";
 
@@ -17,6 +16,7 @@ const MAX_NATIVE_BYTES = 32 * 1024 * 1024;
 const CURSOR_WINDOW_BYTES = 512 * 1024;
 const RETRY = Symbol("retry transcript read");
 const TURN_ERRORS = new Set(["ERROR", "ERROR_MESSAGE", "STEP_ERROR", "RESOURCE_EXHAUSTED"]);
+const THIRD_PARTY_QUOTA_WARNING = /^(⚠[ \t]*)?Third-party quota reached\.( Please switch to Gemini models or upgrade your subscription to increase your limits\.)?(?: Resets in (?=\d)(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\.)?$/;
 type Row = Record<string, unknown>;
 type Step = { row: Row; step: number };
 
@@ -218,10 +218,26 @@ async function scanTurn(
 
 type SessionClosed = Extract<HarnessTurnEvent, { type: "session-closed" }>;
 type TurnFailed = Extract<HarnessTurnEvent, { type: "turn-failed" }>;
+
+function thirdPartyQuotaWarning(text: string, servedModel?: string): (HarnessQuotaUpdate & { message: string }) | undefined {
+  const message = text.trim();
+  const match = THIRD_PARTY_QUOTA_WARNING.exec(message);
+  if (!match || (!match[1] && !match[2])) return;
+  const [, , , days, hours, minutes, seconds] = match;
+  const durationMs = (Number(days ?? 0) * 86_400 + Number(hours ?? 0) * 3_600 +
+    Number(minutes ?? 0) * 60 + Number(seconds ?? 0)) * 1_000;
+  const now = Date.now(), reset = new Date(now + durationMs);
+  const resetsAt = (reset.getTime() > now ? reset : new Date(now + 60_000)).toISOString();
+  return {
+    source: "runtime-error", state: "exhausted", checkedAt: new Date(now).toISOString(), message, bucket: "3p", resetsAt,
+    ...(servedModel && { servedModel }),
+    windows: [{ key: "3p-weekly", label: "3P 7d", bucket: "3p", status: "exhausted", usedPercent: 100, resetsAt }],
+  };
+}
+
 type ActiveTurn = {
   messageId: string;
   finished: Promise<void>;
-  textDeltas: string[];
   toolCallCount: number;
   rawDispatched?: true;
   preDispatchCancelled?: true;
@@ -233,7 +249,7 @@ type ActiveTurn = {
 
 export function wrapAntigravityCliSession(
   session: HarnessSession,
-  { dataDir, evidenceOptions, model }: { dataDir: string; evidenceOptions?: ReadTurnEvidenceOptions; model?: string },
+  { dataDir, evidenceOptions }: { dataDir: string; evidenceOptions?: ReadTurnEvidenceOptions },
 ): HarnessSession {
   let inFlight: ActiveTurn | undefined;
   let closedEvent: SessionClosed | undefined;
@@ -270,7 +286,6 @@ export function wrapAntigravityCliSession(
         return;
       }
       if ("messageId" in event && event.messageId === turn.messageId) {
-        if (event.type === "text-delta") turn.textDeltas.push(event.delta);
         if (event.type === "tool-update") turn.toolCallCount++;
         if (event.type === "turn-started" || event.type === "text-delta" || event.type === "reasoning-delta" ||
             event.type === "tool-update" || event.type === "turn-failed") turn.accepted = true;
@@ -304,7 +319,7 @@ export function wrapAntigravityCliSession(
       const messageId = options.messageId ?? randomUUID();
       let finishTurn!: () => void;
       const turn: ActiveTurn = {
-        messageId, finished: new Promise<void>(resolve => { finishTurn = resolve; }), textDeltas: [], toolCallCount: 0,
+        messageId, finished: new Promise<void>(resolve => { finishTurn = resolve; }), toolCallCount: 0,
       };
       inFlight = turn;
       try {
@@ -354,9 +369,8 @@ export function wrapAntigravityCliSession(
           return result;
         }
         const incomplete = !result.accepted || !result.complete || Boolean(result.error);
-        const quota = incomplete ? undefined : detectAntigravityPlainTextQuotaError(result.text ?? turn.textDeltas.join(""), {
-          toolCallCount: turn.toolCallCount + (result.toolCalls?.length ?? 0), model: result.servedModel ?? model,
-        });
+        const quota = !incomplete && turn.toolCallCount === 0
+          ? thirdPartyQuotaWarning(result.text ?? "", result.servedModel) : undefined;
         const snapshot = result.accepted ? await readEvidence(incomplete || quota !== undefined, result.nativeSessionId) : undefined;
         const enriched = { ...result, ...snapshot?.evidence };
         if (quota || incomplete || snapshot?.failed) {

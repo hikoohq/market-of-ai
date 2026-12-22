@@ -35,7 +35,6 @@ import {
   prepareStandardCliTuiLaunch,
 } from "@hikoo-core/ai-tide-core/adapter";
 import { AntigravityAuthController, hasIsolatedAntigravityCredentials } from "./auth.js";
-import { resolveAgyModelQuotaBuckets } from "./quota.js";
 import { wrapAntigravityCliSession } from "./turn-evidence.js";
 import { readUsage } from "./usage.js";
 
@@ -203,6 +202,15 @@ function parseAgyQuota(stdout: string, checkedAt: string) {
   }
   const buckets = [...windows.values()];
   return buckets.length ? { source: "adapter-query" as const, checkedAt, state: classifyQuotaState({ windows: buckets }), windows: buckets } : null;
+}
+
+function resolveAgyModelQuotaBuckets(model: string): readonly string[] | undefined {
+  const base = splitAntigravityModelEffort(model.trim()).model.trim();
+  if (!base) return undefined;
+  if (/^gemini-(?:\d+(?:\.\d+)?-)?argon(?:$|[-_])/i.test(base)) return ["gemini-argon"];
+  if (/^gemini(?:$|[-_.])/i.test(base)) return ["gemini"];
+  if (/^(?:claude|gpt|o[134](?:$|[-_])|chatgpt|oss-|anthropic\/|openai\/)/i.test(base)) return ["3p"];
+  return undefined;
 }
 
 export function parseAntigravityCliVersion(output: string): string | null {
@@ -624,9 +632,7 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
           }, configured, tracked?.rawInput);
         },
       }).finally(() => { peer.onRequest = onRequest; }).catch(async error => { await cleanup(); throw error; });
-      return wrapAntigravityCliSession(session, {
-        dataDir: join(plan.env.HOME, ".gemini", "antigravity-cli"), model: selection?.model,
-      });
+      return wrapAntigravityCliSession(session, { dataDir: join(plan.env.HOME, ".gemini", "antigravity-cli") });
     } catch (error) {
       await connection.stop();
       throw error;
