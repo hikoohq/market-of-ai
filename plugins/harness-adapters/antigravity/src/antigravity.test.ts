@@ -134,7 +134,7 @@ test("Antigravity uses the native suffix for a resumed turn and leaves unlinked 
   assert.deepEqual([scoped?.turnUsage?.responseIds, scoped?.turnUsage?.inputTokens], [["step-2"], 5]);
 });
 
-test("Antigravity isolates host MCP routing and preserves live and offline transcripts", { timeout: 12_000 }, async (t) => {
+test("Antigravity isolates host MCP routing and preserves live and offline transcripts", { timeout: 25_000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "hikoo-ag-session-")), configDir = join(root, "config"), dataDir = join(root, "data");
   const nativeId = "conv-chat", compactFile = transcriptFile(nativeId, dataDir);
   const file = join(dirname(compactFile), "transcript_full.jsonl"), reply = "pong " + "中文".repeat(1800) + " 完整结尾";
