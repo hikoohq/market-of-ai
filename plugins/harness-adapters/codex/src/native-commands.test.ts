@@ -88,6 +88,14 @@ read(request => {
       }
       assert.equal((await session.send("leave the thread idle")).complete, true);
       const before = await calls();
+      if (!startupTimesOut) {
+        const skills = dirname(dirname(skillPath));
+        for (const directory of [join(skills, ".git", "ignored"), join(skills, "node_modules", "ignored"),
+          join(skills, "one", "two", "three", "four", "five")]) {
+          await mkdir(directory, { recursive: true });
+          await writeFile(join(directory, "SKILL.md"), "Ignored skill");
+        }
+      }
       for (const elapsed of [5_001, 15_000, 15_000]) {
         t.mock.timers.tick(elapsed);
         const statuses = await Promise.all([session.status(), session.status()]);
@@ -109,3 +117,47 @@ read(request => {
     } finally { await session.close(); }
   });
 }
+
+test("idle Codex retries a failed app-server launch for the same skill inputs", async t => {
+  const root = await temporary(t), cwd = join(root, "work"), homeDir = join(root, "profile");
+  const skillPath = join(cwd, ".agents", "skills", "one", "two", "three", "retry", "SKILL.md");
+  const failOnce = join(root, "fail-once"), wire = join(root, "skills.log");
+  await Promise.all([mkdir(cwd), mkdir(homeDir)]);
+  const entryPath = await appServer(root, `
+const failOnce = ${JSON.stringify(failOnce)}, wire = ${JSON.stringify(wire)}, skillPath = ${JSON.stringify(skillPath)};
+fs.appendFileSync(wire, "spawn\\n");
+if (fs.existsSync(failOnce)) {
+  fs.unlinkSync(failOnce);
+  process.exit(1);
+}
+read(request => {
+  if (request.method === "thread/start") return reply(request, { thread: { id: "thr-retry" } });
+  if (request.method === "turn/start") return reply(request, { turn: { id: "turn-retry", status: "completed" } });
+  if (request.method !== "skills/list") return;
+  fs.appendFileSync(wire, "skills/list\\n");
+  reply(request, { data: [{ cwd: request.params.cwds[0], skills: fs.existsSync(skillPath)
+    ? [{ name: "retry", path: skillPath, enabled: true }] : [] }] });
+});
+`);
+  const calls = async () => (await readFile(wire, "utf8")).trimEnd().split("\n");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const session = await new CodexAdapter().openSession({ entryPath, cwd, action: "new", environment: { homeDir } });
+  try {
+    assert.equal((await session.send("leave the thread idle")).complete, true);
+    const before = await calls();
+    assert.deepEqual(before, ["spawn", "skills/list"]);
+    await mkdir(dirname(skillPath), { recursive: true });
+    await writeFile(skillPath, "New skill at depth four");
+    await writeFile(failOnce, "");
+
+    t.mock.timers.tick(5_001);
+    assert.deepEqual((await session.status()).availableCommands, []);
+    assert.deepEqual(await calls(), [...before, "spawn"]);
+
+    t.mock.timers.tick(15_000);
+    assert.deepEqual((await session.status()).availableCommands?.map(({ name }) => name), ["skill:retry"]);
+    t.mock.timers.tick(15_000);
+    await session.status();
+    assert.deepEqual(await calls(), [...before, "spawn", "spawn", "skills/list"]);
+  } finally { await session.close(); }
+});

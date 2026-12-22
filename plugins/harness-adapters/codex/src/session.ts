@@ -441,14 +441,14 @@ export class CodexAppServerSession implements HarnessSession {
     }
     const fingerprint = await fingerprintCodexSkillInputs(this.launch, this.commandSkills);
     if (this.closed || this.acquiringConn || this.pendingTurn || this.externalSending || fingerprint === this.commandSkillsFingerprint) return;
-    // Remember the attempted inputs even if discovery times out again.
-    this.commandSkillsFingerprint = fingerprint;
     // Skill discovery only needs the workspace directory. Leave the thread available to its writer.
     const temporary = await spawnCodexAppServer({
       launch: this.launch,
       timeoutMs: Math.min(this.timeoutMs ?? SKILLS_LIST_TIMEOUT_MS, SKILLS_LIST_TIMEOUT_MS),
       configuredMcpServers: new Set(),
     });
+    // A successfully started reader counts even if skill discovery times out.
+    this.commandSkillsFingerprint = fingerprint;
     try {
       if (!this.closed) await this.discoverCommandSkills(temporary.peer);
     } finally {

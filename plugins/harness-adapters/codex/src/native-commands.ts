@@ -10,6 +10,7 @@ import { codexHistoryHome } from "./history.js";
 
 const MAX_PROMPT_BYTES = 256 * 1024;
 const PROMPT_HEADER_BYTES = 4 * 1024;
+const MAX_SKILL_SCAN_DEPTH = 4;
 export const SKILLS_LIST_TIMEOUT_MS = 2_000;
 
 export type CodexCommandSkill = { command: HarnessNativeCommand; input: { type: "skill"; name: string; path: string } };
@@ -52,19 +53,21 @@ export async function fingerprintCodexSkillInputs(launch: HarnessLaunchPlan, com
     if (root === dirname(root)) break;
   }
 
-  const scan = async (directory: string): Promise<void> => {
+  const scan = async (directory: string, depth: number): Promise<void> => {
     const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
     if (entries.some(({ name }) => name === "SKILL.md")) {
       paths.add(join(directory, "SKILL.md"));
       return;
     }
+    if (depth >= MAX_SKILL_SCAN_DEPTH) return;
     await Promise.all(entries.map(entry => {
+      if (entry.name === ".git" || entry.name === "node_modules") return;
       const path = join(directory, entry.name);
-      if (entry.isDirectory()) return scan(path);
+      if (entry.isDirectory()) return scan(path, depth + 1);
       if (entry.isSymbolicLink()) paths.add(join(path, "SKILL.md"));
     }));
   };
-  await Promise.all([...directories].map(scan));
+  await Promise.all([...directories].map(directory => scan(directory, 0)));
   const stamps = await Promise.all([...paths].sort().map(async path => {
     const info = await stat(path).catch(() => undefined);
     return [path, info?.mtimeMs, info?.size, info?.ino];
