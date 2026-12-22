@@ -40,7 +40,7 @@ import {
 } from "./artifacts.js";
 import { CLAUDE_TARGET_ID, claudeLocation, claudeLoginStatus, discoverClaudeExecutables, shareClaudeLogin } from "./location.js";
 import { ClaudeStreamSession, watchClaudeProcessErrors } from "./session.js";
-import { asRecord, asString, claudeConfigDir, listClaudeSessions, preserveClaudeHistory, readClaudeHistory, restoreClaudeHistory } from "./transcript.js";
+import { asRecord, asString, claudeConfigDir, claudeSessionTarget, listClaudeSessions, preserveClaudeHistory, readClaudeHistory, restoreClaudeHistory } from "./transcript.js";
 import { readUsage } from "./usage.js";
 import { readClaudeOfflineQuota, resolveClaudeModelQuotaBuckets } from "./quota.js";
 import { PLUGIN_ERROR_REGISTRY } from "./error-registry.js";
@@ -304,11 +304,12 @@ export class ClaudeCodeAdapter extends BaseHarnessAdapter implements HarnessAdap
     options: HarnessSessionOptions,
     configDir = claudeConfigDir(options.environment),
   ): Promise<{ nativeSessionId: string; args: string[] }> {
-    const nativeSessionId =
-      options.action === "resume" ? options.nativeSessionId?.trim() : randomUUID();
-    if (!nativeSessionId) {
+    const savedId = options.action === "resume" ? options.nativeSessionId?.trim() : undefined;
+    if (options.action === "resume" && !savedId) {
       throw invalidArgument("Resuming a Claude session requires nativeSessionId.");
     }
+    const historyDir = options.environment?.accountDir ? options.environment?.stateDir : undefined;
+    const { nativeSessionId, resume } = await claudeSessionTarget(configDir, savedId, historyDir);
     const args = [
       "-p",
       "--input-format",
@@ -335,7 +336,7 @@ export class ClaudeCodeAdapter extends BaseHarnessAdapter implements HarnessAdap
       if (options.mcpServers?.length === 0) args.push("--strict-mcp-config");
       mergeDisallowedToolsArgs(args, CLAUDE_DISALLOWED_SCHEDULE_TOOLS);
     }
-    args.push(options.action === "resume" ? "--resume" : "--session-id", nativeSessionId);
+    args.push(resume ? "--resume" : "--session-id", nativeSessionId);
     const { model } = claudeLaunchContext(options);
     if (model) args.push("--model", model);
     if (options.reasoningEffort) args.push("--effort", options.reasoningEffort);
