@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "id": "group-templates/hikoo-dual-track",
+  "type": "group_template",
+  "market_group": "people",
+  "name": "Hikoo-双方向旗舰研发组（16席）",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "Hikoo 16 席双方向旗舰研发组（2 全局席 + 双轨独立 7 席闭环，可横向扩轨）：中肥鱼全局调度 + 大圣女全局架构（碳猫猫候补）+ 两轨各自专属前端负责、纯后端、三路审查（空头中圣女→猫猫）与双中立常识裁判；审裁 10 席原生无记忆绝不跨轨共用。",
+  "categories": [
+    "研发",
+    "协作管理",
+    "架构",
+    "审校"
+  ],
+  "tags": [
+    "双方向旗舰研发组",
+    "多轨并行",
+    "纯人物身份",
+    "无记忆审查",
+    "独立审裁",
+    "双常识裁判"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0"
+  },
+  "dependencies": {
+    "identity_templates": [
+      "identity-templates/whale-high",
+      "identity-templates/saintess",
+      "identity-templates/neko-carbon",
+      "identity-templates/neko",
+      "identity-templates/dragon-sol",
+      "identity-templates/dragon-astra",
+      "identity-templates/saintess-ag",
+      "identity-templates/neko-high",
+      "identity-templates/whale-max"
+    ]
+  },
+  "entrypoints": {
+    "group": "group.json",
+    "readme": "readme.md"
+  }
+}
