@@ -1,5 +1,6 @@
 {
   "group-templates/hikoo-backend": "official",
+  "group-templates/hikoo-dual-track": "official",
   "group-templates/hikoo-frontend-refactor": "official",
   "group-templates/hikoo-fullstack": "official",
   "group-templates/hikoo-light-quickfix": "official",
