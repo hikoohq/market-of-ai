@@ -1,5 +1,6 @@
 import { constants } from "node:fs";
-import { open, readdir, realpath } from "node:fs/promises";
+import { open, readdir, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { invalidArgument, notSupported, type HarnessLaunchPlan, type HarnessNativeCommand } from "@hikoo-core/ai-law-contracts";
 import { splitFrontmatter } from "@hikoo-core/ai-scroll-spec";
@@ -36,6 +37,39 @@ export async function discoverCodexCommandSkills(peer: JsonRpcPeer, cwd: string,
     });
   }
   return [...skills.values()];
+}
+
+export async function fingerprintCodexSkillInputs(launch: HarnessLaunchPlan, commandSkills: readonly CodexCommandSkill[]): Promise<string> {
+  const cwd = await realpath(launch.cwd).catch(() => resolve(launch.cwd));
+  const codexHome = resolve(cwd, codexHistoryHome({ env: launch.env }));
+  const home = launch.env.HOME ?? launch.env.USERPROFILE ?? homedir();
+  const directories = new Set([join(codexHome, "skills"), resolve(cwd, home, ".agents", "skills")]);
+  const paths = new Set([join(codexHome, "config.toml"), ...commandSkills.map(({ input }) => input.path)]);
+  for (let root = cwd; ; root = dirname(root)) {
+    directories.add(join(root, ".agents", "skills"));
+    directories.add(join(root, ".codex", "skills"));
+    paths.add(join(root, ".codex", "config.toml"));
+    if (root === dirname(root)) break;
+  }
+
+  const scan = async (directory: string): Promise<void> => {
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    if (entries.some(({ name }) => name === "SKILL.md")) {
+      paths.add(join(directory, "SKILL.md"));
+      return;
+    }
+    await Promise.all(entries.map(entry => {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) return scan(path);
+      if (entry.isSymbolicLink()) paths.add(join(path, "SKILL.md"));
+    }));
+  };
+  await Promise.all([...directories].map(scan));
+  const stamps = await Promise.all([...paths].sort().map(async path => {
+    const info = await stat(path).catch(() => undefined);
+    return [path, info?.mtimeMs, info?.size, info?.ino];
+  }));
+  return JSON.stringify(stamps);
 }
 
 async function promptFiles(launch: HarnessLaunchPlan) {

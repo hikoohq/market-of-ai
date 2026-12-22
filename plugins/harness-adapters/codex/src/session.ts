@@ -42,7 +42,8 @@ import { queueCodexMessage, readQueuedTurn } from "./desktop-queue.js";
 import { handleTurnNotification, type PendingTurn } from "./turn-events.js";
 import { parseCodexRateLimits, readCodexOfflineQuota } from "./quota.js";
 import { readCodexAccountFingerprint } from "./auth-fingerprint.js";
-import { discoverCodexCommandSkills, discoverCodexPrompts, expandCodexPrompt, SKILLS_LIST_TIMEOUT_MS, type CodexCommandSkill } from "./native-commands.js";
+import { discoverCodexCommandSkills, discoverCodexPrompts, expandCodexPrompt, fingerprintCodexSkillInputs,
+  SKILLS_LIST_TIMEOUT_MS, type CodexCommandSkill } from "./native-commands.js";
 
 const TERMINAL_TURN_STATUSES = new Set(["completed", "failed", "interrupted"]);
 const METRICS_THROTTLE_MS = 500;
@@ -180,6 +181,7 @@ export class CodexAppServerSession implements HarnessSession {
   private metricsTimer?: NodeJS.Timeout;
   private metricsPendingMessageId?: string;
   private commandSkills: CodexCommandSkill[];
+  private commandSkillsFingerprint?: string;
   private commandSkillsRefresh?: Promise<void>;
   private nextCommandSkillsRefresh: number;
 
@@ -190,6 +192,7 @@ export class CodexAppServerSession implements HarnessSession {
     threadSettings: Record<string, unknown>;
     configuredMcpServers: ReadonlySet<string>;
     commandSkills?: CodexCommandSkill[];
+    commandSkillsFingerprint?: string;
     assessmentReply?: boolean;
     timeoutMs?: number;
     model?: string;
@@ -211,6 +214,7 @@ export class CodexAppServerSession implements HarnessSession {
     this.configuredMcpServers = params.configuredMcpServers;
     this.assessmentReply = params.assessmentReply ?? false;
     this.commandSkills = params.commandSkills ?? [];
+    this.commandSkillsFingerprint = params.commandSkillsFingerprint;
     this.nextCommandSkillsRefresh = params.commandSkills === undefined ? 0 : Date.now() + SKILLS_REFRESH_INTERVAL_MS;
     this.timeoutMs = params.timeoutMs;
     this.model = params.model;
@@ -413,18 +417,32 @@ export class CodexAppServerSession implements HarnessSession {
     if (this.acquiringConn || this.pendingTurn || this.externalSending) return;
     if (this.commandSkillsRefresh) return this.commandSkillsRefresh;
     if (Date.now() < this.nextCommandSkillsRefresh) return;
-    this.commandSkillsRefresh = this.readCommandSkills().then(skills => {
-      if (!this.closed && skills) this.commandSkills = skills;
-    }, () => undefined).finally(() => {
+    this.commandSkillsRefresh = this.readCommandSkills().catch(() => undefined).finally(() => {
       this.nextCommandSkillsRefresh = Date.now() + SKILLS_REFRESH_INTERVAL_MS;
       this.commandSkillsRefresh = undefined;
     });
     return this.commandSkillsRefresh;
   }
 
-  private async readCommandSkills(): Promise<CodexCommandSkill[] | undefined> {
+  private async discoverCommandSkills(peer: JsonRpcPeer): Promise<CodexCommandSkill[] | undefined> {
+    const skills = await discoverCodexCommandSkills(peer, this.launch.cwd, true);
+    if (skills && !this.closed) {
+      this.commandSkillsFingerprint = await fingerprintCodexSkillInputs(this.launch, skills);
+      this.commandSkills = skills;
+    }
+    return skills;
+  }
+
+  private async readCommandSkills(): Promise<void> {
     const peer = this.conn?.peer;
-    if (peer && !peer.isClosed) return discoverCodexCommandSkills(peer, this.launch.cwd, true);
+    if (peer && !peer.isClosed) {
+      await this.discoverCommandSkills(peer);
+      return;
+    }
+    const fingerprint = await fingerprintCodexSkillInputs(this.launch, this.commandSkills);
+    if (this.closed || this.acquiringConn || this.pendingTurn || this.externalSending || fingerprint === this.commandSkillsFingerprint) return;
+    // Remember the attempted inputs even if discovery times out again.
+    this.commandSkillsFingerprint = fingerprint;
     // Skill discovery only needs the workspace directory. Leave the thread available to its writer.
     const temporary = await spawnCodexAppServer({
       launch: this.launch,
@@ -432,7 +450,7 @@ export class CodexAppServerSession implements HarnessSession {
       configuredMcpServers: new Set(),
     });
     try {
-      if (!this.closed) return await discoverCodexCommandSkills(temporary.peer, this.launch.cwd, true);
+      if (!this.closed) await this.discoverCommandSkills(temporary.peer);
     } finally {
       temporary.peer.close();
       await stopOwned(temporary.child).catch(() => undefined);
@@ -576,11 +594,8 @@ export class CodexAppServerSession implements HarnessSession {
           await this.commandSkillsRefresh;
           options.signal?.throwIfAborted();
           if (this.pendingTurn !== pending) return;
-          const skills = await discoverCodexCommandSkills(conn.peer, this.launch.cwd, true);
-          if (skills) {
-            this.commandSkills = skills;
-            this.nextCommandSkillsRefresh = Date.now() + SKILLS_REFRESH_INTERVAL_MS;
-          }
+          const skills = await this.discoverCommandSkills(conn.peer);
+          if (skills) this.nextCommandSkillsRefresh = Date.now() + SKILLS_REFRESH_INTERVAL_MS;
           skill = skills?.find(entry => entry.command.name.toLowerCase() === command.toLowerCase())?.input;
           if (!skill) throw notSupported("Unknown or disabled Codex skill.");
           content = `$${skill.name}${trimmed ? ` ${trimmed}` : ""}`;

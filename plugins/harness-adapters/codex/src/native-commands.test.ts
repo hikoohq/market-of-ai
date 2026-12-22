@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
 import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { CodexAdapter } from "./index.js";
 import { appServer, temporary } from "./test/fixture.js";
@@ -56,3 +56,56 @@ read(request => {
     ]);
   } finally { await session.close(); }
 });
+
+for (const startupTimesOut of [false, true]) {
+  test(startupTimesOut ? "disconnected Codex retries timed-out skill discovery once" : "idle Codex only starts a skill reader when inputs change", async t => {
+    const root = await temporary(t), cwd = join(root, "work"), homeDir = join(root, "profile");
+    const wire = join(root, "skills.log"), skillPath = join(cwd, ".agents", "skills", "ready", "SKILL.md");
+    await Promise.all([mkdir(dirname(skillPath), { recursive: true }), mkdir(homeDir)]);
+    await writeFile(skillPath, "Ready skill");
+    const entryPath = await appServer(root, `
+const wire = ${JSON.stringify(wire)};
+fs.appendFileSync(wire, "spawn\\n");
+read(request => {
+  if (request.method === "thread/start") return reply(request, { thread: { id: "thr-idle" } });
+  if (request.method === "turn/start") return reply(request, { turn: { id: "turn-idle", status: "completed" } });
+  if (request.method !== "skills/list") return;
+  fs.appendFileSync(wire, "skills/list\\n");
+  if (${startupTimesOut}) return;
+  reply(request, { data: [{ cwd: request.params.cwds[0], skills: [
+    { name: "ready", path: ${JSON.stringify(skillPath)}, enabled: true }
+  ] }] });
+});
+`, { replyWithEmptySkills: false });
+    const calls = async () => (await readFile(wire, "utf8")).trimEnd().split("\n");
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const session = await new CodexAdapter().openSession({ entryPath, cwd, action: "new", environment: { homeDir } });
+    try {
+      if (!startupTimesOut) {
+        t.mock.timers.tick(5_001);
+        await session.status();
+        assert.deepEqual(await calls(), ["spawn", "skills/list", "skills/list"]);
+      }
+      assert.equal((await session.send("leave the thread idle")).complete, true);
+      const before = await calls();
+      for (const elapsed of [5_001, 15_000, 15_000]) {
+        t.mock.timers.tick(elapsed);
+        const statuses = await Promise.all([session.status(), session.status()]);
+        for (const status of statuses) {
+          assert.equal(status.state, "idle");
+          assert.deepEqual(status.availableCommands?.map(({ name }) => name), startupTimesOut ? [] : ["skill:ready"]);
+        }
+      }
+      assert.deepEqual(await calls(), startupTimesOut ? [...before, "spawn", "skills/list"] : before);
+
+      if (!startupTimesOut) {
+        await writeFile(join(homeDir, "config.toml"), "");
+        t.mock.timers.tick(15_000);
+        await Promise.all([session.status(), session.status()]);
+        t.mock.timers.tick(15_000);
+        await session.status();
+        assert.deepEqual(await calls(), [...before, "spawn", "skills/list"]);
+      }
+    } finally { await session.close(); }
+  });
+}

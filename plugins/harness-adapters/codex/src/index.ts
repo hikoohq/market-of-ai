@@ -62,7 +62,7 @@ import { appendCodexContextWindowArgs, buildCodexEnv, buildCodexMcp, codexContex
   hasOuterWriteBoundary, mountAssessmentSkills, syncCodexSkills } from "./launch.js";
 import { asRecord, asString, isActiveWriterError, spawnCodexAppServer, type AppServerConn } from "./app-server.js";
 import { CodexAppServerSession } from "./session.js";
-import { discoverCodexCommandSkills } from "./native-commands.js";
+import { discoverCodexCommandSkills, fingerprintCodexSkillInputs } from "./native-commands.js";
 import { readUsage } from "./usage.js";
 import { readCodexOfflineQuota, resolveCodexModelQuotaBuckets } from "./quota.js";
 import { readCodexAccountFingerprint } from "./auth-fingerprint.js";
@@ -562,6 +562,7 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
         throw unavailable("Codex app-server did not return a thread id.");
       }
       const commandSkills = restricted ? undefined : await discoverCodexCommandSkills(peer, launch.cwd);
+      const commandSkillsFingerprint = commandSkills && await fingerprintCodexSkillInputs(launch, commandSkills);
       if (!conn) {
         peer.close();
         await stopOwned(child).catch(() => {});
@@ -588,6 +589,7 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
         threadSettings,
         configuredMcpServers,
         commandSkills,
+        commandSkillsFingerprint,
         assessmentReply: options.assessmentWorkspace || options.omitTools,
         timeoutMs: options.timeoutMs,
         model: options.model,
