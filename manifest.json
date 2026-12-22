@@ -10,9 +10,9 @@
       "type": "group_template",
       "market_group": "people",
       "name": "Hikoo-纯后端研发组（8席）",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "owner_github": "official",
-      "summary": "Hikoo 8 席纯后端研发组：中肥鱼调度 + 大圣女架构（碳猫猫候补）+ 大肥鱼方向负责 + 大龙女纯后端 + 特大龙女多头/中圣女空头（猫猫候补）双路独立 CR + 双大肥鱼中立常识裁判；审裁 4 席原生无记忆，内置四层规则优先级与指挥链隔离。",
+      "summary": "Hikoo 8 席纯后端研发组：中肥鱼调度 + 大圣女架构（碳猫猫候补）+ 大肥鱼方向负责 + 大龙女纯后端 + 特大龙女多头/中圣女空头（猫猫候补）双路独立 CR + 双大肥鱼中立常识裁判；审裁 4 席原生无记忆，内置新消息防串台、首交反例证据与返修防扩围。",
       "categories": [
         "研发",
         "协作管理",
@@ -47,10 +47,10 @@
         "readme": "readme.md"
       },
       "path": "group-templates/hikoo-backend",
-      "commit_sha": "a2590ee654b7d8876cb52ef862573c2ea9672365",
-      "updated_at": "2026-12-22T12:39:33-05:00",
+      "commit_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+      "updated_at": "2026-12-22T12:55:39-05:00",
       "source": "official",
-      "content_sha256": "be4e1b6c5d09869e9236e9849c89fc34f2431648ca7ed43511e28d5b024c8b5c",
+      "content_sha256": "c057df76f647d8345fb9543d9029c95b1ee7d5be981fda6f052a158e7d719e2a",
       "dependency_lock": [
         {
           "id": "identity-templates/dragon-astra",
@@ -107,9 +107,9 @@
       "type": "group_template",
       "market_group": "people",
       "name": "Hikoo-双方向旗舰研发组（16席）",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "owner_github": "official",
-      "summary": "Hikoo 16 席双方向旗舰研发组（2 全局席 + 双轨独立 7 席闭环，可横向扩轨）：中肥鱼全局调度 + 大圣女全局架构（碳猫猫候补）+ 两轨各自专属前端负责、纯后端、三路审查（空头中圣女→猫猫）与双中立常识裁判；审裁 10 席原生无记忆绝不跨轨共用。",
+      "summary": "Hikoo 16 席双方向旗舰研发组（2 全局席 + 双轨独立 7 席闭环，可横向扩轨）：两轨各自专属前端负责、纯后端、三路审查（空头中圣女→猫猫）与双中立常识裁判；审裁 10 席原生无记忆绝不跨轨共用，统一各轨就绪→串行合流→联合回归→架构终验。",
       "categories": [
         "研发",
         "协作管理",
@@ -146,10 +146,10 @@
         "readme": "readme.md"
       },
       "path": "group-templates/hikoo-dual-track",
-      "commit_sha": "a2590ee654b7d8876cb52ef862573c2ea9672365",
-      "updated_at": "2026-12-22T12:39:33-05:00",
+      "commit_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+      "updated_at": "2026-12-22T12:55:39-05:00",
       "source": "official",
-      "content_sha256": "99aca68e8e976169795fc64db4938428908fcb1691019f8413f83ec1bd4bb47b",
+      "content_sha256": "e3881d80df9997a9b2fccc34d052ddc86d24a09a00af97be6a1f52ca3e099be7",
       "dependency_lock": [
         {
           "id": "identity-templates/dragon-astra",
@@ -212,9 +212,9 @@
       "type": "group_template",
       "market_group": "people",
       "name": "Hikoo-前端重构组（4席）",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "owner_github": "official",
-      "summary": "Hikoo 4 席前端重构组（无后端、免多空双审与双裁判）：中肥鱼调度 + 大圣女架构负责组件抽象与数据边界（碳猫猫候补）+ 猫猫前端负责落地样式交互与联调 + 氦猫猫原生无记忆黑盒样式审查；内置四层规则优先级、7 条用户心智红线与唯一真实联调实例。",
+      "summary": "Hikoo 4 席前端重构组（无后端、免多空双审与双裁判）：中肥鱼调度 + 大圣女架构（碳猫猫候补）+ 猫猫前端负责 + 氦猫猫原生无记忆黑盒样式审查；内置需改后端契约/运行时自动停项升级边界、首交反例证据与 7 条用户心智红线。",
       "categories": [
         "研发",
         "设计",
@@ -246,10 +246,10 @@
         "readme": "readme.md"
       },
       "path": "group-templates/hikoo-frontend-refactor",
-      "commit_sha": "a2590ee654b7d8876cb52ef862573c2ea9672365",
-      "updated_at": "2026-12-22T12:39:33-05:00",
+      "commit_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+      "updated_at": "2026-12-22T12:55:39-05:00",
       "source": "official",
-      "content_sha256": "c4dc0877566647d641aa3290abbc3de96682e87eb5760393f64bc989a7c3937e",
+      "content_sha256": "e3b1014b3475403831135d90aa626d5c9a17d14c2e81570ef0ef31beeb4a076f",
       "dependency_lock": [
         {
           "id": "identity-templates/neko",
@@ -288,9 +288,9 @@
       "type": "group_template",
       "market_group": "people",
       "name": "Hikoo-全能研发组（9席）",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "owner_github": "official",
-      "summary": "Hikoo 9 席全能研发组：中肥鱼调度 + 大圣女架构（碳猫猫候补）+ 猫猫方向负责与前端 + 大龙女纯后端 + 多头/空头（中圣女→猫猫）/样式三路独立审查 + 双大肥鱼中立常识裁判；审裁 5 席原生无记忆，内置四层规则优先级与指挥链隔离。",
+      "summary": "Hikoo 9 席全能研发组：中肥鱼调度 + 大圣女架构（碳猫猫候补）+ 猫猫方向负责与前端 + 大龙女纯后端 + 多头/空头（中圣女→猫猫）/样式三路独立审查 + 双大肥鱼中立常识裁判；审裁 5 席原生无记忆，内置四层规则、新消息防串台与返修防扩围。",
       "categories": [
         "研发",
         "协作管理",
@@ -327,10 +327,10 @@
         "readme": "readme.md"
       },
       "path": "group-templates/hikoo-fullstack",
-      "commit_sha": "a2590ee654b7d8876cb52ef862573c2ea9672365",
-      "updated_at": "2026-12-22T12:39:33-05:00",
+      "commit_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+      "updated_at": "2026-12-22T12:55:39-05:00",
       "source": "official",
-      "content_sha256": "34beeaf6cf57bcc866a78ec2009be68906d724374544cce3dd4ca1024046acee",
+      "content_sha256": "cc90c1d70ff23f8c05d2cfe5c5f905c27834b08975ffe8a4a5d44df831aab0c6",
       "dependency_lock": [
         {
           "id": "identity-templates/dragon-astra",
@@ -393,9 +393,9 @@
       "type": "group_template",
       "market_group": "people",
       "name": "Hikoo-轻量快修组（3席）",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "owner_github": "official",
-      "summary": "Hikoo 3 席轻量快修组（边界清晰的小型全栈改造、展示微调与单点 Bug）：大肥鱼负责边界定调与完工跨厂商 diff 审验 + 猫猫全栈直改自测 + 氦猫猫按需原生无记忆黑盒样式实拍（无前端改动不启动）；内置四层规则优先级与 7 条用户心智红线。",
+      "summary": "Hikoo 3 席轻量快修组（既定契约内小型全栈改造、展示微调与单点 Bug）：大肥鱼边界定调与跨厂商 diff 审验 + 猫猫全栈直改自测 + 氦猫猫按需无记忆黑盒样式实拍；内置权限/迁移/并发策略变更升级选组条件与首交证据要求。",
       "categories": [
         "研发",
         "协作管理",
@@ -424,10 +424,10 @@
         "readme": "readme.md"
       },
       "path": "group-templates/hikoo-light-quickfix",
-      "commit_sha": "a2590ee654b7d8876cb52ef862573c2ea9672365",
-      "updated_at": "2026-12-22T12:39:33-05:00",
+      "commit_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+      "updated_at": "2026-12-22T12:55:39-05:00",
       "source": "official",
-      "content_sha256": "116b920e504211b8ed77d53ab00f098234bedb17639c2eba1e302d91f81f2e73",
+      "content_sha256": "5a5acd55a5daf54c0b463802361c547e928f6fcad1eb710e1dbf47641b20d2c3",
       "dependency_lock": [
         {
           "id": "identity-templates/neko",
@@ -4019,11 +4019,139 @@
       "source": "official"
     },
     {
+      "id": "group-templates/hikoo-backend",
+      "version": "2.0.1",
+      "path": "group-templates/hikoo-backend",
+      "commit_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+      "content_sha256": "c057df76f647d8345fb9543d9029c95b1ee7d5be981fda6f052a158e7d719e2a",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/dragon-astra",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "b6174df7817e69817710602c7f39ba2a84c755c6da3c209d02b5f183e436b53c"
+        },
+        {
+          "id": "identity-templates/dragon-sol",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "d03a2cbc2ee4167e40a86a58b7060fc791ca5af05369575d403a8d96a9f267c7"
+        },
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.2",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc"
+        },
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.0",
+          "commit_sha": "bea0c1654606726029e0e5f8e9e4cd187f2b77c5",
+          "content_sha256": "ba793d05ac6662a991f297f6021d170a3da0d4ab486a568cabc534ef50693e83"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "fb8d9e1b218456aa47f78d8eac56ce37e7fe7d93b24cdf8872f0a065c927a241"
+        },
+        {
+          "id": "identity-templates/saintess-ag",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45"
+        },
+        {
+          "id": "identity-templates/whale-high",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "163cff7cbdbf7c1c6d1fa2efafe05329b5f0671249b00c8805e5516f69cf494d"
+        },
+        {
+          "id": "identity-templates/whale-max",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
       "id": "group-templates/hikoo-dual-track",
       "version": "1.0.0",
       "path": "group-templates/hikoo-dual-track",
       "commit_sha": "a2590ee654b7d8876cb52ef862573c2ea9672365",
       "content_sha256": "99aca68e8e976169795fc64db4938428908fcb1691019f8413f83ec1bd4bb47b",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/dragon-astra",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "b6174df7817e69817710602c7f39ba2a84c755c6da3c209d02b5f183e436b53c"
+        },
+        {
+          "id": "identity-templates/dragon-sol",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "d03a2cbc2ee4167e40a86a58b7060fc791ca5af05369575d403a8d96a9f267c7"
+        },
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.2",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc"
+        },
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.0",
+          "commit_sha": "bea0c1654606726029e0e5f8e9e4cd187f2b77c5",
+          "content_sha256": "ba793d05ac6662a991f297f6021d170a3da0d4ab486a568cabc534ef50693e83"
+        },
+        {
+          "id": "identity-templates/neko-high",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "ffe55153ff8dcf5e6c02b0509746f178f898b0ea8065123f25ad0098bb858ceb"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "fb8d9e1b218456aa47f78d8eac56ce37e7fe7d93b24cdf8872f0a065c927a241"
+        },
+        {
+          "id": "identity-templates/saintess-ag",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45"
+        },
+        {
+          "id": "identity-templates/whale-high",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "163cff7cbdbf7c1c6d1fa2efafe05329b5f0671249b00c8805e5516f69cf494d"
+        },
+        {
+          "id": "identity-templates/whale-max",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
+      "id": "group-templates/hikoo-dual-track",
+      "version": "1.0.1",
+      "path": "group-templates/hikoo-dual-track",
+      "commit_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+      "content_sha256": "e3881d80df9997a9b2fccc34d052ddc86d24a09a00af97be6a1f52ca3e099be7",
       "dependency_lock": [
         {
           "id": "identity-templates/dragon-astra",
@@ -4177,6 +4305,49 @@
       "path": "group-templates/hikoo-frontend-refactor",
       "commit_sha": "a2590ee654b7d8876cb52ef862573c2ea9672365",
       "content_sha256": "c4dc0877566647d641aa3290abbc3de96682e87eb5760393f64bc989a7c3937e",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.2",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc"
+        },
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.0",
+          "commit_sha": "bea0c1654606726029e0e5f8e9e4cd187f2b77c5",
+          "content_sha256": "ba793d05ac6662a991f297f6021d170a3da0d4ab486a568cabc534ef50693e83"
+        },
+        {
+          "id": "identity-templates/neko-high",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "ffe55153ff8dcf5e6c02b0509746f178f898b0ea8065123f25ad0098bb858ceb"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "fb8d9e1b218456aa47f78d8eac56ce37e7fe7d93b24cdf8872f0a065c927a241"
+        },
+        {
+          "id": "identity-templates/whale-high",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "163cff7cbdbf7c1c6d1fa2efafe05329b5f0671249b00c8805e5516f69cf494d"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
+      "id": "group-templates/hikoo-frontend-refactor",
+      "version": "2.0.1",
+      "path": "group-templates/hikoo-frontend-refactor",
+      "commit_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+      "content_sha256": "e3b1014b3475403831135d90aa626d5c9a17d14c2e81570ef0ef31beeb4a076f",
       "dependency_lock": [
         {
           "id": "identity-templates/neko",
@@ -4416,6 +4587,73 @@
       "source": "official"
     },
     {
+      "id": "group-templates/hikoo-fullstack",
+      "version": "2.0.1",
+      "path": "group-templates/hikoo-fullstack",
+      "commit_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+      "content_sha256": "cc90c1d70ff23f8c05d2cfe5c5f905c27834b08975ffe8a4a5d44df831aab0c6",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/dragon-astra",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "b6174df7817e69817710602c7f39ba2a84c755c6da3c209d02b5f183e436b53c"
+        },
+        {
+          "id": "identity-templates/dragon-sol",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "d03a2cbc2ee4167e40a86a58b7060fc791ca5af05369575d403a8d96a9f267c7"
+        },
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.2",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc"
+        },
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.0",
+          "commit_sha": "bea0c1654606726029e0e5f8e9e4cd187f2b77c5",
+          "content_sha256": "ba793d05ac6662a991f297f6021d170a3da0d4ab486a568cabc534ef50693e83"
+        },
+        {
+          "id": "identity-templates/neko-high",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "ffe55153ff8dcf5e6c02b0509746f178f898b0ea8065123f25ad0098bb858ceb"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.1",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "fb8d9e1b218456aa47f78d8eac56ce37e7fe7d93b24cdf8872f0a065c927a241"
+        },
+        {
+          "id": "identity-templates/saintess-ag",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45"
+        },
+        {
+          "id": "identity-templates/whale-high",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "163cff7cbdbf7c1c6d1fa2efafe05329b5f0671249b00c8805e5516f69cf494d"
+        },
+        {
+          "id": "identity-templates/whale-max",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
       "id": "group-templates/hikoo-light-quickfix",
       "version": "1.0.0",
       "path": "group-templates/hikoo-light-quickfix",
@@ -4483,6 +4721,37 @@
       "path": "group-templates/hikoo-light-quickfix",
       "commit_sha": "a2590ee654b7d8876cb52ef862573c2ea9672365",
       "content_sha256": "116b920e504211b8ed77d53ab00f098234bedb17639c2eba1e302d91f81f2e73",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.2",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "8c8890e583b2b299d1963b9e7df5150dd6af2c60116289507cfe65a6c2136bbc"
+        },
+        {
+          "id": "identity-templates/neko-high",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "ffe55153ff8dcf5e6c02b0509746f178f898b0ea8065123f25ad0098bb858ceb"
+        },
+        {
+          "id": "identity-templates/whale-max",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
+      "id": "group-templates/hikoo-light-quickfix",
+      "version": "2.0.1",
+      "path": "group-templates/hikoo-light-quickfix",
+      "commit_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+      "content_sha256": "5a5acd55a5daf54c0b463802361c547e928f6fcad1eb710e1dbf47641b20d2c3",
       "dependency_lock": [
         {
           "id": "identity-templates/neko",
@@ -7574,7 +7843,7 @@
     }
   ],
   "rollbacks": [],
-  "catalog_revision": 12,
-  "head_sha": "a2590ee654b7d8876cb52ef862573c2ea9672365",
-  "generated_at": "2026-12-22T12:39:33-05:00"
+  "catalog_revision": 13,
+  "head_sha": "11ac96b301e3f7147597a7344a60132943ac95f0",
+  "generated_at": "2026-12-22T12:55:39-05:00"
 }
