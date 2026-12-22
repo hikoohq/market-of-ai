@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-openhands-cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "AI的密径 · AI Passage — OpenHands CLI (openhands) ACP harness adapter plugin.",
   "license": "Apache-2.0",
   "type": "module",

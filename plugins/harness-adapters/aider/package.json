@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-aider",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "AI的密径 · AI Passage — Aider open-source CLI (aider) harness adapter plugin.",
   "license": "Apache-2.0",
   "type": "module",

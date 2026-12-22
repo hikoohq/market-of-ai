@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "vortex.adapter.aider",
   "name": "Aider Adapter",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Harness adapter plugin for Aider open-source CLI (aider) with OpenAI/Anthropic gateway and chat-history session support.",
   "kind": "harness-adapter",
   "capabilities": [
@@ -50,7 +50,10 @@
     "kind": "cli",
     "loginSharing": "relogin",
     "capabilities": {
-      "permissionModes": ["read-only", "full-access"],
+      "permissionModes": [
+        "read-only",
+        "full-access"
+      ],
       "releaseTier": "beta",
       "detect": true,
       "launch": true,
@@ -58,13 +61,51 @@
       "interrupt": true,
       "history": true,
       "nativeCommands": [
-        { "name": "ask", "description": "询问代码库问题，不编辑文件", "argHint": "问题", "dispatch": "prompt", "source": "builtin" },
-        { "name": "code", "description": "以代码编辑模式处理单次请求", "argHint": "修改要求", "dispatch": "prompt", "source": "builtin" },
-        { "name": "architect", "description": "以架构模式处理单次请求", "argHint": "设计问题", "dispatch": "prompt", "source": "builtin" },
-        { "name": "help", "description": "查看 Aider 命令或询问用法", "dispatch": "prompt", "source": "builtin" },
-        { "name": "ls", "description": "列出仓库文件和当前输入中的文件", "dispatch": "prompt", "source": "builtin" },
-        { "name": "map", "description": "查看当前仓库的代码结构图", "dispatch": "prompt", "source": "builtin" },
-        { "name": "tokens", "description": "查看当前上下文的 token 占用估算", "dispatch": "prompt", "source": "builtin" }
+        {
+          "name": "ask",
+          "description": "询问代码库问题，不编辑文件",
+          "argHint": "问题",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "code",
+          "description": "以代码编辑模式处理单次请求",
+          "argHint": "修改要求",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "architect",
+          "description": "以架构模式处理单次请求",
+          "argHint": "设计问题",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "help",
+          "description": "查看 Aider 命令或询问用法",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "ls",
+          "description": "列出仓库文件和当前输入中的文件",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "map",
+          "description": "查看当前仓库的代码结构图",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "tokens",
+          "description": "查看当前上下文的 token 占用估算",
+          "dispatch": "prompt",
+          "source": "builtin"
+        }
       ],
       "mcp": false,
       "skills": true,

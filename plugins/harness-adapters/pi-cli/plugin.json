@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "vortex.adapter.pi-cli",
   "name": "Pi Coding Agent Adapter",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Harness adapter plugin for Pi Coding Agent (@mariozechner/pi-coding-agent) via --mode rpc with native steer and 3-protocol gateway support.",
   "kind": "harness-adapter",
   "capabilities": [
@@ -56,7 +56,9 @@
     "kind": "cli",
     "loginSharing": "relogin",
     "capabilities": {
-      "permissionModes": ["read-only"],
+      "permissionModes": [
+        "read-only"
+      ],
       "releaseTier": "ga",
       "detect": true,
       "launch": true,
@@ -64,7 +66,13 @@
       "interrupt": true,
       "history": true,
       "nativeCommands": [
-        { "name": "compact", "description": "压缩当前 Pi 会话", "argHint": "压缩提示", "dispatch": "rpc", "source": "builtin" }
+        {
+          "name": "compact",
+          "description": "压缩当前 Pi 会话",
+          "argHint": "压缩提示",
+          "dispatch": "rpc",
+          "source": "builtin"
+        }
       ],
       "mcp": true,
       "skills": true,

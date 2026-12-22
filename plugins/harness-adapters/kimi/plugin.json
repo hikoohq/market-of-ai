@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "vortex.adapter.kimi",
   "name": "Kimi Adapter",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Harness adapter plugin for Kimi Code CLI (ACP) and Kimi Desktop bundled daimon.",
   "kind": "harness-adapter",
   "capabilities": [
@@ -59,7 +59,10 @@
     "kind": "cli",
     "loginSharing": "link",
     "capabilities": {
-      "permissionModes": ["read-only", "full-access"],
+      "permissionModes": [
+        "read-only",
+        "full-access"
+      ],
       "releaseTier": "ga",
       "detect": true,
       "launch": true,
@@ -85,9 +88,13 @@
       "openTui": true,
       "tuiResume": true,
       "openDesktop": true,
-      "openDesktopPlatforms": ["darwin"],
+      "openDesktopPlatforms": [
+        "darwin"
+      ],
       "openDesktopDirectory": false,
-      "recoveryActions": ["reopen-desktop"]
+      "recoveryActions": [
+        "reopen-desktop"
+      ]
     }
   }
 }

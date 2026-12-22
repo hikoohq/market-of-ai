@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "vortex.adapter.minimax-code",
   "name": "MiniMax Code Adapter",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Harness adapter plugin for MiniMax Code CLI via ACP stdio.",
   "kind": "harness-adapter",
   "capabilities": [
@@ -57,7 +57,10 @@
     "kind": "cli",
     "loginSharing": "relogin",
     "capabilities": {
-      "permissionModes": ["read-only", "full-access"],
+      "permissionModes": [
+        "read-only",
+        "full-access"
+      ],
       "releaseTier": "ga",
       "detect": true,
       "launch": true,

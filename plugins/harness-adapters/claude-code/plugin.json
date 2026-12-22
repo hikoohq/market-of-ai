@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "vortex.adapter.claude-code",
   "name": "Claude Code Adapter",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "description": "Harness adapter plugin for Claude Desktop / Claude Code CLI via stream-json.",
   "kind": "harness-adapter",
   "capabilities": [
@@ -68,12 +68,42 @@
       "steer": true,
       "history": true,
       "nativeCommands": [
-        { "name": "compact", "description": "压缩当前 Claude Code 会话", "dispatch": "prompt", "source": "builtin" },
-        { "name": "context", "description": "查看当前会话的上下文占用", "dispatch": "prompt", "source": "builtin" },
-        { "name": "cost", "description": "查看 Claude Code 会话费用与用量", "dispatch": "prompt", "source": "builtin" },
-        { "name": "init", "description": "初始化项目的 CLAUDE.md 指引", "dispatch": "prompt", "source": "builtin" },
-        { "name": "review", "description": "审查当前改动或指定的拉取请求", "dispatch": "prompt", "source": "builtin" },
-        { "name": "security-review", "description": "检查当前分支改动中的安全问题", "dispatch": "prompt", "source": "builtin" }
+        {
+          "name": "compact",
+          "description": "压缩当前 Claude Code 会话",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "context",
+          "description": "查看当前会话的上下文占用",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "cost",
+          "description": "查看 Claude Code 会话费用与用量",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "init",
+          "description": "初始化项目的 CLAUDE.md 指引",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "review",
+          "description": "审查当前改动或指定的拉取请求",
+          "dispatch": "prompt",
+          "source": "builtin"
+        },
+        {
+          "name": "security-review",
+          "description": "检查当前分支改动中的安全问题",
+          "dispatch": "prompt",
+          "source": "builtin"
+        }
       ],
       "mcp": true,
       "skills": true,

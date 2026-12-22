@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-dsh",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "AI的密径 · AI Passage — DeepSeek Harness (dsh) adapter plugin (ACP stdio).",
   "license": "Apache-2.0",
   "type": "module",

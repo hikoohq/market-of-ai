@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-minimax-code",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "AI的密径 · AI Passage — MiniMax Code ACP harness adapter plugin.",
   "license": "Apache-2.0",
   "type": "module",

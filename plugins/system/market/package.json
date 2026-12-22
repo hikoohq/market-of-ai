@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-plugins/market-plugin",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "AI 市集 · Market of AI",
   "license": "Apache-2.0",
   "type": "module",

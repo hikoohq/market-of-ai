@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "vortex.adapter.cursor-cli",
   "name": "Cursor Agent CLI Adapter",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Harness adapter plugin for Cursor Agent CLI (cursor-agent / agent) via ACP stdio.",
   "kind": "harness-adapter",
   "capabilities": [
@@ -56,7 +56,11 @@
     "kind": "cli",
     "loginSharing": "relogin",
     "capabilities": {
-      "permissionModes": ["read-only", "edits", "full-access"],
+      "permissionModes": [
+        "read-only",
+        "edits",
+        "full-access"
+      ],
       "releaseTier": "ga",
       "detect": true,
       "launch": true,

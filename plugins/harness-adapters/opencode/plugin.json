@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "vortex.adapter.opencode",
   "name": "OpenCode CLI Adapter",
-  "version": "0.2.24",
+  "version": "0.2.25",
   "description": "Harness adapter plugin for OpenCode CLI via v1 HTTP and v2 ACP.",
   "kind": "harness-adapter",
   "capabilities": [
@@ -59,7 +59,11 @@
     "kind": "cli",
     "loginSharing": "link",
     "capabilities": {
-      "permissionModes": ["read-only", "edits", "full-access"],
+      "permissionModes": [
+        "read-only",
+        "edits",
+        "full-access"
+      ],
       "releaseTier": "ga",
       "nativeCommands": [
         {

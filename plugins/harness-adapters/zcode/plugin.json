@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "vortex.adapter.zcode",
   "name": "ZCode Adapter",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "Harness adapter plugin for ZCode CLI and ZCode Desktop bundled app-server.",
   "kind": "harness-adapter",
   "capabilities": [
@@ -59,7 +59,10 @@
     "kind": "cli",
     "loginSharing": "link",
     "capabilities": {
-      "permissionModes": ["read-only", "full-access"],
+      "permissionModes": [
+        "read-only",
+        "full-access"
+      ],
       "releaseTier": "ga",
       "detect": true,
       "launch": true,
@@ -92,9 +95,13 @@
       "openTui": true,
       "tuiResume": false,
       "openDesktop": true,
-      "openDesktopPlatforms": ["darwin"],
+      "openDesktopPlatforms": [
+        "darwin"
+      ],
       "openDesktopDirectory": false,
-      "recoveryActions": ["reopen-desktop"]
+      "recoveryActions": [
+        "reopen-desktop"
+      ]
     }
   }
 }
