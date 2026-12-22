@@ -3,16 +3,16 @@
   "id": "identity-templates/neko-carbon",
   "type": "identity_template",
   "market_group": "people",
-  "name": "猫猫（Carbon）",
-  "version": "1.0.0",
+  "name": "碳猫猫",
+  "version": "1.0.1",
   "owner_github": "official",
-  "summary": "Gemini 4 Carbon (High) · 猫猫（Carbon），纯人物基础身份（不绑岗位职责与技能），适合担任架构师跨厂商候补或高性价比研发席位。",
+  "summary": "Gemini 4 Carbon (High) · 碳猫猫，纯人物基础身份（不绑岗位职责与技能），适合担任架构师跨厂商候补或高性价比研发席位。",
   "categories": [
     "研发",
     "架构"
   ],
   "tags": [
-    "猫猫",
+    "碳猫猫",
     "Gemini",
     "纯人物身份"
   ],

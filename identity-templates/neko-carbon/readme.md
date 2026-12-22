@@ -1,6 +1,6 @@
-# 猫猫（Carbon）
+# 碳猫猫
 
-Gemini 4 Carbon (High) · 猫猫（Carbon），纯人物基础身份（不绑岗位职责与技能），适合担任架构师跨厂商候补或高性价比研发席位。
+Gemini 4 Carbon (High) · 碳猫猫，纯人物基础身份（不绑岗位职责与技能），适合担任架构师跨厂商候补或高性价比研发席位。
 
 - **推荐底座**：`antigravity-cli`
 - **推荐模型**：`gemini-4-carbon`

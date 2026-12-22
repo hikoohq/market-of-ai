@@ -1,14 +1,14 @@
 {
   "specVersion": "1",
   "id": "neko-carbon",
-  "name": "猫猫（Carbon）",
-  "description": "Gemini 4 Carbon (High) · 猫猫（Carbon），纯人物基础身份（不绑岗位职责与技能），适合担任架构师跨厂商候补或高性价比研发席位。",
+  "name": "碳猫猫",
+  "description": "Gemini 4 Carbon (High) · 碳猫猫，纯人物基础身份（不绑岗位职责与技能），适合担任架构师跨厂商候补或高性价比研发席位。",
   "categories": [
     "研发",
     "架构"
   ],
   "tags": [
-    "猫猫",
+    "碳猫猫",
     "Gemini",
     "纯人物身份"
   ],
