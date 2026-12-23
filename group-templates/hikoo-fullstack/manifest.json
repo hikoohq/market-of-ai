@@ -4,7 +4,7 @@
   "type": "group_template",
   "market_group": "people",
   "name": "Hikoo-全能研发组（9席）",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "owner_github": "official",
   "summary": "Hikoo 9 席全能研发组：中肥鱼调度 + 大圣女架构（碳猫猫候补）+ 猫猫方向负责与前端 + 大龙女纯后端 + 多头/空头（中圣女→猫猫）/样式三路独立审查 + 双大肥鱼中立常识裁判；审裁 5 席原生无记忆，内置四层规则、新消息防串台与返修防扩围。",
   "categories": [
