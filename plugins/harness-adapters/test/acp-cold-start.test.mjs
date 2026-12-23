@@ -64,6 +64,11 @@ async function launchFixture(t, scenario, withSkill = false) {
     on("resume", () => scenario === "resume-timeout" ? hang() : response);
     on("new", () => {
       if (scenario === "auth-error") throw failedPrecondition("Fixture needs login.");
+      if (scenario === "observed-session" && !previous) {
+        peer.notify("session/update", { sessionId: response.sessionId,
+          update: { sessionUpdate: "available_commands_update", availableCommands: [] } });
+        return hang();
+      }
       if (scenario === "cleanup-error" && !previous) {
         unlinkSync(resource);
         mkdirSync(resource);
@@ -143,6 +148,25 @@ for (const name of ["antigravity-cli", "dsh", "kimi", "minimax-code", "opencode"
     assert.deepEqual(calls.filter(([method]) => methods.includes(method)), methods.map(method => [method, timeoutMs]));
   });
 }
+
+test("DSh skips retry when the timed-out session/new has already emitted a session update", { timeout: 10_000 }, async t => {
+  const { options, attempts } = await launchFixture(t, "observed-session");
+  const calls = recordCalls(t, "session/new", 1);
+  const adapter = await createAdapter("dsh");
+  await assert.rejects(async () => {
+    const session = await adapter.openSession(options);
+    await session.close();
+  }, error => {
+    assert.equal(error.code, "TIMEOUT");
+    assert.equal(error.details.code, "ACP_SESSION_OPEN_TIMEOUT");
+    assert.equal(error.details.method, "session/new");
+    assert.equal(error.details.sessionObserved, true);
+    assert.equal(error.details.retryable, false);
+    return true;
+  });
+  assert.deepEqual(calls.filter(([method]) => method === "session/new"), [["session/new", 60_000]]);
+  assert.equal((await attempts()).length, 1);
+});
 
 test("DSh reports pre-stop diagnostics and skips retry after patch cleanup fails", { timeout: 10_000 }, async t => {
   const { options, attempts } = await launchFixture(t, "cleanup-error", true);
