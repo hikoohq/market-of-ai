@@ -4,7 +4,7 @@
   "type": "group_template",
   "market_group": "people",
   "name": "Hikoo-纯后端研发组（8席）",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "owner_github": "official",
   "summary": "Hikoo 8 席纯后端研发组：中肥鱼调度 + 大圣女架构（碳猫猫候补）+ 大肥鱼方向负责 + 大龙女纯后端 + 特大龙女多头/中圣女空头（猫猫候补）双路独立 CR + 双大肥鱼中立常识裁判；审裁 4 席原生无记忆，内置新消息防串台、首交反例证据与返修防扩围。",
   "categories": [
