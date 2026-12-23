@@ -196,10 +196,30 @@ async function readTail(file: FileHandle, nowMs: number, switchedAtMs: number): 
 
 function quotaReadRejection(error: unknown): HarnessQuotaUpdate | null {
   const response = asRecord(error);
-  const hasStatus = [response, asRecord(response?.details)].some(row => row?.status === 429 || row?.statusCode === 429);
-  const message = asString(response?.message) ?? "";
+  const details = asRecord(response?.details);
+  const data = asRecord(response?.data);
+  const rows = [response, details, data];
+  const hasStatus = (code: number) => rows.some(row => row?.status === code || row?.statusCode === code);
+  const message = [
+    asString(response?.message),
+    asString(details?.message),
+    asString(details?.code),
+    asString(data?.message),
+    asString(data?.code),
+  ].filter((part): part is string => Boolean(part)).join(" ");
+  const authRejected = hasStatus(401)
+    || /(?:^|[\s:({["'])(?:401\b|token_expired\b|invalid_token\b|unauthorized\b|authentication\s+token\s+(?:has\s+|is\s+)?expired\b|not\s+logged\s+in\b|login\s+required\b|authentication\s+required\b)/i.test(message);
+  if (authRejected) {
+    return {
+      state: "unknown",
+      source: "adapter-query",
+      checkedAt: new Date().toISOString(),
+      errorKind: "auth",
+      message: "Authentication token expired. Please sign in again.",
+    };
+  }
   const rateLimited = /^429(?=$|\s*[:{])|^rate limit$|\b(?:too many requests|rate[ _-]limit(?:ed|[ _-](?:exceeded|reached|error))|(?:HTTP(?:\/[\d.]+)?|status(?: code)?|(?:API )?error)[: ]+429)\b/i;
-  if (!hasStatus && !rateLimited.test(message)) return null;
+  if (!hasStatus(429) && !rateLimited.test(message)) return null;
   return { state: "exhausted", source: "runtime-error", checkedAt: new Date().toISOString(), message: "Rate limited" };
 }
 

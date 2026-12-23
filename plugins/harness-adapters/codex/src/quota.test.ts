@@ -313,6 +313,37 @@ test("Codex manual quota times out and reaps its app-server process", async t =>
   assert.throws(() => process.kill(start.pid, 0), { code: "ESRCH" });
 });
 
+test("Codex manual quota refresh reports deterministic auth error on 401 token_expired without falling back to stale rollout", async t => {
+  const root = await temporary(t);
+  const auth = join(root, "auth.json");
+  await writeFile(auth, quotaAuth);
+  await utimes(auth, 0, 0);
+  const sessions = join(root, "sessions");
+  await mkdir(sessions);
+  const rolloutPath = join(sessions, "rollout-fixture.jsonl");
+  await writeFile(rolloutPath, JSON.stringify({
+    payload: { type: "token_count", rate_limits: { primary: { used_percent: 63 } } },
+  }));
+  const staleAt = new Date("2026-01-01T00:00:00.000Z");
+  await utimes(rolloutPath, staleAt, staleAt);
+  const environment = { configDir: root };
+  const fingerprint = await new CodexAdapter().readAccountFingerprint({ environment });
+  assert.ok(fingerprint);
+  const { entryPath, events } = await quotaServer(root, `
+send({ id: request.id, error: { code: -32603, message: "unexpected status 401 Unauthorized: Provided authentication token is expired. (token_expired)" } });`);
+
+  const quota = await readCodexOfflineQuota({ manual: true, entryPath, environment });
+  assert.equal(quota?.state, "unknown");
+  assert.equal(quota?.source, "adapter-query");
+  assert.equal(quota?.errorKind, "auth");
+  assert.equal(quota?.stale, undefined);
+  assert.equal(quota?.windows, undefined);
+  assert.equal(quota?.accountFingerprint, fingerprint);
+  assert.ok(quota?.checkedAt && quota.checkedAt !== staleAt.toISOString());
+  const requests = (await events()).filter(event => "method" in event);
+  assert.deepEqual(requests.map(event => event.method), ["initialize", "initialized", "account/rateLimits/read"]);
+});
+
 test("Codex returns fingerprinted exhaustion for a rate-limited manual query", async t => {
   const root = await temporary(t);
   await writeFile(join(root, "auth.json"), quotaAuth);
