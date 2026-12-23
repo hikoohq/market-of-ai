@@ -1,11 +1,105 @@
 import * as assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { createAiderAdapter, isSupportedAiderHelp, isSupportedAiderVersion, parseAiderModels, parseAiderVersion } from "./index.js";
+
+async function nativeMember(t: TestContext) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "aider-member-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, "home"), harnessDir = join(root, "member"), cwd = join(root, "workspace");
+  await Promise.all([home, harnessDir, cwd].map(path => mkdir(path)));
+  const originalHome = process.env.HOME, originalProfile = process.env.USERPROFILE;
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  t.after(() => {
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalProfile;
+  });
+  const adapter = createAiderAdapter();
+  const installation = { targetId: adapter.targetId, displayName: adapter.displayName, kind: adapter.kind,
+    entryPath: process.execPath, available: true, version: "0.85.2" };
+  const { environment } = await adapter.resolveLocation({ installation, harnessDir });
+  return { root, home, harnessDir, cwd, adapter, environment, sessions: join(harnessDir, ".aider", "hikoo-sessions") };
+}
+
+test("native Aider keeps the login HOME and resumes the existing member history in both launch paths", async t => {
+  const f = await nativeMember(t);
+  assert.equal(f.environment.homeDir, f.home);
+  assert.deepEqual(await f.adapter.loginStatus({ environment: f.environment }), { state: "unknown" });
+  await writeFile(join(f.home, ".env"), "OPENAI_API_KEY=fixture\n");
+  assert.deepEqual(await f.adapter.loginStatus({ environment: f.environment }), { state: "logged-in" });
+  const nativeSessionId = "previous";
+  const history = join(f.sessions, nativeSessionId + ".md");
+  const existing = "Pre-upgrade conversation\n";
+  await mkdir(f.sessions, { recursive: true });
+  await writeFile(history, existing);
+  const options = { entryPath: process.execPath, cwd: f.cwd, action: "resume" as const, nativeSessionId, environment: f.environment };
+  const prepared = await f.adapter.prepareTuiLaunch({ options });
+  t.after(() => prepared.cleanup?.());
+  assert.equal(prepared.env.HOME, f.home);
+  assert.equal(prepared.args[prepared.args.indexOf("--chat-history-file") + 1], history);
+  assert.ok(prepared.args.includes("--restore-chat-history"));
+  const resumed = await f.adapter.openSession(options);
+  t.after(() => resumed.close());
+  assert.equal(await resumed.fileSize?.(), Buffer.byteLength(existing));
+  assert.equal(await readFile(history, "utf8"), existing);
+});
+
+test("a first native Aider turn and resume write history inside the controlled member directory", {
+  skip: process.platform === "win32",
+}, async t => {
+  const f = await nativeMember(t);
+  await assert.rejects(lstat(join(f.home, ".aider")), { code: "ENOENT" });
+  const wrapper = join(f.root, "sandbox-fixture"), entryPath = join(f.root, "aider-fixture");
+  const seatbelt = "/usr/bin/sandbox-exec";
+  const allowed = `(version 1)(allow default)(deny file-write*)(allow file-write* (subpath ${JSON.stringify(f.harnessDir)}) (literal "/dev/null"))`;
+  const kernel = process.platform === "darwin" && spawnSync(seatbelt, ["-p", "(version 1)(allow default)", "/usr/bin/true"]).status === 0;
+  const command = kernel ? `[${JSON.stringify(seatbelt)}, "-p", ${JSON.stringify(allowed)}, ...process.argv.slice(2)]` : "process.argv.slice(2)";
+  await writeFile(wrapper, `#!${process.execPath}
+const assert = require("node:assert/strict");
+const path = require("node:path");
+assert.equal(process.env.HIKOO_SANDBOX_EXEC, undefined);
+const [program, ...args] = ${command};
+const file = args[args.indexOf("--chat-history-file") + 1];
+const relative = path.relative(${JSON.stringify(f.harnessDir)}, file);
+assert.ok(relative && !relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative), file);
+const child = require("node:child_process").spawnSync(program, args, { stdio: "inherit" });
+process.exitCode = child.status ?? 1;
+`, { mode: 0o700 });
+  await writeFile(entryPath, `#!${process.execPath}
+const args = process.argv.slice(2);
+const message = args[args.indexOf("--message") + 1];
+require("node:fs").appendFileSync(args[args.indexOf("--chat-history-file") + 1], message + "\\n");
+console.log(args.includes("--restore-chat-history") ? "resumed" : "new");
+`, { mode: 0o700 });
+  t.diagnostic(kernel ? "Seatbelt enforced the member write boundary" : "A launcher fixture enforced the member history path");
+  const environment = { ...f.environment, env: { ...f.environment.env, HIKOO_SANDBOX_EXEC: wrapper } };
+  const options = { entryPath, cwd: f.cwd, environment };
+  const first = await f.adapter.openSession({ ...options, action: "new" });
+  t.after(() => first.close());
+  const newTurn = await first.send("First turn");
+  assert.equal(newTurn.complete, true, newTurn.text);
+  assert.equal(newTurn.text, "new");
+  const nativeSessionId = first.nativeSessionId;
+  assert.ok(nativeSessionId);
+  const history = join(f.sessions, nativeSessionId + ".md");
+  assert.equal(await readFile(history, "utf8"), "First turn\n");
+  await first.close();
+  const resumed = await f.adapter.openSession({ ...options, action: "resume", nativeSessionId });
+  t.after(() => resumed.close());
+  const secondTurn = await resumed.send("Second turn");
+  assert.equal(secondTurn.complete, true, secondTurn.text);
+  assert.equal(secondTurn.text, "resumed");
+  assert.equal(await readFile(history, "utf8"), "First turn\nSecond turn\n");
+  await assert.rejects(lstat(join(f.home, ".aider", "hikoo-sessions")), { code: "ENOENT" });
+});
 
 test("Aider hands one-shot commands to --message without losing first-turn instructions", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "aider-command-"));

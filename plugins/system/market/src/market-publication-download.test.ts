@@ -6,8 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { isVortexError, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { hash } from '@hikoo-plugins/system-shared';
 import { emptyPublicationDirectory, stagePublicationDownload } from './market-publication-download.js';
-import { publicationDownloadWorker } from './market-publication-download-worker.js';
-import { instrumentPublicationWorker, writeIntakeResponseFixture } from './testing/publication.js';
+import { withoutPosixOwnership, writeIntakeResponseFixture } from './testing/publication.js';
 import { MarketSkillPublication } from './market-skill-publication.js';
 
 async function selection(directory: string) {
@@ -89,10 +88,7 @@ test('the last check before the author GET covers the directory, its parent and 
 
 test('download commits into a selected directory without POSIX ownership APIs', async t => {
   const root = await temporaryHome(t);
-  instrumentPublicationWorker(t, publicationDownloadWorker, `
-    Object.defineProperty(process, 'getuid', { value: undefined });
-    Object.defineProperty(process, 'platform', { value: 'win32' });
-  `);
+  withoutPosixOwnership(t);
   const target = await emptyPublicationDirectory(await selection(root));
   const staged = await stagePublicationDownload(target, {
     directories: ['payload'], files: [{ path: 'payload/notes.txt', bytes: Buffer.from('private content'), mode: 0o644 }],

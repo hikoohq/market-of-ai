@@ -130,6 +130,11 @@ function aiderEnv(environment?: HarnessEnvironmentSpec): Record<string, string> 
   });
 }
 
+function aiderSessionsDirectory(home: string, environment?: HarnessEnvironmentSpec): string {
+  const dataDir = resolve(environment?.dataDir ?? home);
+  return join(dataDir === home ? join(home, ".aider") : dataDir, "hikoo-sessions");
+}
+
 function qualifyAiderModel(model: string, protocol: "openai-chat" | "anthropic-messages"): string {
   if (model.includes("/")) return model;
   return protocol === "anthropic-messages" ? `anthropic/${model}` : `openai/${model}`;
@@ -347,13 +352,15 @@ export class AiderAdapter implements HarnessAdapter {
     const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
     const isolated = profile !== undefined;
     const homeDir = resolve(profile ?? homedir());
+    const sessionRoot = resolve(identityProfileDir ?? harnessDir ?? homedir());
     const tempDir = isolated ? join(homeDir, "tmp") : undefined;
     return {
       nativeDir: nativeAiderDir(),
       environment: {
         homeDir,
         configDir: isolated ? homeDir : nativeAiderDir(),
-        ...(isolated ? { dataDir: homeDir, tempDir } : {}),
+        dataDir: isolated ? homeDir : join(sessionRoot, ".aider"),
+        ...(tempDir ? { tempDir } : {}),
         env: { HOME: homeDir, ...(tempDir ? { TMPDIR: tempDir } : {}) },
       },
     };
@@ -471,7 +478,7 @@ export class AiderAdapter implements HarnessAdapter {
     const { options } = prepareOptions;
     const { env, args: launchArgs } = await this.prepareLaunch(options);
     const args = launchArgs.filter(arg => arg !== "--no-pretty");
-    const sessionsDir = join(env.HOME, ".aider", "hikoo-sessions");
+    const sessionsDir = aiderSessionsDirectory(env.HOME, options.environment);
     const nativeSessionId = options.nativeSessionId?.trim().replace(/[^A-Za-z0-9._-]/g, "_") ?? `aider-${randomUUID()}`;
     args.push("--chat-history-file", join(sessionsDir, nativeSessionId + ".md"));
     if (options.nativeSessionId) args.push("--restore-chat-history");
@@ -480,7 +487,7 @@ export class AiderAdapter implements HarnessAdapter {
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
     const plan = unwrapWorkspaceSandboxPlan(await this.prepareLaunch(options));
-    const sessionsDir = join(plan.env.HOME, ".aider", "hikoo-sessions");
+    const sessionsDir = aiderSessionsDirectory(plan.env.HOME, options.environment);
     await ensureDir(sessionsDir);
     const isResume = options.action === "resume" && Boolean(options.nativeSessionId?.trim());
     const nativeSessionId = isResume

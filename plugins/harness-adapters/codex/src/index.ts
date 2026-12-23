@@ -218,21 +218,20 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
     const unavailableCapabilities = { openTui: false, tuiResume: false, openDesktop: false, openDesktopDirectory: false,
       identityLogin: false, supportedModelProtocols: [] };
     const base = { targetId: this.targetId, kind: this.kind, entryPath: target, configDir: codexConfigDir(),
-      displayName: formatHarnessInstallName(installNames, classifyHarnessInstallSource(target, resolved)),
-      capabilities: unavailableCapabilities };
+      displayName: formatHarnessInstallName(installNames, classifyHarnessInstallSource(target, resolved)) };
     const probe = await probeCliVersion(target, parseCodexVersion);
     const { version } = probe;
-    if (!version) return { ...base, ...probe };
+    if (!probe.available) return { ...base, ...probe, capabilities: unavailableCapabilities };
 
-    if (!isSupportedCodexVersion(version)) {
-      return { ...base, version, available: false, reason: "Supported CLI versions: " + this.cliVersionRange };
+    if (version && !isSupportedCodexVersion(version)) {
+      return { ...base, version, available: false, capabilities: unavailableCapabilities,
+        reason: "Supported CLI versions: " + this.cliVersionRange };
     }
     const desktopEntry = harnessAppBundlePath(target) ? target : resolved;
     const openDesktop = this.capabilities.openDesktop === true && Boolean(await this.detectDesktopApp(homedir(), desktopEntry));
     return {
       ...base,
-      version,
-      available: true,
+      ...probe,
       capabilities: { openTui: true, tuiResume: true, openDesktop, openDesktopDirectory: openDesktop },
     };
   }

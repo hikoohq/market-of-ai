@@ -214,9 +214,9 @@ export class ClaudeCodeAdapter extends BaseHarnessAdapter implements HarnessAdap
       identityLogin: false, supportedModelProtocols: [] } };
     const probe = await probeCliVersion(target, parseClaudeVersion);
     const { version } = probe;
-    if (!version) return { ...unavailable, ...probe };
+    if (!probe.available) return { ...unavailable, ...probe };
 
-    return isSupportedClaudeVersion(version) ? { ...base, version, available: true }
+    return !version || isSupportedClaudeVersion(version) ? { ...base, ...probe }
       : { ...unavailable, version, reason: "Supported CLI versions: " + this.cliVersionRange };
   }
 

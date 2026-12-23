@@ -5,9 +5,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createAiderAdapter } from "../aider/dist/index.js";
 import { createAmpCliAdapter } from "../amp-cli/dist/index.js";
+import { ClaudeCodeAdapter } from "../claude-code/dist/index.js";
+import { CodexAdapter } from "../codex/dist/index.js";
 import { createCopilotCliAdapter } from "../copilot-cli/dist/index.js";
 import { createGeminiCliAdapter } from "../gemini-cli/dist/index.js";
 import { createPiCliAdapter } from "../pi-cli/dist/index.js";
+import { mergeHarnessCapabilities } from "../codex/node_modules/@hikoo-core/ai-law-contracts/dist/index.js";
 
 async function temporary(t) {
   const dir = await mkdtemp(join(tmpdir(), "hikoo-cli-reliability-"));
@@ -55,9 +58,20 @@ test("a slow version probe leaves the CLI selectable and rejects foreign version
   await writeFile(slow, "#!" + process.execPath + "\nsetTimeout(() => {}, 30000);\n", { mode: 0o755 });
   await writeFile(foreign, '#!' + process.execPath + '\nconsole.log("Claude Code 0.85.2");\n', { mode: 0o755 });
   const adapter = createAiderAdapter();
-  const [delayed, rejected] = await Promise.all([adapter.probe(slow), adapter.probe(foreign)]);
+  const adapters = [new ClaudeCodeAdapter(), new CodexAdapter({ hasDesktopApp: async () => false })];
+  const [delayed, rejected, ...installations] = await Promise.all([
+    adapter.probe(slow), adapter.probe(foreign), ...adapters.map(candidate => candidate.probe(slow)),
+  ]);
   assert.deepEqual([rejected.available, rejected.version, rejected.reason], [false, null, "VERSION_NOT_RECOGNIZED"]);
   assert.deepEqual([delayed.available, delayed.version], [true, null]);
+  const effective = adapters.map((candidate, index) => {
+    const installation = installations[index];
+    const { openTui, tuiResume, identityLogin, supportedModelProtocols } = mergeHarnessCapabilities(candidate.capabilities, installation.capabilities);
+    assert.deepEqual([installation.available, installation.version], [true, null], candidate.targetId);
+    return [candidate.targetId, openTui, tuiResume, identityLogin, supportedModelProtocols];
+  });
+  assert.deepEqual(effective, adapters.map(candidate =>
+    [candidate.targetId, true, true, true, candidate.capabilities.supportedModelProtocols]));
 });
 
 test("CLI discovery shares version probes until the executable changes", posixFixture, async t => {

@@ -1,5 +1,4 @@
 import { lstat, writeFile } from 'node:fs/promises';
-import { createRequire, syncBuiltinESMExports } from 'node:module';
 import type { TestContext } from 'node:test';
 import { hash } from '@hikoo-plugins/system-shared';
 
@@ -11,17 +10,14 @@ export async function writeIntakeResponseFixture(responseFile: string, status: n
     responseSha256: hash(bytes) };
 }
 
-export function instrumentPublicationWorker(t: TestContext, program: string, prelude: string) {
-  const childProcess = createRequire(import.meta.url)('node:child_process') as typeof import('node:child_process');
-  const spawn = childProcess.spawn;
-  const mock = t.mock.method(childProcess, 'spawn', (...args: unknown[]) => {
-    const launch = args[1];
-    if (Array.isArray(launch) && launch[2] === program) args[1] = [launch[0], launch[1], prelude + program];
-    return Reflect.apply(spawn, childProcess, args);
-  });
-  syncBuiltinESMExports();
+export function withoutPosixOwnership(t: TestContext) {
+  const uid = Object.getOwnPropertyDescriptor(process, 'getuid');
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'getuid', { configurable: true, value: undefined });
+  Object.defineProperty(process, 'platform', { value: 'win32' });
   t.after(() => {
-    mock.mock.restore();
-    syncBuiltinESMExports();
+    if (uid) Object.defineProperty(process, 'getuid', uid);
+    else Reflect.deleteProperty(process, 'getuid');
+    Object.defineProperty(process, 'platform', platform);
   });
 }

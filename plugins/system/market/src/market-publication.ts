@@ -20,7 +20,7 @@ import {
   type PublicationDownloadRequest,
 } from './market-publication-download.js';
 import { receivePublicationIntake, type PublicationIntakeFileResponse, type PublicationIntakePreflight } from './market-publication-intake.js';
-import { withPublicationDiskOutcome } from './market-publication-worker.js';
+import { withPublicationDiskOutcome } from './market-publication-files.js';
 
 export type { PublicationAccount };
 export { intakeResponseError };
