@@ -141,8 +141,7 @@ function MarketHubAppInner() {
   const handleCatalogLoaded = useCallback((next: MarketCatalogView) => {
     catalogLoadedOnceRef.current = true;
     setCatalogItems(next.items);
-    void reloadAdopted(false);
-  }, [reloadAdopted]);
+  }, []);
 
   const refreshCatalogItems = useCallback(async (refresh: boolean) => {
     if (!bridge) return;

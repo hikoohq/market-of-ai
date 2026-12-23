@@ -8,7 +8,7 @@ import { failedPrecondition, unavailable } from '@hikoo-core/ai-law-contracts';
 import { marketCatalogCacheDir, marketPackageCacheDir } from '@hikoo-core/ai-scroll-spec';
 import { communityBuildSchema, communityMaterialSchema, communityPublisherSchema, communityRevocationsSchema, communitySpkiSha256, z,
   type SignedCommunityRevocations } from '@hikoo-core/ai-tide-core';
-import type { MarketCatalogItem, MarketPin } from '@hikoo-plugins/system-shared';
+import type { MarketCatalogItem, MarketPackageType, MarketPin } from '@hikoo-plugins/system-shared';
 import {
   marketRepo, checkClosure, checkManifest, checkSuccessor, fullCommit, hash, manifestSchema, packageDigest, parseCatalogJson, parseCatalogSchema, pinSchema,
   readIndex, releaseKey, requireCatalog, withdrawn, mcpUpstreamSchema, skillForkSchema, skillUpstreamSchema,
@@ -146,7 +146,7 @@ export class MarketCatalog {
   private readonly packageCache: string;
   private readonly source: string;
   private readonly documents = new Map<string, CatalogIndex>();
-  private readonly projections = new WeakMap<CatalogIndex, Promise<CatalogItemWithProfile[]>>();
+  private readonly projections = new WeakMap<CatalogIndex, Map<string, Promise<CatalogItemWithProfile>>>();
   private readonly refs = new WeakMap<CatalogIndex, CatalogRef>();
   private readonly packages = new Map<string, { pkg: VerifiedMarketPackage; bytes: number }>();
   private readonly inFlightPackages = new Map<string, Promise<VerifiedMarketPackage>>();
@@ -242,14 +242,9 @@ export class MarketCatalog {
     if (!this.refreshing) this.refreshing = this.refresh().finally(() => { this.refreshing = undefined; });
     return this.refreshing;
   }
-  async list(refresh = false) {
+  async list(refresh = false, types?: readonly MarketPackageType[]) {
     const index = await this.snapshot(refresh);
-    let projection = this.projections.get(index);
-    if (!projection) {
-      projection = this.projectItems(index);
-      this.projections.set(index, projection);
-    }
-    const items = await projection;
+    const items = await this.projectItems(index, types);
     return structuredClone({ ...index, items, item_count: items.length,
       releases: index.releases.filter(row => packageId.safeParse(row.id).success),
       rollbacks: index.rollbacks.filter(row => packageId.safeParse(row.id).success) });
@@ -270,7 +265,9 @@ export class MarketCatalog {
   }
 
   // Catalog rows and names are tied to the same verified release and dependency lock.
-  private async projectItems(index: CatalogIndex): Promise<CatalogItemWithProfile[]> {
+  private async projectItems(index: CatalogIndex, types?: readonly MarketPackageType[]): Promise<CatalogItemWithProfile[]> {
+    let projections = this.projections.get(index);
+    if (!projections) this.projections.set(index, projections = new Map());
     const releases = new Map(index.releases.map(row => [releaseKey(row), row]));
     const packages = new Map<CatalogRelease, Promise<VerifiedMarketPackage>>();
     const packageAt = (release: CatalogRelease) => {
@@ -283,47 +280,57 @@ export class MarketCatalog {
     };
     const items: CatalogItemWithProfile[] = [];
     for (const row of index.items) {
-      if (row.type === 'scenario' || row.type === 'judge') continue;
-      const { card_profile: _unverified, upstream: rawUpstream, ...metadata } = row;
-      const release = releases.get(releaseKey(row));
-      const item: InstallationItem = { ...metadata, type: row.type };
-      if (row.type === 'skill' || row.type === 'mcp') {
-        if (release?.upstream) item.upstream = release.upstream;
-      } else if (rawUpstream && typeof rawUpstream === 'object' && !Array.isArray(rawUpstream)) {
-        item.upstream = rawUpstream as Record<string, unknown>;
+      if (row.type === 'scenario' || row.type === 'judge' || types && !types.includes(row.type)) continue;
+      let projection = projections.get(row.id);
+      if (!projection) {
+        projection = this.projectItem({ ...row, type: row.type }, releases, packageAt);
+        projections.set(row.id, projection);
       }
-      let profile: MarketCardProfile | undefined;
-      if (isPurposeTemplate(item.type)) {
-        try {
-          requireCatalog(release && release.commit_sha === item.commit_sha && release.content_sha256 === item.content_sha256,
-            '卡片对应的活动版本与发行记录不一致');
-          const pkg = await packageAt(release);
-          requireCatalog(pkg.manifest.type === item.type, '卡片资源类型与封存原件不一致');
-          checkClosure(release, pkg.manifest, releases);
-          profile = deriveCardProfile(pkg);
-          if (profile?.kind === 'secretary_template') {
-            const identityId = profile.identity_id;
-            const pin = release.dependency_lock.find(dep => dep.id === identityId);
-            const locked = pin && releases.get(releaseKey(pin));
-            if (locked && locked.commit_sha === pin.commit_sha && locked.content_sha256 === pin.content_sha256) {
-              const identityPkg = await packageAt(locked).catch(() => undefined);
-              if (identityPkg) {
-                profile.identity_name = sealedIdentityName(identityPkg);
-                if (!profile.avatar) {
-                  const depAvatar = sealedIdentityAvatar(identityPkg);
-                  if (depAvatar) profile.avatar = depAvatar;
-                }
+      items.push(await projection);
+    }
+    return items;
+  }
+
+  private async projectItem(row: CatalogIndex['items'][number] & Pick<MarketCatalogItem, 'type'>, releases: Map<string, CatalogRelease>,
+    packageAt: (release: CatalogRelease) => Promise<VerifiedMarketPackage>): Promise<CatalogItemWithProfile> {
+    const { card_profile: _unverified, upstream: rawUpstream, ...metadata } = row;
+    const item: InstallationItem = metadata;
+    const release = releases.get(releaseKey(row));
+    if (row.type === 'skill' || row.type === 'mcp') {
+      if (release?.upstream) item.upstream = release.upstream;
+    } else if (rawUpstream && typeof rawUpstream === 'object' && !Array.isArray(rawUpstream)) {
+      item.upstream = rawUpstream as Record<string, unknown>;
+    }
+    let profile: MarketCardProfile | undefined;
+    if (isPurposeTemplate(item.type)) {
+      try {
+        requireCatalog(release && release.commit_sha === item.commit_sha && release.content_sha256 === item.content_sha256,
+          '卡片对应的活动版本与发行记录不一致');
+        const pkg = await packageAt(release);
+        requireCatalog(pkg.manifest.type === item.type, '卡片资源类型与封存原件不一致');
+        checkClosure(release, pkg.manifest, releases);
+        profile = deriveCardProfile(pkg);
+        if (profile?.kind === 'secretary_template') {
+          const identityId = profile.identity_id;
+          const pin = release.dependency_lock.find(dep => dep.id === identityId);
+          const locked = pin && releases.get(releaseKey(pin));
+          if (locked && locked.commit_sha === pin.commit_sha && locked.content_sha256 === pin.content_sha256) {
+            const identityPkg = await packageAt(locked).catch(() => undefined);
+            if (identityPkg) {
+              profile.identity_name = sealedIdentityName(identityPkg);
+              if (!profile.avatar) {
+                const depAvatar = sealedIdentityAvatar(identityPkg);
+                if (depAvatar) profile.avatar = depAvatar;
               }
             }
           }
-        } catch {
-          // The basic catalog remains usable when a sealed composition cannot be verified.
-          profile = undefined;
         }
+      } catch {
+        // The basic catalog remains usable when a sealed composition cannot be verified.
+        profile = undefined;
       }
-      items.push(profile ? { ...item, card_profile: profile } : item);
     }
-    return items;
+    return profile ? { ...item, card_profile: profile } : item;
   }
   private async readGitPackage(row: CatalogRelease): Promise<VerifiedMarketPackage> {
     const failure = `${releaseKey(row)} 的封存包对象缺失或不可读`;

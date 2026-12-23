@@ -1,10 +1,63 @@
 import * as assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { appendFile, chmod, mkdir, readFile, symlink, utimes, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, symlink, truncate, unlink, utimes, writeFile } from "node:fs/promises";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { CodexAdapter } from "./index.js";
 import { appServer, temporary } from "./test/fixture.js";
+import { readCodexRollout } from "./history.js";
+import { readCodexTurnModels } from "./turn-models.js";
+
+test("Codex offline pages reuse the whole rollout model scan until the file changes", async t => {
+  const root = await temporary(t), thread = "model-fixture", directory = join(root, "sessions");
+  const path = join(directory, "rollout-fixture-" + thread + ".jsonl");
+  await mkdir(directory);
+  const header = { type: "session_meta", payload: { id: thread } };
+  const turn = (id: string, model: string) => [
+    { type: "turn_context", payload: { turn_id: id, model } },
+    { type: "response_item", payload: { id, type: "message", role: "assistant", content: [{ text: id }] } },
+  ];
+  const jsonl = (rows: unknown[]) => rows.map(row => JSON.stringify(row)).join("\n") + "\n";
+  await writeFile(path, jsonl([header, ...["a", "b", "c"].flatMap(id => turn(id, "model-" + id))]));
+  let reads = 0;
+  const fs = createRequire(import.meta.url)("node:fs") as typeof import("node:fs");
+  const openStream = fs.createReadStream;
+  const stream = t.mock.method(fs, "createReadStream", (...args: Parameters<typeof openStream>) => {
+    if (args[0] === path) reads++;
+    return openStream(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { stream.mock.restore(); syncBuiltinESMExports(); });
+
+  let beforeId: string | undefined;
+  for (const id of ["c", "b", "a"]) {
+    const page = await readCodexRollout(root, thread, { beforeId, limit: 1 });
+    assert.equal(page.messages[0]?.parts.find(part => part.type === "text")?.text, id);
+    beforeId = page.oldestId;
+  }
+  t.diagnostic(`whole rollout model scans for 3 pages: ${reads}`);
+  assert.equal(reads, 1);
+  const view = await readCodexTurnModels(root, path, thread);
+  view.items.clear();
+  assert.equal((await readCodexTurnModels(root, path, thread)).items.get("a"), "model-a");
+  const touched = new Date(Date.now() + 10_000);
+  await utimes(path, touched, touched);
+  await readCodexTurnModels(root, path, thread);
+  assert.equal(reads, 2);
+  await appendFile(path, jsonl(turn("d", "model-d")));
+  assert.equal((await readCodexTurnModels(root, path, thread)).items.get("d"), "model-d");
+  assert.equal(reads, 3);
+  await truncate(path, Buffer.byteLength(jsonl([header, ...turn("a", "model-a")])));
+  assert.deepEqual([...(await readCodexTurnModels(root, path, thread)).items.keys()], ["a"]);
+  assert.equal(reads, 4);
+  await unlink(path);
+  assert.equal((await readCodexTurnModels(root, path, thread)).items.size, 0);
+  assert.equal(reads, 4);
+  await writeFile(path, jsonl([header, ...turn("r", "replacement")]));
+  assert.equal((await readCodexTurnModels(root, path, thread)).items.get("r"), "replacement");
+  assert.equal(reads, 5);
+});
 
 test("Codex app-server archives a thread and saved history cursors survive the move", async (t) => {
   const root = await temporary(t), file = "rollout-fixture-example-thread.jsonl";

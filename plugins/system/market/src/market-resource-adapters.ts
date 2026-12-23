@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { isExecutionPermissionMode, type IdentityMarketRecommendations, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
+import { isExecutionPermissionMode, JSON_RPC_ERRORS, type IdentityMarketRecommendations, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { checkId, GATEWAY_PROTOCOL_ORDER, type Document } from '@hikoo-core/ai-scroll-spec';
 import {
   error, fields, identityMarketId, localOnly, packageDocument, qualify, templateSource, text,
@@ -42,6 +42,32 @@ export type ResourceApplyOptions = {
 export function exportMarketResource(host: PluginHostBridge, type: ResourceType, id: string) {
   const [capability, method] = owners[type];
   return host.callCapability<MarketResourceExportResult>(capability, `market.${method}.export`, { id: checkId(id) });
+}
+
+export async function checkMarketResourcesExist(host: PluginHostBridge, type: ResourceType, ids: readonly string[]) {
+  const [capability, method] = owners[type];
+  const unique = [...new Set(ids.map(checkId))];
+  const results: Record<string, boolean | undefined> = Object.fromEntries(unique.map(id => [id, undefined]));
+  for (let start = 0; start < unique.length; start += 500) {
+    const page = unique.slice(start, start + 500);
+    try {
+      const response = await host.callCapability<{ exists?: Record<string, boolean> }>(capability, `market.${method}.exists`, { ids: page });
+      if (response && Object.hasOwn(response, 'exists')) {
+        const exists = response.exists;
+        for (const id of page) if (exists && Object.hasOwn(exists, id) && typeof exists[id] === 'boolean') results[id] = exists[id];
+        continue;
+      }
+    } catch (cause) {
+      const { code, message } = (cause ?? {}) as { code?: unknown; message?: unknown };
+      if (code !== 'NOT_SUPPORTED' && code !== 'METHOD_NOT_FOUND' && code !== JSON_RPC_ERRORS.METHOD_NOT_FOUND &&
+        !(code === 'FORBIDDEN' && message === 'Method is not declared by this capability.')) continue;
+    }
+    await Promise.all(page.map(async id => {
+      const result = await exportMarketResource(host, type, id).catch(() => undefined);
+      if (typeof result?.exists === 'boolean') results[id] = result.exists;
+    }));
+  }
+  return results;
 }
 
 export function applyMarketResource(host: PluginHostBridge, type: ResourceType, id: string, document: Document,

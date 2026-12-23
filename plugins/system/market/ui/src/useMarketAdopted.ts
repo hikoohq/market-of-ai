@@ -13,8 +13,17 @@ export function useMarketAdopted() {
   const [error, setError] = useState("");
   const sequence = useRef(0);
   const loadedRef = useRef(false);
+  const shellVisibleRef = useRef(
+    typeof document === "undefined" || document.documentElement.dataset.spViewHidden !== "true",
+  );
+  const documentHiddenRef = useRef(typeof document !== "undefined" && document.hidden === true);
+  const dirtyWhileHiddenRef = useRef(false);
+
+  const isVisible = () => shellVisibleRef.current && !documentHiddenRef.current;
+
   const reload = useCallback(async (refresh: boolean) => {
     if (!bridge) return;
+    dirtyWhileHiddenRef.current = false;
     const current = ++sequence.current;
     setLoading(true);
     if (!loadedRef.current) setError("");
@@ -39,12 +48,46 @@ export function useMarketAdopted() {
     }
   }, [bridge, toast]);
 
+  const flushDirtyIfVisible = useCallback((forceVisible = false) => {
+    if ((!forceVisible && !isVisible()) || !dirtyWhileHiddenRef.current) return;
+    dirtyWhileHiddenRef.current = false;
+    void reload(false);
+  }, [reload]);
+
   useEffect(() => {
     void reload(false);
     return () => { sequence.current++; };
   }, [reload]);
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibilityChange = () => {
+      documentHiddenRef.current = document.hidden === true;
+      if (!documentHiddenRef.current) flushDirtyIfVisible();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [flushDirtyIfVisible]);
+
+  useUiEvent<{ visible?: boolean }>("shell.visibility", (payload) => {
+    if (typeof payload?.visible !== "boolean") return;
+    shellVisibleRef.current = payload.visible;
+    if (payload.visible) flushDirtyIfVisible(true);
+  });
+
   useUiEvent("opendata.changed", () => {
+    if (!isVisible()) {
+      dirtyWhileHiddenRef.current = true;
+      return;
+    }
+    void reload(false);
+  });
+
+  useUiEvent("throne.reconnected", () => {
+    if (!isVisible()) {
+      dirtyWhileHiddenRef.current = true;
+      return;
+    }
     void reload(false);
   });
 

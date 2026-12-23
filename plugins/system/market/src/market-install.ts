@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { forbidden, isVortexError, type MarketCaller, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { object } from '@hikoo-core/ai-scroll-spec';
 import { matchCommunityRevocation, readJsonFile, writeJsonAtomic } from '@hikoo-core/ai-tide-core';
@@ -25,7 +26,8 @@ const uninstallRoutes = {
   secretary_template: ['groups', 'market.secretaries.delete'],
   provider_preset: ['gateway', 'market.gateways.delete'],
 } as const satisfies Record<Exclude<MarketAdoptedType, 'identity_template'>, readonly [string, string]>;
-type CatalogReader = Pick<MarketCatalog, 'list' | 'resolve' | 'approvedBase'>;
+type CatalogReader = Pick<MarketCatalog, 'list' | 'resolve' | 'approvedBase'> & Partial<Pick<MarketCatalog, 'acceptedIndex'>>;
+type AdoptedScan = { copies: Awaited<ReturnType<typeof localAdoptedCopies>>; missing: [MarketAdoptedType, string][] };
 
 function safeIssue(cause: unknown, packageId: string, secrets: string[]): MarketIssue {
   const code = isVortexError(cause) && typeof cause.details?.code === 'string' ? cause.details.code
@@ -75,6 +77,7 @@ function readUnboundChannels(raw: unknown): MarketUnboundChannelAccount[] | unde
 
 export class MarketInstaller {
   private readonly receipts: string;
+  private adoptedScan?: { state: Installations; pending: Promise<AdoptedScan> };
 
   constructor(private readonly home: string, private readonly catalog: CatalogReader,
     private readonly host: PluginHostBridge, private readonly send: typeof fetch = fetch) {
@@ -86,25 +89,39 @@ export class MarketInstaller {
   }
 
   private async persistReceipt(state: Installations) {
+    this.adoptedScan = undefined;
     try {
       await writeJsonAtomic(this.receipts, state);
     } catch {
       throw error('RECEIPT_COMMIT_FAILED', '市场安装记录保存失败，请重新预览后重试。');
+    } finally {
+      this.adoptedScan = undefined;
     }
+  }
+
+  private scanAdopted(state: Installations): Promise<AdoptedScan> {
+    if (this.adoptedScan && isDeepStrictEqual(state, this.adoptedScan.state)) return this.adoptedScan.pending;
+    const missing: AdoptedScan['missing'] = [];
+    const pending = localAdoptedCopies(state, this.host, (type, id) => missing.push([type, id]))
+      .then(copies => ({ copies, missing })).finally(() => {
+        if (this.adoptedScan?.pending === pending) this.adoptedScan = undefined;
+      });
+    this.adoptedScan = { state, pending };
+    return pending;
   }
 
   async adopted(refresh = false, scope?: MarketCaller): Promise<MarketAdoptedView> {
     const root = scope && marketPolicy(scope).root;
     const state = await this.state();
-    let pruned = false;
-    const all = await localAdoptedCopies(state, this.host, (type, id) => {
-      pruned = forgetAdoptedCopy(state, type, id) || pruned;
-    });
+    const { copies: all, missing } = await this.scanAdopted(state);
     // The view reflects the owner's current state even while a receipt write is pending.
-    if (pruned) await this.persistReceipt(state).catch(() => undefined);
+    if (missing.length && isDeepStrictEqual(state, await this.state().catch(() => undefined))) {
+      for (const [type, id] of missing) forgetAdoptedCopy(state, type, id);
+      await this.persistReceipt(state).catch(() => undefined);
+    }
     const copies = root ? all.filter(copy => root.includes(copy.type)) : all;
     if (!copies.length) return { copies: [] };
-    const catalog = await this.catalog.list(refresh).catch(() => undefined);
+    const catalog = await (this.catalog.acceptedIndex?.(refresh) ?? this.catalog.list(refresh, root)).catch(() => undefined);
     return { copies: adoptedVersions(copies, catalog), ...(!catalog ? { catalogUnavailable: true } : {}) };
   }
 
@@ -163,15 +180,17 @@ export class MarketInstaller {
     };
   }
 
-  async list(refresh?: boolean, scope?: MarketCaller, types?: MarketPackageType[]): Promise<MarketCatalogView> {
+  async list(refresh?: boolean, scope?: MarketCaller, types?: readonly MarketPackageType[]): Promise<MarketCatalogView> {
     const root = scope && marketPolicy(scope).root;
     if (root && types && (types.length !== 1 || !root.includes(types[0])))
       throw forbidden('当前市场书签无权查看所请求的资源类型。');
-    const all = await this.catalog.list(refresh);
+    const [all, local] = await Promise.all([
+      this.catalog.list(refresh, types ?? root),
+      this.state().then(state => this.scanAdopted(state)).catch(() => undefined),
+    ]);
     const adoptedStatus = new Map<string, { copies: number; updates: number }>();
     try {
-      const state = await this.state();
-      const copies = adoptedVersions(await localAdoptedCopies(state, this.host), all);
+      const copies = adoptedVersions(local?.copies ?? [], all);
       for (const copy of copies) {
         const entry = adoptedStatus.get(copy.base.id) ?? { copies: 0, updates: 0 };
         entry.copies += 1;

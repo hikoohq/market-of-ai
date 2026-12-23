@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
 import { open, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { isPathWithin } from "@hikoo-core/ai-tide-core";
 
@@ -8,6 +8,16 @@ export interface CodexTurnModels {
   final: Map<string, string>;
   items: Map<string, string>;
 }
+
+const rolloutModels = new Map<string, { fingerprint: string; models: CodexTurnModels }>();
+const maxRolloutModels = 16;
+
+async function rolloutFingerprint(path: string) {
+  const info = await stat(path).catch(() => undefined);
+  if (info?.isFile()) return [info.size, info.mtimeMs, info.ctimeMs, info.ino, info.dev].join(":");
+}
+
+const copyModels = ({ final, items }: CodexTurnModels): CodexTurnModels => ({ final: new Map(final), items: new Map(items) });
 
 function modelName(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -38,6 +48,17 @@ async function hasThreadHeader(path: string, threadId: string) {
 export async function readCodexTurnModels(home: string, path: unknown, threadId: string, start = 0): Promise<CodexTurnModels> {
   const final = new Map<string, string>(), items = new Map<string, string>();
   if (!isRolloutPath(home, path)) return { final, items };
+  const key = start === 0 ? JSON.stringify([resolve(path), threadId]) : undefined;
+  const fingerprint = key === undefined ? undefined : await rolloutFingerprint(path);
+  if (key !== undefined) {
+    const saved = rolloutModels.get(key);
+    rolloutModels.delete(key);
+    if (fingerprint === undefined) return { final, items };
+    if (saved?.fingerprint === fingerprint) {
+      rolloutModels.set(key, saved);
+      return copyModels(saved.models);
+    }
+  }
   // For a send we know the pre-turn offset. Avoid rereading an entire long-lived conversation.
   if (start && !await hasThreadHeader(path, threadId).catch(() => false)) return { final, items };
   const input = createReadStream(path, { encoding: "utf8", start });
@@ -86,5 +107,10 @@ export async function readCodexTurnModels(home: string, path: unknown, threadId:
     lines.close();
     input.destroy();
   }
-  return { final, items };
+  const models = { final, items };
+  if (key !== undefined && fingerprint !== undefined && verified && fingerprint === await rolloutFingerprint(path)) {
+    if (rolloutModels.size >= maxRolloutModels && !rolloutModels.has(key)) rolloutModels.delete(rolloutModels.keys().next().value!);
+    rolloutModels.set(key, { fingerprint, models: copyModels(models) });
+  }
+  return models;
 }

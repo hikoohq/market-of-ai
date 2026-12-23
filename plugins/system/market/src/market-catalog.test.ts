@@ -254,7 +254,10 @@ test('market catalog projects template avatars and only secretary templates inhe
   });
   commit(repo, 'Write catalog');
   const catalog = new MarketCatalog(join(dir, 'home'), repo);
+  await catalog.acceptedIndex();
+  const trace = await traceGit(t, dir);
   const view = await catalog.list();
+  const fullCold = (await trace()).filter(command => command === 'ls-tree').length;
   const idProfile = view.items.find(row => row.id === identityId)?.card_profile;
   assert.equal(idProfile?.kind, 'identity_template');
   assert.equal(idProfile.avatar, avatarDataUri);
@@ -271,4 +274,18 @@ test('market catalog projects template avatars and only secretary templates inhe
   assert.equal(coveredGroup.avatar, cover);
   assert.equal(bareGroup?.kind, 'group_template');
   assert.equal(Object.hasOwn(bareGroup, 'avatar'), false);
+
+  const scoped = new MarketCatalog(join(dir, 'scoped-home'), repo);
+  await scoped.acceptedIndex();
+  await trace();
+  const secretaries = await scoped.list(false, ['secretary_template']);
+  const scopedCold = (await trace()).filter(command => command === 'ls-tree').length;
+  t.diagnostic(`cold Git package unpack count, full catalog vs secretary bookmark: ${fullCold}/${scopedCold}`);
+  assert.equal(fullCold, 5);
+  assert.equal(scopedCold, 3);
+  assert.deepEqual(secretaries.items, view.items.filter(row => row.type === 'secretary_template'));
+  assert.deepEqual(await scoped.list(), view);
+  assert.equal((await trace()).filter(command => command === 'ls-tree').length, 2);
+  await scoped.list(false, ['secretary_template']);
+  assert.deepEqual(await trace(), []);
 });

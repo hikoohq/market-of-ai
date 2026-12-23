@@ -3,7 +3,7 @@ import { compareVersion, pinSchema, releaseKey, withdrawn, type CatalogIndex } f
 import type { MarketAdoptedCopy, MarketAdoptedType, MarketResourceRef } from '@hikoo-plugins/system-shared';
 import type { IdentityInstanceReceipt } from '@hikoo-plugins/system-shared';
 import type { Installations } from '@hikoo-plugins/system-shared';
-import { exportMarketResource, marketResourceKind } from './market-resource-adapters.js';
+import { checkMarketResourcesExist, marketResourceKind } from './market-resource-adapters.js';
 import { templatePaths, templateReceiptKey, templateTargets, templateTypes } from '@hikoo-plugins/system-shared';
 
 const paths: Record<MarketAdoptedType, string> = {
@@ -74,35 +74,45 @@ const listGateways = (host: PluginHostBridge) => host.callCapability<{ gateways:
   .then(result => result.gateways);
 
 export async function adoptedResourceMissing(host: PluginHostBridge, type: MarketAdoptedType, id: string): Promise<boolean> {
-  if (type === 'provider_preset') return !(await listGateways(host)).some(gateway => gateway.id === id);
-  return (await exportMarketResource(host, type, id)).exists === false;
+  if (type === 'provider_preset') return (await listGateways(host).catch(() => undefined))?.some(gateway => gateway.id === id) === false;
+  return (await checkMarketResourcesExist(host, type, [id]))[id] === false;
 }
 
 export async function localAdoptedCopies(state: Installations, host: PluginHostBridge,
   onMissing?: (type: MarketAdoptedType, localId: string) => void): Promise<Copy[]> {
-  const jobs: Promise<Copy | undefined>[] = [];
-  const gateways = Object.values(state.templateInstances).some(row => row?.resourceType === 'provider_preset')
-    ? listGateways(host).catch(() => undefined)
-    : Promise.resolve(undefined);
-  async function read(type: MarketAdoptedType, row: IdentityInstanceReceipt, key: string): Promise<Copy | undefined> {
+  const byType = new Map<MarketAdoptedType, Copy[]>();
+  function read(type: MarketAdoptedType, row: IdentityInstanceReceipt, key: string) {
     if (!row || !isValidHikooId(row.localId)) return;
     const template = type === 'group_template' || type === 'secretary_template' || type === 'provider_preset';
     if (key !== (template ? templateReceiptKey(type, row.localId) : row.localId)) return;
     const base = receiptPin(type, row.marketId, row.base);
     if (!base) return;
-    const exists = type === 'provider_preset' ? (await gateways)?.some(gateway => gateway.id === row.localId)
-      : await exportMarketResource(host, type, row.localId).then(result => result?.exists, () => undefined);
-    if (exists === false) onMissing?.(type, row.localId);
-    if (exists) return { type, localId: row.localId, base, digest: row.base.content_sha256 };
+    const copies = byType.get(type) ?? [];
+    copies.push({ type, localId: row.localId, base, digest: row.base.content_sha256 });
+    byType.set(type, copies);
   }
-  for (const [key, row] of Object.entries(state.skillInstances)) jobs.push(read('skill', row, key));
-  for (const [key, row] of Object.entries(state.mcpInstances)) jobs.push(read('mcp', row, key));
-  for (const [key, row] of Object.entries(state.identityInstances)) jobs.push(read('identity_template', row, key));
+  for (const [key, row] of Object.entries(state.skillInstances)) read('skill', row, key);
+  for (const [key, row] of Object.entries(state.mcpInstances)) read('mcp', row, key);
+  for (const [key, row] of Object.entries(state.identityInstances)) read('identity_template', row, key);
   for (const [key, row] of Object.entries(state.templateInstances)) {
     if (!row || !templateTypes.includes(row.resourceType)) continue;
-    jobs.push(read(row.resourceType, row, key));
+    read(row.resourceType, row, key);
   }
-  return (await Promise.all(jobs)).filter(copy => copy !== undefined)
+  const groups = await Promise.all([...byType].map(async ([type, copies]) => {
+    const ids = copies.map(copy => copy.localId);
+    const exists = type === 'provider_preset'
+      ? await listGateways(host).then(gateways => {
+        const present = new Set(gateways.map(({ id }) => id));
+        return Object.fromEntries(ids.map(id => [id, present.has(id)]));
+      }).catch(() => undefined)
+      : await checkMarketResourcesExist(host, type, ids);
+    return copies.filter(copy => {
+      const present = exists?.[copy.localId];
+      if (present === false) onMissing?.(type, copy.localId);
+      return present === true;
+    });
+  }));
+  return groups.flat()
     .sort((a, b) => a.type.localeCompare(b.type) || a.localId.localeCompare(b.localId));
 }
 

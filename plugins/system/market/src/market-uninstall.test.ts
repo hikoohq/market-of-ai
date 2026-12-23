@@ -2,10 +2,11 @@ import { strict as assert } from 'node:assert';
 import { mkdir, readFile, rename, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { failedPrecondition, notFound, type PluginHostBridge, type RpcCallContext } from '@hikoo-core/ai-law-contracts';
+import { failedPrecondition, notFound, notSupported, unavailable, type PluginHostBridge, type RpcCallContext } from '@hikoo-core/ai-law-contracts';
 import { writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import { receiptPath, receiptState, templateReceiptKey, type Installations, type MarketResourceRef } from '@hikoo-plugins/system-shared';
 import { marketPlugin } from './plugin.js';
+import { MarketInstaller } from './market-install.js';
 import { temporaryHome } from './testing/home.js';
 
 const marketUi = { callerKind: 'ui', callerId: 'hikoo.market' } satisfies RpcCallContext;
@@ -30,6 +31,67 @@ async function fixture(t: TestContext, seed: Installations | Installations['pack
   return { home, file, methods: instance.methods!,
     read: async () => receiptState({ kind: 'file', bytes: await readFile(file), mode: 0o600 }) };
 }
+
+test('market preserves receipts when an owner is offline and prunes only explicit false', async t => {
+  const id = 'skills/notes', kept = 'kept-copy';
+  let mode = 'offline';
+  const { methods, read } = await fixture(t, { [id]: receipt({ kind: 'skill', id: localId }, { kind: 'skill', id: kept }) }, (_, method, params) => {
+    if (method === 'market.skills.exists') {
+      assert.deepEqual(params, { ids: [localId, kept] });
+      if (mode === 'offline') throw unavailable('owner unavailable');
+      if (mode === 'legacy') throw notSupported('legacy owner');
+      return { exists: { [localId]: false } };
+    }
+    assert.equal(mode, 'legacy');
+    assert.equal(method, 'market.skills.export');
+    return { exists: undefined };
+  });
+  const adopted = () => methods['market.adopted.list']({}, marketUi);
+  assert.deepEqual(await adopted(), { copies: [] });
+  assert.equal(Object.keys((await read()).skillInstances).length, 2);
+  mode = 'legacy';
+  assert.deepEqual(await adopted(), { copies: [] });
+  assert.equal(Object.keys((await read()).skillInstances).length, 2);
+  mode = 'online';
+  assert.deepEqual(await adopted(), { copies: [] });
+  assert.deepEqual(Object.keys((await read()).skillInstances), [kept]);
+});
+
+test('catalog and adopted list share a batch of Skill existence checks while the receipt is unchanged', async t => {
+  const home = await temporaryHome(t), id = 'skills/notes';
+  const receipts = receiptPath(home), ids = ['first-copy', 'second-copy', 'third-copy'];
+  await writeJsonAtomic(receipts, { [id]: receipt(...ids.map(id => ({ kind: 'skill', id }) as const)) });
+  let notifyOwner!: () => void, releaseOwner!: () => void;
+  const enteredOwner = new Promise<void>(resolve => { notifyOwner = resolve; });
+  const waiting = new Promise<void>(resolve => { releaseOwner = resolve; });
+  let ownerCalls = 0;
+  const bridge = { async callCapability(_capability: string, method: string, params: unknown) {
+    assert.equal(method, 'market.skills.exists');
+    assert.deepEqual(params, { ids });
+    ownerCalls++;
+    notifyOwner();
+    await waiting;
+    return { exists: Object.fromEntries(ids.map(id => [id, true])) };
+  } } as unknown as PluginHostBridge;
+  const catalog = { async list() { return { items: [], releases: [], rollbacks: [] }; } } as unknown as ConstructorParameters<typeof MarketInstaller>[1];
+  const installer = new MarketInstaller(home, catalog, bridge);
+  let beforeJoin!: () => void, scans = 0;
+  const joined = new Promise<void>(resolve => { beforeJoin = resolve; });
+  const scan = installer['scanAdopted'].bind(installer);
+  t.mock.method(installer as unknown as { scanAdopted: typeof scan }, 'scanAdopted', (state: Installations) => {
+    if (++scans === 2) beforeJoin();
+    return scan(state);
+  });
+  const browsing = installer.list();
+  await enteredOwner;
+  const adopted = installer.adopted();
+  await joined;
+  releaseOwner();
+  const [, list] = await Promise.all([browsing, adopted]);
+  assert.deepEqual(list.copies.map(copy => copy.localId), ids);
+  assert.equal(ownerCalls, 1);
+  t.diagnostic(`two concurrent views, three adopted Skills: ${ownerCalls} batch RPC and 0 Skill exports`);
+});
 
 test('market.uninstall dispatches all six resource types and persists only successful removals', async t => {
   const routes = [
@@ -104,8 +166,8 @@ test('a NOT_FOUND error converges only when the owner read confirms the copy is 
   let exists = true;
   const { methods, read } = await fixture(t, { [id]: receipt({ kind: 'identity', id: localId }) }, (capability, method, params) => {
     if (method === 'identities.remove') throw missing;
-    assert.deepEqual([capability, method, params], ['identities', 'market.identities.export', { id: localId }]);
-    return { exists };
+    assert.deepEqual([capability, method, params], ['identities', 'market.identities.exists', { ids: [localId] }]);
+    return { exists: { [localId]: exists } };
   });
   const params = { type: 'identity_template', localId, removeBrowsers: true };
   await assert.rejects(async () => methods['market.uninstall'](params, marketUi), error => error === missing);
@@ -121,7 +183,7 @@ test('a post-delete receipt write failure reports pending cleanup; refresh conve
   const id = 'skills/notes';
   let deletes = 0;
   const { file, methods, read } = await fixture(t, { [id]: receipt({ kind: 'skill', id: localId }) }, async (_capability, method) => {
-    if (method === 'market.skills.export') return { exists: deletes === 0 };
+    if (method === 'market.skills.exists') return { exists: { [localId]: deletes === 0 } };
     assert.equal(method, 'market.skills.delete');
     deletes++;
     await rename(file, file + '.backup');
@@ -143,8 +205,8 @@ test('native deletion cleanup preserves receipts for recreated resources and all
   const id = 'identity-templates/notes';
   let exists = true;
   const { methods, read } = await fixture(t, { [id]: receipt({ kind: 'identity', id: localId }) }, (capability, method, params) => {
-    assert.deepEqual([capability, method, params], ['identities', 'market.identities.export', { id: localId }]);
-    return { exists };
+    assert.deepEqual([capability, method, params], ['identities', 'market.identities.exists', { ids: [localId] }]);
+    return { exists: { [localId]: exists } };
   });
   const forget = methods['market.adopted.forget'];
   const params = { type: 'identity_template', localId };
