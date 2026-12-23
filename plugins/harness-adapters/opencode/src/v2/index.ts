@@ -1,6 +1,9 @@
 import { resolve } from "node:path";
 import { failedPrecondition, unavailable, type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
-import { acpSessionPermissions, captureAcpCommands, effectiveSessionPermissionMode, isConfiguredAcpMcpPermission } from "@hikoo-core/ai-tide-core/adapter";
+import {
+  acpSessionPermissions, captureAcpCommands, DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, effectiveSessionPermissionMode,
+  isConfiguredAcpMcpPermission, stopAcpAfterSessionOpenFailure, withAcpColdStartRetry,
+} from "@hikoo-core/ai-tide-core/adapter";
 import { openCodeHostMcpNames } from "../launch.js";
 import { asRecord, asString, openCodeEnv } from "../shared.js";
 import { connectOpenCodeAcp } from "./connection.js";
@@ -14,8 +17,13 @@ export class OpenCodeV2 {
   readHistory = readOpenCodeV2History;
 
   async openSession(options: HarnessSessionOptions) {
+    return withAcpColdStartRetry(() => this.openAcpAttempt(options), { resume: options.action === "resume" });
+  }
+
+  private async openAcpAttempt(options: HarnessSessionOptions) {
     const resume = options.action === "resume";
     const requested = resume ? openCodeSessionId(options.nativeSessionId?.trim()) : undefined;
+    const sessionOpenTimeoutMs = options.timeoutMs ?? DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS;
     const plan = await this.prepareLaunch(options);
     const connection = await connectOpenCodeAcp(plan, options.timeoutMs ?? 12_000);
     const { peer } = connection;
@@ -26,8 +34,8 @@ export class OpenCodeV2 {
         ...(options.extraDirs?.length ? { additionalDirectories: options.extraDirs.map(dir => resolve(dir)) } : {}),
       };
       const attach = () => resume
-        ? peer.call("session/resume", { ...params, sessionId: requested })
-        : peer.call("session/new", params);
+        ? peer.call("session/resume", { ...params, sessionId: requested }, sessionOpenTimeoutMs)
+        : peer.call("session/new", params, sessionOpenTimeoutMs);
       let sessionResponse: unknown;
       try { sessionResponse = await attach(); }
       catch (error) {
@@ -75,8 +83,9 @@ export class OpenCodeV2 {
         entryPath: plan.command, cwd: plan.cwd, environment: options.environment, nativeSessionId,
       }, configOptions, plan.env, commands.read(nativeSessionId, attached), acpSessionPermissions(options, approveHostMcp));
     } catch (error) {
-      await connection.stop();
-      throw error;
+      throw await stopAcpAfterSessionOpenFailure(connection, error, {
+        label: "OpenCode", sessionOpenTimeoutMs, usingGateway: Boolean(options.modelEndpoint), mcpServers: options.mcpServers,
+      });
     } finally {
       commands.dispose();
     }

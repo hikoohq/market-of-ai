@@ -1,4 +1,4 @@
-import { type HarnessLaunchPlan, isVortexError, unavailable, VortexError } from "@hikoo-core/ai-law-contracts";
+import { type HarnessLaunchPlan, isVortexError, timeoutError, unavailable, VortexError } from "@hikoo-core/ai-law-contracts";
 import { JsonRpcPeer, LineTransport, spawnOwned, stopOwned } from "@hikoo-core/ai-tide-core";
 import { asRecord } from "../shared.js";
 
@@ -8,6 +8,7 @@ export interface OpenCodeAcpConnection {
   closeSession: boolean;
   failureContext(): string | undefined;
   stop(): Promise<void>;
+  stopAndConfirmCleanup(): Promise<boolean>;
 }
 
 const stderrLimit = 4 * 1024;
@@ -27,8 +28,8 @@ export async function connectOpenCodeAcp(plan: HarnessLaunchPlan, timeoutMs: num
   const child = await spawnOwned(launcher ?? command, launcher ? [command, ...args] : args, {
     cwd, env, stdio: ["pipe", "pipe", "pipe"],
   });
-  let stopped: Promise<void> | undefined;
-  const stopChild = () => stopped ??= stopOwned(child).then(() => undefined);
+  let stopped: Promise<boolean> | undefined;
+  const stopChild = () => stopped ??= stopOwned(child).catch(() => false);
   if (!child.stdout || !child.stdin || !child.stderr) {
     await stopChild();
     throw unavailable("OpenCode ACP did not open its stdio pipes.");
@@ -48,10 +49,11 @@ export async function connectOpenCodeAcp(plan: HarnessLaunchPlan, timeoutMs: num
   };
 
   const peer = new JsonRpcPeer(new LineTransport({ input: child.stdout, output: child.stdin }), { defaultTimeoutMs: timeoutMs });
-  const stop = () => {
+  const stopAndConfirmCleanup = () => {
     peer.close();
     return stopChild();
   };
+  const stop = async () => { await stopAndConfirmCleanup(); };
   peer.onClose(() => void stopChild());
   child.once("error", () => peer.close());
   child.once("exit", () => peer.close());
@@ -62,13 +64,20 @@ export async function connectOpenCodeAcp(plan: HarnessLaunchPlan, timeoutMs: num
     }
     const capabilities = asRecord(asRecord(info.agentCapabilities)?.sessionCapabilities);
     return {
-      peer, stop, failureContext,
+      peer, stop, stopAndConfirmCleanup, failureContext,
       steering: asRecord(asRecord(info._meta)?.steering)?.supported === true,
       closeSession: asRecord(capabilities?.close) !== null,
     };
   } catch (error) {
     const diagnostic = failureContext();
     await stop();
+    if (isVortexError(error) && error.code === "TIMEOUT" && error.details?.method === "initialize") {
+      throw timeoutError(
+        `OpenCode ACP process did not respond to initialize within ${timeoutMs} ms. Check local CLI startup.`
+          + (diagnostic ? ` ${diagnostic}` : ""),
+        { code: "ACP_INITIALIZE_TIMEOUT", phase: "initialize", method: "initialize", timeoutMs, ...(diagnostic && { diagnostic }) },
+      );
+    }
     if (!diagnostic) throw error;
     if (isVortexError(error)) throw new VortexError(error.code, `${error.message} ${diagnostic}`, error.details);
     throw unavailable(`OpenCode ACP initialization failed. ${diagnostic}`);

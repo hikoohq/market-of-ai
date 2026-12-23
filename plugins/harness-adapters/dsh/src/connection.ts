@@ -1,4 +1,4 @@
-import { type HarnessLaunchPlan, isVortexError, unavailable, VortexError } from "@hikoo-core/ai-law-contracts";
+import { type HarnessLaunchPlan, isVortexError, timeoutError, unavailable, VortexError } from "@hikoo-core/ai-law-contracts";
 import { JsonRpcPeer, LineTransport, spawnOwned, stopOwned } from "@hikoo-core/ai-tide-core";
 import { asRecord } from "./shared.js";
 
@@ -7,6 +7,7 @@ export interface DshAcpConnection {
   closeSession: boolean;
   failureContext(): string | undefined;
   stop(): Promise<void>;
+  stopAndConfirmCleanup(): Promise<boolean>;
 }
 
 const stderrLimit = 4 * 1024;
@@ -27,11 +28,12 @@ export async function connectDshAcp(
   onStop?: () => Promise<void>,
 ): Promise<DshAcpConnection> {
   const child = await spawnOwned(plan.command, plan.args, { cwd: plan.cwd, env: plan.env, stdio: ["pipe", "pipe", "pipe"] });
-  let stopped: Promise<void> | undefined;
-  const stopChild = () => stopped ??= stopOwned(child)
-    .catch(() => undefined)
-    .then(() => onStop?.().catch(() => undefined))
-    .then(() => undefined);
+  let stopped: Promise<boolean> | undefined;
+  const stopChild = () => stopped ??= (async () => {
+    const terminated = await stopOwned(child).catch(() => false);
+    try { await onStop?.(); } catch { return false; }
+    return terminated;
+  })();
 
   if (!child.stdout || !child.stdin || !child.stderr) {
     await stopChild();
@@ -54,10 +56,11 @@ export async function connectDshAcp(
   };
 
   const peer = new JsonRpcPeer(new LineTransport({ input: child.stdout, output: child.stdin }), { defaultTimeoutMs: timeoutMs });
-  const stop = () => {
+  const stopAndConfirmCleanup = () => {
     peer.close();
     return stopChild();
   };
+  const stop = async () => { await stopAndConfirmCleanup(); };
   peer.onClose(() => void stopChild());
   child.once("error", () => peer.close());
   child.once("exit", () => peer.close());
@@ -71,12 +74,20 @@ export async function connectDshAcp(
     return {
       peer,
       stop,
+      stopAndConfirmCleanup,
       failureContext,
       closeSession: asRecord(sessionCaps?.close) !== null,
     };
   } catch (error) {
     const diagnostic = failureContext();
     await stop();
+    if (isVortexError(error) && error.code === "TIMEOUT" && error.details?.method === "initialize") {
+      throw timeoutError(
+        `DeepSeek Harness (dsh) ACP process did not respond to initialize within ${timeoutMs} ms. Check local CLI startup.`
+          + (diagnostic ? ` ${diagnostic}` : ""),
+        { code: "ACP_INITIALIZE_TIMEOUT", phase: "initialize", method: "initialize", timeoutMs, ...(diagnostic && { diagnostic }) },
+      );
+    }
     if (!diagnostic) throw error;
     if (isVortexError(error)) throw new VortexError(error.code, `${error.message} ${diagnostic}`, error.details);
     throw unavailable(`DeepSeek Harness (dsh) ACP initialization failed. ${diagnostic}`);

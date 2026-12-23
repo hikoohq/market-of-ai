@@ -22,6 +22,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, withAcpColdStartRetry,
   discoverStandardNativeAssets, gatewayBaseUrl, mountHarnessSkills, adapterMethods, connectAcpStdio, mergeNativeSessionLists, listAcpNativeSessions, openAcpSession, readAcpHistory,
   serveHarnessAdapter,
   prepareStandardCliTuiLaunch,
@@ -383,6 +384,10 @@ export class QwenCodeAdapter implements HarnessAdapter {
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
+    return withAcpColdStartRetry(() => this.openAcpAttempt(options), { resume: options.action === "resume" });
+  }
+
+  private async openAcpAttempt(options: HarnessSessionOptions): Promise<HarnessSession> {
     const plan = await this.prepareLaunch(options);
     const configuredMcpServers = buildConfiguredMcpServerNames(options.mcpServers);
     const restricted = Boolean(options.assessmentWorkspace || options.omitTools);
@@ -397,6 +402,7 @@ export class QwenCodeAdapter implements HarnessAdapter {
       timeoutMs: options.timeoutMs ?? 15_000,
     }).catch(async error => { await cleanup(); throw error; });
     return openAcpSession(connection, {
+      sessionOpenTimeoutMs: options.timeoutMs ?? DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS,
       label: this.displayName,
       targetId: this.targetId,
       cwd: plan.cwd,

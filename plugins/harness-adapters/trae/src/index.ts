@@ -24,6 +24,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, withAcpColdStartRetry,
   acpSessionPermissions, effectiveSessionPermissionMode,
   adapterMethods, connectAcpStdio, discoverStandardNativeAssets, gatewayBaseUrl, isConfiguredAcpMcpPermission, linkLoginFile,
   listAcpNativeSessions, mergeNativeSessionLists, mountHarnessSkills, openAcpSession, readAcpHistory, serveHarnessAdapter,
@@ -262,6 +263,10 @@ export class TraeAdapter implements HarnessAdapter {
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
+    return withAcpColdStartRetry(() => this.openAcpAttempt(options), { resume: options.action === "resume" });
+  }
+
+  private async openAcpAttempt(options: HarnessSessionOptions): Promise<HarnessSession> {
     const prepared = await this.prepareLaunchInternal(options);
     const plan = prepared.plan;
     let knownRollout = prepared.knownRollout;
@@ -273,6 +278,7 @@ export class TraeAdapter implements HarnessAdapter {
       timeoutMs: options.timeoutMs ?? 15_000,
     }).catch(async error => { await cleanup(); throw error; });
     return openAcpSession(connection, {
+      sessionOpenTimeoutMs: options.timeoutMs ?? DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS,
       label: this.displayName,
       targetId: this.targetId,
       cwd: plan.cwd,

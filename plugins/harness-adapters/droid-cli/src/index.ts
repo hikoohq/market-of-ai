@@ -35,6 +35,7 @@ import {
   writeJsonAtomic,
 } from "@hikoo-core/ai-tide-core";
 import {
+  DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, withAcpColdStartRetry,
   acpSessionPermissions,
   adapterMethods,
   commonCliExtraDirs,
@@ -319,6 +320,10 @@ export class DroidCliAdapter implements HarnessAdapter {
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
+    return withAcpColdStartRetry(() => this.openAcpAttempt(options), { resume: options.action === "resume" });
+  }
+
+  private async openAcpAttempt(options: HarnessSessionOptions): Promise<HarnessSession> {
     const plan = await this.prepareLaunch(options);
     const endpoint = options.modelEndpoint;
     const cleanup = await prepareSessionResources(options, plan.env);
@@ -328,6 +333,7 @@ export class DroidCliAdapter implements HarnessAdapter {
       const { [GATEWAY_KEY_ENV]: _gatewayKey, ...mcpEnv } = plan.env;
       const configured = new Set((options.mcpServers ?? []).map((server) => server.name).filter(Boolean));
       return await openAcpSession(connection, {
+        sessionOpenTimeoutMs: options.timeoutMs ?? DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS,
         label: this.displayName,
         targetId: this.targetId,
         cwd: plan.cwd,

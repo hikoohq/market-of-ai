@@ -36,14 +36,15 @@ import {
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, findPathExecutables, isExecutableFile, quitMacApp, runProcess } from "@hikoo-core/ai-tide-core";
-import { acpSessionPermissions, adapterMethods, buildAcpMcpServers, captureAcpCommands, composeTuiCleanups, createTuiTempDir,
-  discoverStandardNativeAssets, effectiveSessionPermissionMode, extractAcpUsageUpdate, isConfiguredAcpMcpPermission,
-  serveHarnessAdapter, type AcpUsageUpdate, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
+import { acpSessionPermissions, adapterMethods, buildAcpMcpServers, captureAcpCommands, composeTuiCleanups, connectAcpStdio,
+  createTuiTempDir, DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, discoverStandardNativeAssets, effectiveSessionPermissionMode,
+  extractAcpUsageUpdate, isConfiguredAcpMcpPermission, prepareStandardCliTuiLaunch, serveHarnessAdapter,
+  stopAcpAfterSessionOpenFailure, withAcpColdStartRetry, type AcpUsageUpdate } from "@hikoo-core/ai-tide-core/adapter";
 import { KimiAuthController } from "./auth.js";
 import { KimiDaimonSession, readDaimonHistory } from "./daimon-session.js";
 import { findDaimonConversation } from "./daimon-store.js";
 import { kimiLocation, kimiLoginStatus, shareKimiLogin } from "./location.js";
-import { connectKimiAcp, KimiAcpSession } from "./session.js";
+import { KimiAcpSession } from "./session.js";
 import { findKimiCliWire, hasKimiGatewaySession, listKimiCliSessions, readKimiCliHistory } from "./history.js";
 import { prepareKimiGatewayHome } from "./gateway.js";
 import { prepareKimiDaimonMcp } from "./daimon-mcp.js";
@@ -347,30 +348,36 @@ export class KimiAdapter implements HarnessAdapter {
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
-    const plan = await this.prepareLaunch(options);
-    if (isKimiDaimonEntry(resolveKimiEntryPath(options.entryPath))) {
-      if (options.skills?.length) throw notSupported("Skill mounts require Kimi Code CLI.", { code: "ADAPTER_SKILLS_UNSUPPORTED" });
-      if (options.action === "resume" && !options.nativeSessionId) throw invalidArgument("Kimi Daimon resume requires a conversation key.");
-      const mcp = await prepareKimiDaimonMcp(plan.env.KIMI_SHARE_DIR, options.mcpServers);
-      try {
-        const conversation = options.action === "resume"
-          ? await findDaimonConversation(plan.env.KIMI_SHARE_DIR, options.nativeSessionId!, plan.cwd)
-          : undefined;
-        return new KimiDaimonSession(plan, conversation, options.model, options.reasoningEffort,
-          options.environment?.env?.HIKOO_SANDBOX_TMP_ROOT, mcp.cleanup, options.systemPrompt?.trim());
-      } catch (error) {
-        await mcp.cleanup();
-        throw error;
-      }
+    if (!isKimiDaimonEntry(resolveKimiEntryPath(options.entryPath))) {
+      return withAcpColdStartRetry(() => this.openAcpAttempt(options), { resume: options.action === "resume" });
     }
+    const plan = await this.prepareLaunch(options);
+    if (options.skills?.length) throw notSupported("Skill mounts require Kimi Code CLI.", { code: "ADAPTER_SKILLS_UNSUPPORTED" });
+    if (options.action === "resume" && !options.nativeSessionId) throw invalidArgument("Kimi Daimon resume requires a conversation key.");
+    const mcp = await prepareKimiDaimonMcp(plan.env.KIMI_SHARE_DIR, options.mcpServers);
+    try {
+      const conversation = options.action === "resume"
+        ? await findDaimonConversation(plan.env.KIMI_SHARE_DIR, options.nativeSessionId!, plan.cwd)
+        : undefined;
+      return new KimiDaimonSession(plan, conversation, options.model, options.reasoningEffort,
+        options.environment?.env?.HIKOO_SANDBOX_TMP_ROOT, mcp.cleanup, options.systemPrompt?.trim());
+    } catch (error) {
+      await mcp.cleanup();
+      throw error;
+    }
+  }
 
+  private async openAcpAttempt(options: HarnessSessionOptions): Promise<HarnessSession> {
+    const plan = await this.prepareLaunch(options);
+    const sessionOpenTimeoutMs = options.timeoutMs ?? DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS;
     let gatewayHome: Awaited<ReturnType<typeof prepareKimiGatewayHome>> | undefined;
     let skillRoot: string | undefined;
     const cleanup = async () => {
-      await gatewayHome?.cleanup();
-      if (skillRoot) await rm(skillRoot, { recursive: true, force: true });
+      try { await gatewayHome?.cleanup(); } finally {
+        if (skillRoot) await rm(skillRoot, { recursive: true, force: true });
+      }
     };
-    let connection: Awaited<ReturnType<typeof connectKimiAcp>>;
+    let connection: Awaited<ReturnType<typeof connectAcpStdio>>;
     try {
       if (options.skills?.length) {
         skillRoot = await mkdtemp(join(options.environment?.tempDir ?? tmpdir(), "kimi-skills-"));
@@ -384,9 +391,9 @@ export class KimiAdapter implements HarnessAdapter {
         gatewayHome = await prepareKimiGatewayHome(options.modelEndpoint, options.model, options.environment);
         gatewayHome.apply(plan.env);
       }
-      connection = await connectKimiAcp(plan, options.timeoutMs ?? 12_000);
+      connection = await connectAcpStdio(plan, { label: this.displayName, timeoutMs: options.timeoutMs ?? 12_000, onStop: cleanup });
     } catch (error) {
-      await cleanup();
+      await cleanup().catch(() => undefined);
       throw error;
     }
     const commands = captureAcpCommands(connection.peer);
@@ -418,12 +425,12 @@ export class KimiAdapter implements HarnessAdapter {
           if (extracted) initialUsage = { ...initialUsage, ...extracted };
         });
         try {
-          res = await connection.peer.call("session/resume", { ...params, sessionId: requested });
+          res = await connection.peer.call("session/resume", { ...params, sessionId: requested }, sessionOpenTimeoutMs);
         } finally {
           offReplay();
         }
       } else {
-        res = await connection.peer.call("session/new", params);
+        res = await connection.peer.call("session/new", params, sessionOpenTimeoutMs);
       }
       const attached = asRecord(res);
       const nativeSessionId = (resume ? options.nativeSessionId!.trim() : asString(attached?.sessionId));
@@ -455,12 +462,11 @@ export class KimiAdapter implements HarnessAdapter {
         initialUsage,
         initialCommands: commands.read(nativeSessionId, attached),
         ...acpSessionPermissions(options, params => isConfiguredAcpMcpPermission(params, configuredMcpServers)),
-        cleanup,
       });
     } catch (error) {
-      await connection.stop();
-      await cleanup();
-      throw error;
+      throw await stopAcpAfterSessionOpenFailure(connection, error, {
+        label: this.displayName, sessionOpenTimeoutMs, usingGateway: Boolean(options.modelEndpoint), mcpServers: options.mcpServers,
+      });
     } finally {
       commands.dispose();
     }
