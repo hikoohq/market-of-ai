@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HarnessMessage, HarnessTurnResult } from '@hikoo-core/ai-law-contracts';
@@ -255,8 +255,8 @@ async function answerAssessment(core: Rpc, runtime: Rpc, subject: Subject & {
 }
 
 async function workspaceFiles(cwd: string, names: string[]) {
-  const directory = await open(cwd, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  const identity = await directory.stat({ bigint: true });
+  const directory = constants.O_DIRECTORY ? await open(cwd, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW) : undefined;
+  const identity = await (directory?.stat({ bigint: true }) ?? lstat(cwd, { bigint: true }));
   const result: Record<string, string> = {};
   try {
     for (const name of names) {
@@ -271,7 +271,7 @@ async function workspaceFiles(cwd: string, names: string[]) {
         const chunks: Buffer[] = [];
         if (before.size) for await (const chunk of file.createReadStream({ start: 0, end: Number(before.size) - 1, autoClose: false })) chunks.push(chunk);
         const bytes = Buffer.concat(chunks);
-        const [after, current] = await Promise.all([file.stat({ bigint: true }), open(cwd, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+        const [after, current] = await Promise.all([file.stat({ bigint: true }), !directory ? lstat(cwd, { bigint: true }) : open(cwd, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
           .then(async dir => { try { return await dir.stat({ bigint: true }); } finally { await dir.close(); } })]);
         if (BigInt(bytes.length) !== before.size || before.size !== after.size || before.mtimeNs !== after.mtimeNs ||
             before.ctimeNs !== after.ctimeNs || current.dev !== identity.dev || current.ino !== identity.ino) {
@@ -281,7 +281,7 @@ async function workspaceFiles(cwd: string, names: string[]) {
       } finally { await file.close(); }
     }
     return result;
-  } finally { await directory.close(); }
+  } finally { await directory?.close(); }
 }
 
 async function gradeAssessment(runtime: Rpc, judge: RuntimeLocation, assessment: Assessment, transcript: Conversation, turns: SubjectTurn[],

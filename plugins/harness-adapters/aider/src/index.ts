@@ -32,8 +32,10 @@ import {
   type HarnessTurnResult,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
+import { buildIsolatedEnv, ensureDir, findPathExecutables, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  probeCliVersion,
+  unwrapWorkspaceSandboxPlan,
   adapterMethods,
   commonCliExtraDirs,
   discoverStandardNativeAssets,
@@ -58,6 +60,7 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   releaseTier: "beta",
   detect: true,
   launch: true,
+  workspaceSandboxLaunch: true,
   resume: true,
   interrupt: true,
   history: true,
@@ -340,15 +343,16 @@ export class AiderAdapter implements HarnessAdapter {
     });
   }
 
-  async resolveLocation({ harnessDir, identityProfileDir }: HarnessLocationOptions) {
-    const isolated = Boolean(identityProfileDir || harnessDir);
-    const homeDir = resolve(identityProfileDir ?? harnessDir ?? homedir());
+  async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
+    const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = profile !== undefined;
+    const homeDir = resolve(profile ?? homedir());
     const tempDir = isolated ? join(homeDir, "tmp") : undefined;
     return {
       nativeDir: nativeAiderDir(),
       environment: {
         homeDir,
-        configDir: homeDir,
+        configDir: isolated ? homeDir : nativeAiderDir(),
         ...(isolated ? { dataDir: homeDir, tempDir } : {}),
         env: { HOME: homeDir, ...(tempDir ? { TMPDIR: tempDir } : {}) },
       },
@@ -366,13 +370,12 @@ export class AiderAdapter implements HarnessAdapter {
     ) {
       return { state: "logged-in" };
     }
-    const home = environment?.homeDir ?? environment?.env?.HOME;
-    if (!home) return { state: "unknown" };
+    const home = environment?.homeDir ?? environment?.env?.HOME ?? homedir();
     const envFile = await readFile(join(resolve(home), ".env"), "utf8").catch(() => "");
     if (/^\s*(?:OPENAI|ANTHROPIC|GEMINI|DEEPSEEK)_API_KEY\s*=\s*\S+/m.test(envFile)) {
       return { state: "logged-in" };
     }
-    return { state: "logged-out" };
+    return { state: "unknown" };
   }
 
   async discover(): Promise<HarnessInstallation[]> {
@@ -383,19 +386,9 @@ export class AiderAdapter implements HarnessAdapter {
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
     const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
-    if (!(await isExecutableFile(target))) {
-      return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
-    }
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = result.code === 0 ? parseAiderVersion(`${result.stdout}\n${result.stderr}`) : null;
-    if (!version) {
-      return {
-        ...base,
-        version: null,
-        available: false,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
-      };
-    }
+    const probe = await probeCliVersion(target, parseAiderVersion);
+    const { version } = probe;
+    if (!version) return { ...base, ...(probe.available && { configDir: nativeAiderDir() }), ...probe };
     if (!isSupportedAiderVersion(version)) {
       return {
         ...base,
@@ -486,7 +479,7 @@ export class AiderAdapter implements HarnessAdapter {
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
-    const plan = await this.prepareLaunch(options);
+    const plan = unwrapWorkspaceSandboxPlan(await this.prepareLaunch(options));
     const sessionsDir = join(plan.env.HOME, ".aider", "hikoo-sessions");
     await ensureDir(sessionsDir);
     const isResume = options.action === "resume" && Boolean(options.nativeSessionId?.trim());

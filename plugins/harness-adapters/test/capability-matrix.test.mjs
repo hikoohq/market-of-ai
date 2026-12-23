@@ -107,7 +107,8 @@ test("repository capability-matrix.json passes validation and covers all adapter
 test("runtime create*Adapter() factories stay in exact parity with capability-matrix.json", async () => {
   const matrix = JSON.parse(await readFile(path.join(REPO_ROOT, MATRIX_RELATIVE_PATH), "utf8"));
   const discovered = discoverHarnessAdapters(REPO_ROOT);
-  const externalBoundary = new Set(["codex", "claude-code", "qwen-code", "opencode"]);
+  const nativePermissionModes = new Set(["codex", "claude-code", "qwen-code", "opencode", "antigravity-cli", "gemini-cli"]);
+  const boundary = { cli: 0, desktop: 0 };
 
   for (const { slug, dir, manifestPath } of discovered) {
     const entry = matrix.adapters[slug];
@@ -121,8 +122,12 @@ test("runtime create*Adapter() factories stay in exact parity with capability-ma
     const adapter = factories[0][1]();
     try {
       assert.equal(adapter.targetId, entry.targetId, `${slug}: targetId mismatch`);
-      if (externalBoundary.has(slug) || slug === "antigravity-cli" || slug === "gemini-cli") {
-        assert.equal(Boolean(adapter.capabilities.workspaceSandboxLaunch), externalBoundary.has(slug), `${slug}: workspace launcher`);
+      const workspaceSandboxLaunch = adapter.kind === "cli" && slug !== "antigravity-cli";
+      assert.equal(Boolean(adapter.capabilities.workspaceSandboxLaunch), workspaceSandboxLaunch, `${slug}: workspace launcher`);
+      assert.equal(Boolean(manifest.adapterInfo.capabilities.workspaceSandboxLaunch), workspaceSandboxLaunch, `${slug}: manifest workspace launcher`);
+      if (workspaceSandboxLaunch) boundary.cli++;
+      if (adapter.kind === "desktop") boundary.desktop++;
+      if (nativePermissionModes.has(slug)) {
         assert.deepEqual(adapter.capabilities.permissionModes, ["read-only", "edits", "full-access"], `${slug}: native permissions`);
       }
       assert.equal(Boolean(adapter.capabilities.mcp), entry.capabilities.mcp, `${slug}: mcp mismatch`);
@@ -148,6 +153,7 @@ test("runtime create*Adapter() factories stay in exact parity with capability-ma
       if (typeof adapter.dispose === "function") await adapter.dispose();
     }
   }
+  assert.deepEqual(boundary, { cli: 28, desktop: 9 });
 });
 
 test("isSubstantiveReason rejects empty, short and evasive placeholders while accepting detailed technical reasons", () => {

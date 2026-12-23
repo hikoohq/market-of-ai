@@ -1,6 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import { marketPackageCacheDir } from '@hikoo-core/ai-scroll-spec';
 import { temporaryHome } from './testing/home.js';
@@ -34,6 +37,54 @@ async function traceGit(t: TestContext, dir: string) {
   };
 }
 type TestPin = { id: string; version: string; commit_sha: string; content_sha256: string };
+
+test('remote catalog Git fetch uses the host proxy over inherited proxy settings', async t => {
+  const dir = await temporaryHome(t);
+  const original = { https_proxy: process.env.https_proxy, no_proxy: process.env.no_proxy,
+    GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
+  t.after(() => {
+    for (const [name, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  async function proxy() {
+    const requests: string[] = [];
+    const server = createServer();
+    server.on('connect', (request, socket) => {
+      requests.push(request.url ?? '');
+      socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    });
+    await once(server.listen(0, '127.0.0.1'), 'listening');
+    t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+    return { requests, url: 'http://127.0.0.1:' + (server.address() as AddressInfo).port };
+  }
+  const [ambient, host] = await Promise.all([proxy(), proxy()]);
+  process.env.https_proxy = ambient.url;
+  process.env.no_proxy = 'localhost';
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  process.env.GIT_CONFIG_GLOBAL = join(dir, 'gitconfig');
+  const source = 'https://github.com/hikoohq/market-of-ai.git';
+  const market = new MarketCatalog(dir, source, undefined,
+    async () => ({ url: host.url, mode: 'proxy', nodeId: null }));
+  const networkError = { code: 'UNAVAILABLE', details: { code: 'MARKET_CATALOG_FETCH_FAILED', userFacing: true } };
+  await assert.rejects(market.list(true), networkError);
+  assert.deepEqual(host.requests, ['github.com:443']);
+  assert.deepEqual(ambient.requests, []);
+  await assert.rejects(new MarketCatalog(join(dir, 'fallback'), source).list(true), networkError);
+  assert.deepEqual(ambient.requests, ['github.com:443']);
+  assert.equal(process.env.https_proxy, ambient.url);
+});
+
+test('catalog startup gives a Chinese installation hint when Git is missing', async t => {
+  const dir = await temporaryHome(t);
+  const previous = process.env.PATH;
+  process.env.PATH = dir;
+  t.after(() => { if (previous === undefined) delete process.env.PATH; else process.env.PATH = previous; });
+  await assert.rejects(new MarketCatalog(dir, dir).list(true), {
+    code: 'FAILED_PRECONDITION', message: /请.*安装 Git/, details: { code: 'GIT_NOT_INSTALLED', userFacing: true },
+  });
+});
 
 test('the local Git source preserves provenance and repairs a tampered package cache', async t => {
   const dir = await temporaryHome(t), repo = join(dir, 'repo');

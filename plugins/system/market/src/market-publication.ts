@@ -333,14 +333,12 @@ export class MarketPublication<T extends PublicationDraft> {
 
   async saveFiles(request: PublicationDownloadRequest): Promise<PublicationDownloadReceipt> {
     if (this.kind !== 'submissions') throw invalid('仅本人投稿草稿可下载原件。');
-    let target: Awaited<ReturnType<typeof emptyPublicationDirectory>> | undefined;
     let pending: Awaited<ReturnType<typeof stagePublicationDownload>> | undefined;
     try {
       return await this.change(async (draft, slot) => {
         const { review, origin, accountId } = this.downloadDraft(draft, slot, request);
         const { directory: path, dev, ino, parentDev, parentIno } = request;
         const selected = await emptyPublicationDirectory({ path, dev, ino, parentDev, parentIno });
-        target = selected;
         const verifyDraft = async () => {
           this.downloadDraft(await this.readSlot(slot), slot, request);
           await this.verifyOwner(slot);
@@ -368,8 +366,6 @@ export class MarketPublication<T extends PublicationDraft> {
     } catch (error) {
       const rollback = await pending?.rollback();
       throw rollback ? withPublicationDiskOutcome(error, 'rollback', rollback) : error;
-    } finally {
-      await target?.handle.close();
     }
   }
 

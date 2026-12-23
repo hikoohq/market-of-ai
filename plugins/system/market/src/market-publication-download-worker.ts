@@ -2,20 +2,19 @@
 // the child can start from the signed bytes without loading a file from the chosen folder.
 export const publicationDownloadWorker = String.raw`
 "use strict";
-const { constants, closeSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync,
+const { closeSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync,
   openSync, readdirSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 
-if (!process.send || !process.getuid || !constants.O_DIRECTORY || !constants.O_NOFOLLOW) process.exit(1);
-const dirFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-const fileFlags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
+if (!process.send) process.exit(1);
 const same = (left, right) => left.dev === right.dev && left.ino === right.ino;
 const unsafe = () => new Error("所选目录或其子目录已变动，已停止保存。");
 const stat = name => lstatSync(name, { bigint: true });
 const fstat = fd => fstatSync(fd, { bigint: true });
 function directoryIdentity(name) {
-  const fd = openSync(name, dirFlags);
-  try { return fstatSync(fd, { bigint: true }); } finally { closeSync(fd); }
+  const entry = stat(name);
+  if (!entry.isDirectory()) throw unsafe();
+  return entry;
 }
 function components(path) {
   const names = path.split("/");
@@ -41,7 +40,8 @@ function transaction(root, tree) {
     const here = stack.at(-1);
     const parent = stack.at(-2)?.identity ?? root.parent;
     if (!same(directoryIdentity("."), here.identity) || !same(directoryIdentity(".."), parent)) throw unsafe();
-    if (location() !== join(placement, rootPath(here.path))) throw unsafe();
+    const expected = join(placement, rootPath(here.path));
+    if (location() !== expected || !same(directoryIdentity(expected), here.identity)) throw unsafe();
   }
 
   function moveTo(names) {
@@ -63,9 +63,9 @@ function transaction(root, tree) {
   }
 
   function verifyEntry(entry, nlink) {
-    const current = fstat(entry.fd);
+    const current = entry.isDirectory ? directoryIdentity(entry.name) : fstat(entry.fd);
     if (!same(current, entry.identity) || !same(stat(entry.name), current) ||
-        (nlink !== undefined && current.nlink !== nlink)) throw unsafe();
+        (!entry.isDirectory && (!current.isFile() || current.nlink !== nlink))) throw unsafe();
   }
 
   return {
@@ -78,14 +78,12 @@ function transaction(root, tree) {
         moveTo(parents);
         mkdirSync(name, { mode: 0o700 });
         retained.push({ path, kind: "directory", state: "unconfirmed" });
-        const fd = openSync(name, dirFlags);
-        handles.push(fd);
-        const identity = fstat(fd);
-        if (!identity.isDirectory() || identity.uid !== BigInt(process.getuid()) ||
-            (identity.mode & 0o7777n) !== 0o700n || identity.nlink !== 2n) throw unsafe();
-        const entry = { name, parents, fd, identity, isDirectory: true };
+        const identity = directoryIdentity(name);
+        if ((process.getuid && identity.uid !== BigInt(process.getuid())) ||
+            (process.platform !== "win32" && (identity.mode & 0o7777n) !== 0o700n)) throw unsafe();
+        const entry = { name, parents, identity, isDirectory: true };
         check();
-        verifyEntry(entry, 2n);
+        verifyEntry(entry);
         process.chdir(name);
         stack.push({ path, identity });
         check();
@@ -97,7 +95,7 @@ function transaction(root, tree) {
         const parents = components(file.path);
         const name = parents.pop();
         moveTo(parents);
-        const fd = openSync(name, fileFlags, 0o600);
+        const fd = openSync(name, "wx", 0o600);
         handles.push(fd);
         const item = { path: file.path, kind: "file", state: "unconfirmed", truncated: false, verifiedZero: false };
         retained.push(item);

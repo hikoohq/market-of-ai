@@ -4,10 +4,11 @@ import { constants } from 'node:fs';
 import { access, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
-import { failedPrecondition, unavailable } from '@hikoo-core/ai-law-contracts';
+import { failedPrecondition, isVortexError, unavailable, type NetworkEgressEndpoint } from '@hikoo-core/ai-law-contracts';
 import { marketCatalogCacheDir, marketPackageCacheDir } from '@hikoo-core/ai-scroll-spec';
 import { communityBuildSchema, communityMaterialSchema, communityPublisherSchema, communityRevocationsSchema, communitySpkiSha256, z,
   type SignedCommunityRevocations } from '@hikoo-core/ai-tide-core';
+import { systemProxyFor } from '@hikoo-core/ai-tide-core/net';
 import type { MarketCatalogItem, MarketPackageType, MarketPin } from '@hikoo-plugins/system-shared';
 import {
   marketRepo, checkClosure, checkManifest, checkSuccessor, fullCommit, hash, manifestSchema, packageDigest, parseCatalogJson, parseCatalogSchema, pinSchema,
@@ -18,6 +19,7 @@ import { sealedSkillEntry } from '@hikoo-plugins/system-shared';
 import { deriveCardProfile, sealedIdentityAvatar, sealedIdentityName, type MarketCardProfile } from '@hikoo-plugins/system-shared';
 import { isPurposeTemplate } from '@hikoo-plugins/system-shared';
 import type { TemplateType } from '@hikoo-plugins/system-shared';
+import { marketGitUnavailable } from './error-registry.js';
 
 export type { MarketManifest, MarketPackageFile, MarketResolved, VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 type InstallationItem = CatalogIndex['items'][number] & Pick<MarketCatalogItem, 'type' | 'upstream'>;
@@ -41,17 +43,49 @@ const frameMagic = Buffer.from('HPK1');
 const frameHeader = z.object({ id: z.string(), version: z.string(), commit_sha: z.string(), content_sha256: z.string(),
   files: z.array(z.object({ path: z.string(), mode: z.string(), length: z.number().int().nonnegative() })),
 });
-async function git(dir: string, ...args: string[]): Promise<Buffer> {
+const gitMissing = (error: unknown) => isVortexError(error) && error.details?.code === 'GIT_NOT_INSTALLED';
+const missingClt = /^\s*(?:xcrun:\s*error:\s*(?:(?:invalid\s+)?active developer path|missing\s+DEVELOPER_DIR\s+path)|xcode-select:\s*note:\s*no developer tools were found|xcode-select\s+--install\s*$)/im;
+
+async function runGit(dir: string, args: string[], env = process.env): Promise<Buffer> {
   const maxBuffer = args[0] === 'cat-file' && args[1] === 'blob' ? maxPackageBytes : 64 * 1024 ** 2;
   const result = await exec('git', ['--no-replace-objects', '-C', dir, ...args], {
     encoding: 'buffer', maxBuffer, timeout: 90_000, windowsHide: true,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
+    env: { ...env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
+  }).catch((error: NodeJS.ErrnoException & { stderr?: Buffer }) => {
+    if (error.code === 'ENOENT' || (process.platform === 'darwin' && missingClt.test(String(error.stderr ?? '')))) {
+      throw marketGitUnavailable();
+    }
+    throw error;
   });
   return result.stdout;
 }
 
+const git = (dir: string, ...args: string[]) => runGit(dir, args);
+
+async function gitProxyEnv(source: string, endpoint?: () => Promise<NetworkEgressEndpoint | undefined>) {
+  const route = await endpoint?.().catch(error => {
+    if (isVortexError(error) && ['NOT_FOUND', 'UNAVAILABLE'].includes(error.code)) return undefined;
+    throw error;
+  });
+  const proxy = route?.mode === 'direct' ? undefined
+    : route ? { url: route.url, auth: undefined } : await systemProxyFor(new URL(source));
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/^(?:https?|all|no)_proxy$/i.test(key)) delete env[key];
+  }
+  if (proxy?.url) {
+    const url = new URL(proxy.url);
+    if (proxy.auth) {
+      url.username = proxy.auth.username;
+      url.password = proxy.auth.password;
+    }
+    Object.assign(env, { https_proxy: url.href, http_proxy: url.href });
+  }
+  return env;
+}
+
 async function readGitObject(dir: string, message: string, ...args: string[]): Promise<Buffer> {
-  const bytes = await git(dir, ...args).catch(() => undefined);
+  const bytes = await git(dir, ...args).catch(error => { if (gitMissing(error)) throw error; });
   requireCatalog(bytes, message);
   return bytes;
 }
@@ -156,7 +190,8 @@ export class MarketCatalog {
   private refreshing?: Promise<CatalogIndex>;
 
   constructor(homeDir: string, source = process.env.HIKOO_MARKET_REPO || official,
-    private readonly verifyRevocations?: (value: SignedCommunityRevocations) => Promise<unknown>) {
+    private readonly verifyRevocations?: (value: SignedCommunityRevocations) => Promise<unknown>,
+    private readonly egressEndpoint?: () => Promise<NetworkEgressEndpoint | undefined>) {
     requireCatalog(source === official || path.isAbsolute(source), 'HIKOO_MARKET_REPO 必须为只读 Git 检出或 Market 官方地址');
     this.cache = marketCatalogCacheDir(homeDir);
     this.packageCache = marketPackageCacheDir(homeDir);
@@ -200,9 +235,11 @@ export class MarketCatalog {
     const sourceRef = this.source === official ? 'refs/heads/main' : 'HEAD';
     try {
       // Fetch into a private ref so simultaneous processes cannot change each other's candidate.
-      await git(this.cache, '-c', 'gc.auto=0', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
-        '--', this.source, sourceRef + ':' + incoming);
-    } catch {
+      const env = this.source === official ? await gitProxyEnv(this.source, this.egressEndpoint) : undefined;
+      await runGit(this.cache, ['-c', 'gc.auto=0', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
+        '--', this.source, sourceRef + ':' + incoming], env);
+    } catch (error) {
+      if (gitMissing(error)) throw error;
       throw unavailable('市场目录拉取失败，请检查网络连接或目录源后重试。', { code: 'MARKET_CATALOG_FETCH_FAILED', userFacing: true });
     }
     try {

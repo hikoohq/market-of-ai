@@ -1,5 +1,5 @@
-import { constants, fstatSync, lstatSync, readdirSync } from 'node:fs';
-import { open, readdir, realpath, type FileHandle } from 'node:fs/promises';
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { lstat, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, resolve } from 'node:path';
 import type { SelectedDirectoryTarget } from '@hikoo-core/ai-law-contracts';
 import { hash } from '@hikoo-plugins/system-shared';
@@ -20,23 +20,14 @@ export interface PublicationDownloadReceipt extends PublicationDownloadBinding {
 
 type DraftFile = { path: string; mode?: string | null; after_base64?: string | null };
 type DirectoryIdentity = { dev: bigint; ino: bigint };
-type EmptyDirectory = { directory: string; handle: FileHandle; identity: DirectoryIdentity; parent: DirectoryIdentity };
+type EmptyDirectory = { directory: string; identity: DirectoryIdentity; parent: DirectoryIdentity };
 
 const invalid = (message: string) => new MarketInstallError('PUBLICATION_DRAFT_INVALID', message);
 const destinationInvalid = () => invalid('请选择一个已存在的空目录，不能使用符号链接。');
 
-async function identity(handle: FileHandle): Promise<DirectoryIdentity> {
-  const { dev, ino } = await handle.stat({ bigint: true });
-  return { dev, ino };
-}
-
 export async function emptyPublicationDirectory(selection: SelectedDirectoryTarget): Promise<EmptyDirectory> {
   const input = selection.path;
   if (!isAbsolute(input) || input.includes('\0')) throw destinationInvalid();
-  if (!constants.O_DIRECTORY || !constants.O_NOFOLLOW) {
-    throw invalid('当前平台无法核验所选目录，已停止保存。');
-  }
-  const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
   const selected = resolve(input);
   const unavailable = (error: NodeJS.ErrnoException): never => {
     if (['ENOENT', 'ENOTDIR', 'ELOOP', 'EMLINK'].includes(error.code ?? '')) throw destinationInvalid();
@@ -44,25 +35,19 @@ export async function emptyPublicationDirectory(selection: SelectedDirectoryTarg
   };
   const parentDirectory = await realpath(dirname(selected)).catch(unavailable);
   const directory = join(parentDirectory, basename(selected));
-  const parent = await open(parentDirectory, flags).catch(unavailable);
-  try {
-    const handle = await open(directory, flags).catch(unavailable);
-    try {
-      const rootIdentity = await identity(handle);
-      const parentIdentity = await identity(parent);
-      if (rootIdentity.dev.toString() !== selection.dev || rootIdentity.ino.toString() !== selection.ino ||
-          parentIdentity.dev.toString() !== selection.parentDev || parentIdentity.ino.toString() !== selection.parentIno) {
-        throw invalid('所选目录或其父目录已变动，请重新选择保存位置。');
-      }
-      if ((await readdir(directory)).length) throw invalid('所选目录非空，请选择空目录以免覆盖现有文件。');
-      return { directory, handle, identity: rootIdentity, parent: parentIdentity };
-    } catch (error) {
-      await handle.close();
-      throw error;
-    }
-  } finally {
-    await parent.close();
+  const [child, parent] = await Promise.all([
+    lstat(directory, { bigint: true }).catch(unavailable),
+    lstat(parentDirectory, { bigint: true }).catch(unavailable),
+  ]);
+  if (!child.isDirectory() || !parent.isDirectory()) throw destinationInvalid();
+  if (String(child.dev) !== selection.dev || String(child.ino) !== selection.ino ||
+      String(parent.dev) !== selection.parentDev || String(parent.ino) !== selection.parentIno) {
+    throw invalid('所选目录或其父目录已变动，请重新选择保存位置。');
   }
+  const target = { directory: await realpath(directory).catch(unavailable),
+    identity: { dev: child.dev, ino: child.ino }, parent: { dev: parent.dev, ino: parent.ino } };
+  verifyEmptyPublicationDirectory(target);
+  return target;
 }
 
 export function verifyEmptyPublicationDirectory(target: EmptyDirectory) {
@@ -72,11 +57,10 @@ export function verifyEmptyPublicationDirectory(target: EmptyDirectory) {
     const directory = lstatSync(target.directory, { bigint: true });
     const parent = lstatSync(dirname(target.directory), { bigint: true });
     if (!directory.isDirectory() || !parent.isDirectory() ||
-        !same(directory, target.identity) || !same(parent, target.parent)) throw changed();
+        !same(directory, target.identity) || !same(parent, target.parent) ||
+        realpathSync(target.directory) !== target.directory) throw changed();
   };
   try {
-    const pinned = fstatSync(target.handle.fd, { bigint: true });
-    if (!pinned.isDirectory() || !same(pinned, target.identity)) throw changed();
     verify();
     const names = readdirSync(target.directory);
     verify();

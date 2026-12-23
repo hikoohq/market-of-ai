@@ -36,7 +36,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, findPathExecutables, isExecutableFile, isPathWithin, quitMacApp, runProcess } from "@hikoo-core/ai-tide-core";
 import { adapterMethods, checkNativeSessionId, composeTuiCleanups, discoverStandardNativeAssets, effectiveSessionPermissionMode,
-  mountHarnessSkills, pageHistory, serveHarnessAdapter, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
+  mountHarnessSkills, pageHistory, probeCliVersion, serveHarnessAdapter, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
 import { ZcodeAuthController } from "./auth.js";
 import { prepareZcodeProfile, shareZcodeLogin, zcodeLocation, zcodeLoginStatus } from "./location.js";
 import { connectZcodeAppServer } from "./protocol.js";
@@ -203,21 +203,22 @@ export class ZcodeAdapter implements HarnessAdapter {
       displayName: formatHarnessInstallName(installNames, classifyHarnessInstallSource(target, resolved)) };
     const unavailable = { ...base, available: false, capabilities: { openTui: false, tuiResume: false, openDesktop,
       openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [] } };
-    if (!(await isExecutableFile(target))) {
-      return { ...unavailable, version: null, reason: "ENTRY_NOT_EXECUTABLE" };
-    }
-    const { command, args } = zcodeCommandAndArgs(target, ["--version"]);
-    const result = await runProcess(command, args, { env: zcodeEnv(target), timeoutMs: 5_000 });
-    const version = result.code === 0 ? parseZcodeVersion(`${result.stdout}\n${result.stderr}`) : null;
-    if (!version) {
-      return {
-        ...unavailable,
-        version: null,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
-      };
-    }
-    if (!isSupportedZcodeVersion(version)) return { ...unavailable, version, reason: "Supported CLI versions: " + this.cliVersionRange };
     const standalone = !isZcodeScript(target) && !isZcodeScript(resolved);
+    let version: string | null;
+    if (standalone) {
+      const probe = await probeCliVersion(target, parseZcodeVersion);
+      if (!probe.available) return { ...unavailable, ...probe };
+      version = probe.version;
+    } else {
+      if (!await isExecutableFile(target)) return { ...unavailable, version: null, reason: "ENTRY_NOT_EXECUTABLE" };
+      const { command, args } = zcodeCommandAndArgs(resolved, ["--version"]);
+      const result = await runProcess(command, args, { env: zcodeEnv(target), timeoutMs: 8_000 });
+      version = result.code === 0 && !result.stdoutTruncated ? parseZcodeVersion(`${result.stdout}\n${result.stderr}`) : null;
+      if (!version && !(result.timedOut && await isExecutableFile(target))) {
+        return { ...unavailable, version: null, reason: "VERSION_NOT_RECOGNIZED" };
+      }
+    }
+    if (version && !isSupportedZcodeVersion(version)) return { ...unavailable, version, reason: "Supported CLI versions: " + this.cliVersionRange };
     return {
       ...base,
       version,
@@ -365,7 +366,7 @@ export class ZcodeAdapter implements HarnessAdapter {
       const res = asRecord(
         resume
           ? await client.call("session/resume", { sessionId: options.nativeSessionId!.trim(), workspace, ...(mcpServers.length && { mcpServers }) })
-          : await client.call("session/create", { workspace, mode: mode ?? "yolo", ...(mcpServers.length && { mcpServers }) }),
+          : await client.call("session/create", { workspace, ...(mode && { mode }), ...(mcpServers.length && { mcpServers }) }),
       );
       const sessionObj = asRecord(res?.session);
       const nativeSessionId = resume

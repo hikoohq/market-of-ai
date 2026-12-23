@@ -115,6 +115,7 @@
       ],
       "detect": true,
       "launch": true,
+      "workspaceSandboxLaunch": true,
       "resume": true,
       "interrupt": true,
       "history": true,

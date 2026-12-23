@@ -23,8 +23,9 @@ import {
   type HarnessTuiPrepareOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, isPathWithin, runProcess } from "@hikoo-core/ai-tide-core";
+import { buildIsolatedEnv, ensureDir, findPathExecutables, isPathWithin, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  probeCliVersion,
   DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, withAcpColdStartRetry,
   acpSessionPermissions, effectiveSessionPermissionMode,
   adapterMethods,
@@ -46,7 +47,6 @@ import { CopilotAuthController, inspectCopilotAuthDir } from "./auth.js";
 export const COPILOT_CLI_TARGET_ID = "copilot-cli" as const;
 
 const DISPLAY_NAME = "GitHub Copilot CLI";
-const NATIVE_DIR = join(homedir(), ".copilot");
 const PROFILE_ENV = "COPILOT_HOME";
 const BINARIES = ["copilot"];
 const CLI_VERSION_RANGE = ">=0.0.350";
@@ -58,6 +58,7 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   releaseTier: "beta",
   detect: true,
   launch: true,
+  workspaceSandboxLaunch: true,
   resume: true,
   interrupt: true,
   history: true,
@@ -92,7 +93,7 @@ export function isSupportedCopilotHelp(helpOutput: string): boolean {
 }
 
 function nativeProfileDir(): string {
-  return resolve(process.env[PROFILE_ENV]?.trim() || NATIVE_DIR);
+  return resolve(process.env[PROFILE_ENV]?.trim() || join(homedir(), ".copilot"));
 }
 
 function copilotEnv(environment?: HarnessEnvironmentSpec): Record<string, string> {
@@ -147,10 +148,11 @@ export class CopilotCliAdapter implements HarnessAdapter {
     });
   }
 
-  async resolveLocation({ harnessDir, identityProfileDir }: HarnessLocationOptions) {
+  async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
     const nativeDir = nativeProfileDir();
-    const isolated = Boolean(identityProfileDir || harnessDir);
-    const configDir = resolve(identityProfileDir ?? harnessDir ?? nativeDir);
+    const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = profile !== undefined;
+    const configDir = resolve(profile ?? nativeDir);
     const tempDir = isolated ? join(configDir, "tmp") : undefined;
     return {
       nativeDir,
@@ -173,13 +175,12 @@ export class CopilotCliAdapter implements HarnessAdapter {
     ) {
       return { state: "logged-in" };
     }
-    const explicitDir = environment?.env?.[PROFILE_ENV] ?? environment?.configDir ?? environment?.dataDir;
-    if (!explicitDir) return { state: "unknown" };
-    const inspected = await inspectCopilotAuthDir(explicitDir);
+    const profile = environment?.env?.[PROFILE_ENV] ?? environment?.configDir ?? environment?.dataDir ?? nativeProfileDir();
+    const inspected = await inspectCopilotAuthDir(profile);
     if (inspected.loggedIn) {
       return { state: "logged-in", ...(inspected.accountLabel ? { accountLabel: inspected.accountLabel } : {}) };
     }
-    return { state: "logged-out" };
+    return { state: environment?.dataDir && resolve(profile) === resolve(environment.dataDir) ? "logged-out" : "unknown" };
   }
 
   async discover(): Promise<HarnessInstallation[]> {
@@ -190,19 +191,9 @@ export class CopilotCliAdapter implements HarnessAdapter {
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
     const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
-    if (!(await isExecutableFile(target))) {
-      return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
-    }
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = result.code === 0 ? parseCopilotVersion(`${result.stdout}\n${result.stderr}`) : null;
-    if (!version) {
-      return {
-        ...base,
-        version: null,
-        available: false,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
-      };
-    }
+    const probe = await probeCliVersion(target, parseCopilotVersion);
+    const { version } = probe;
+    if (!version) return { ...base, ...(probe.available && { configDir: nativeProfileDir() }), ...probe };
     if (!isSupportedCopilotVersion(version)) {
       return {
         ...base,

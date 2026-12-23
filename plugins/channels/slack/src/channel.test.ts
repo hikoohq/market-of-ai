@@ -3,10 +3,68 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { frame, mockChannel, until } from "@hikoo-ext/channel-shared/testing";
+import { alreadyExists, notFound } from "@hikoo-core/ai-law-contracts";
 import { createSlackPlugin } from "./index.js";
 
 const appToken = "xapp-fixture-slack-app-secret", botToken = "xoxb-fixture-slack-bot-secret";
 const bot = "UBOT", dm = "DDIRECT", channel = "CCHANNEL", root = "1700000000.000100";
+
+test("Slack reports an unavailable bridge or binding in the source conversation and deduplicates accepted messages", async t => {
+  let bridgeReady = false;
+  const acks: string[] = [];
+  const f: Awaited<ReturnType<typeof mockChannel>> = await mockChannel(t, {
+    http: ({ url }) => {
+      if (url.pathname === "/api/auth.test") return { body: { ok: true, user_id: bot, team_id: "TOWNER" } };
+      if (url.pathname === "/api/apps.connections.open") return { body: { ok: true, url: f.gatewayUrl + "?ticket=fixture" } };
+      return { body: { ok: true, channel: dm, ts: root } };
+    },
+    connect: socket => {
+      frame(socket, { type: "hello" });
+      socket.on("message", data => { acks.push(JSON.parse(data.toString()).envelope_id); });
+    },
+  });
+  const plugin = createSlackPlugin({ apiBaseUrl: f.apiBaseUrl, gatewayUrl: f.gatewayUrl });
+  await f.activate({
+    ...plugin,
+    activate(context) {
+      const host = context.host;
+      return plugin.activate({
+        ...context,
+        host: {
+          ...host,
+          listCapabilityProviders: name => name === "channel.bridge" && !bridgeReady ? [] : host.listCapabilityProviders(name),
+          async callCapability<T>(name: string, method: string, params?: Record<string, unknown>, options?: { pluginId?: string }) {
+            if (name === "channel.bridge") {
+              if (String(params?.externalMessageId).includes("000300")) throw alreadyExists("Accepted");
+              throw notFound("Fixture target unavailable");
+            }
+            return host.callCapability<T>(name, method, params, options);
+          },
+        },
+      });
+    },
+  }, { appToken, botToken });
+  await f.call("channel.auth.action", { action: "test" });
+  await f.bind(dm);
+  const event = (envelope_id: string, ts: string) => frame(f.current(), {
+    type: "events_api", envelope_id, payload: { type: "event_callback", team_id: "TOWNER",
+      event: { type: "message", user: "UHUMAN", channel: dm, ts, text: "hello" } },
+  });
+  const posts = () => f.requests.filter(row => row.url.pathname.endsWith("chat.postMessage")).map(row => row.json);
+  event("no-bridge", root);
+  await until(() => posts().length === 1);
+  assert.match(String(posts()[0].text), /主应用.*未就绪/);
+  bridgeReady = true;
+  event("no-target", "1700000000.000200");
+  event("duplicate", "1700000000.000300");
+  event("next", "1700000000.000400");
+  await until(() => posts().some(row => row.thread_ts === "1700000000.000400"));
+  assert.deepEqual(posts().map(row => [row.channel, row.thread_ts]), [
+    [dm, root], [dm, "1700000000.000200"], [dm, "1700000000.000400"],
+  ]);
+  assert.match(String(posts()[1].text), /绑定的目标不可用/);
+  assert.deepEqual(acks, ["no-bridge", "no-target", "duplicate", "next"]);
+});
 
 test("Slack Socket Mode acks envelopes, renews tickets and posts split replies to the original Thread", async t => {
   const acks: string[] = [];

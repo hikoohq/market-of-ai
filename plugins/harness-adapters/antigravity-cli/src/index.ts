@@ -28,8 +28,9 @@ import {
   type HarnessTuiPrepareOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
+import { buildIsolatedEnv, ensureDir, findPathExecutables, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  probeCliVersion,
   withAcpColdStartRetry,
   BaseHarnessAdapter, discoverStandardNativeAssets, mountHarnessSkills, adapterMethods, commonCliExtraDirs, connectAcpStdio, isConfiguredAcpMcpPermission, listAcpNativeSessions, manualQuotaReader,
   openAcpSession, readAcpHistory, serveHarnessAdapter,
@@ -490,13 +491,9 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
     const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target, configDir: NATIVE_DIR };
-    if (!(await isExecutableFile(target))) return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
-    const versionResult = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = versionResult.code === 0 ? parseAntigravityCliVersion(`${versionResult.stdout}\n${versionResult.stderr}`) : null;
-    if (!version) {
-      return { ...base, version: null, available: false,
-        reason: versionResult.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED" };
-    }
+    const probe = await probeCliVersion(target, parseAntigravityCliVersion);
+    const { version } = probe;
+    if (!version) return { ...base, ...probe };
     if (!isSupportedAntigravityCliVersion(version)) {
       return { ...base, version, available: false, reason: "Supported CLI versions: " + this.cliVersionRange };
     }

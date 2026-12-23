@@ -45,7 +45,7 @@ export function publicationWorkerOutcome(directory: string, value: unknown, reta
 export async function startPublicationWorker(directory: string, program: string) {
   const child = spawn(process.execPath, ['--input-type=commonjs', '-e', program], {
     cwd: directory,
-    env: { ELECTRON_RUN_AS_NODE: '1' },
+    env: { ELECTRON_RUN_AS_NODE: '1', SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR },
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     serialization: 'advanced',
     windowsHide: true,

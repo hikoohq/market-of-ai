@@ -1,4 +1,4 @@
-import { isValidPluginId, registerErrorRefs, type PluginModule } from '@hikoo-core/ai-law-contracts';
+import { isValidPluginId, registerErrorRefs, type NetworkEgressEndpoint, type PluginModule } from '@hikoo-core/ai-law-contracts';
 import { resolveHikooHome } from '@hikoo-core/ai-scroll-spec';
 import { communityPinSchema, nonEmptyStringSchema, hikooIdSchema, z } from '@hikoo-core/ai-tide-core';
 import { definePlugin, rpcMethod } from '@hikoo-core/ai-tide-core/plugin';
@@ -10,12 +10,12 @@ import {
   packageId,
   packageTypes,
   pinSchema,
-  PLUGIN_ERROR_REGISTRY,
   publishedPurpose,
   templateTypes,
   toMarketInstallVortexError,
   type PublicationAccount,
 } from '@hikoo-plugins/system-shared';
+import { PLUGIN_ERROR_REGISTRY } from './error-registry.js';
 import { MarketAuthorRevision } from './market-author-revision.js';
 import { MarketCatalog } from './market-catalog.js';
 import { MarketDefaultSync } from './market-default-sync.js';
@@ -150,7 +150,8 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
     context.host.callCapability<T>('hikoo.core', method, params, { pluginId: 'vortex.core' });
   const templateOrigin = async () => (await core<PublicationAccount>('platform.account.status', {})).origin;
 
-  const catalog = new MarketCatalog(home, undefined, revocations => marketHost(context.host, 'revocations.sync', revocations));
+  const catalog = new MarketCatalog(home, undefined, revocations => marketHost(context.host, 'revocations.sync', revocations),
+    () => core<NetworkEgressEndpoint>('network.egress.endpoint', {}));
   const market = new MarketInstaller(home, catalog, context.host);
   const defaultSync = new MarketDefaultSync(home, catalog, market, context.host, {
     logger: context.logger,

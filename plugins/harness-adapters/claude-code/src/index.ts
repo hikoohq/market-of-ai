@@ -1,3 +1,4 @@
+import { probeCliVersion } from "@hikoo-core/ai-tide-core/adapter";
 import { prepareTuiLaunch } from "./tui.js";
 import { discoverClaudeNativeAssets } from "./native.js";
 import { ClaudeAuth } from "./auth.js";
@@ -29,7 +30,7 @@ import {
   type HarnessSessionOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { LineTransport, ensureDir, isExecutableFile, runProcess, spawnOwned, stopOwned } from "@hikoo-core/ai-tide-core";
+import { LineTransport, ensureDir, spawnOwned, stopOwned } from "@hikoo-core/ai-tide-core";
 import { BaseHarnessAdapter, adapterMethods, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import {
   appendExtraDirArgs,
@@ -211,19 +212,9 @@ export class ClaudeCodeAdapter extends BaseHarnessAdapter implements HarnessAdap
       displayName: formatHarnessInstallName(installNames, classifyHarnessInstallSource(target, resolved)) };
     const unavailable = { ...base, available: false, capabilities: { openTui: false, tuiResume: false, openDesktop: false,
       identityLogin: false, supportedModelProtocols: [] } };
-    if (!(await isExecutableFile(target))) {
-      return { ...unavailable, version: null, reason: "ENTRY_NOT_EXECUTABLE" };
-    }
-
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = result.code === 0 ? parseClaudeVersion(`${result.stdout}\n${result.stderr}`) : null;
-    if (!version) {
-      return {
-        ...unavailable,
-        version: null,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
-      };
-    }
+    const probe = await probeCliVersion(target, parseClaudeVersion);
+    const { version } = probe;
+    if (!version) return { ...unavailable, ...probe };
 
     return isSupportedClaudeVersion(version) ? { ...base, version, available: true }
       : { ...unavailable, version, reason: "Supported CLI versions: " + this.cliVersionRange };

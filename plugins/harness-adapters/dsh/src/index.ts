@@ -21,8 +21,9 @@ import {
   type HarnessSessionOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
+import { findPathExecutables, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  probeCliVersion,
   adapterMethods, captureAcpCommands, DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, discoverStandardNativeAssets,
   extractAcpUsageUpdate, serveHarnessAdapter, stopAcpAfterSessionOpenFailure, withAcpColdStartRetry, type AcpUsageUpdate,
 } from "@hikoo-core/ai-tide-core/adapter";
@@ -139,20 +140,9 @@ export class DshAdapter implements HarnessAdapter {
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
     const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
-    if (!(await isExecutableFile(target))) {
-      return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
-    }
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const output = `${result.stdout}\n${result.stderr}`;
-    const version = result.code === 0 ? parseDshVersion(output) : null;
-    if (!version) {
-      return {
-        ...base,
-        version: null,
-        available: false,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
-      };
-    }
+    const probe = await probeCliVersion(target, parseDshVersion);
+    const { version } = probe;
+    if (!version) return { ...base, ...(probe.available && { configDir: nativeDshHome() }), ...probe };
     if (!isSupportedDshVersion(version)) {
       return {
         ...base,

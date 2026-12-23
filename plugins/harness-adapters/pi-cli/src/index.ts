@@ -35,6 +35,8 @@ import {
   writeJsonAtomic,
 } from "@hikoo-core/ai-tide-core";
 import {
+  probeCliVersion,
+  unwrapWorkspaceSandboxPlan,
   adapterMethods,
   commonCliExtraDirs,
   discoverStandardNativeAssets,
@@ -72,6 +74,7 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   releaseTier: "ga",
   detect: true,
   launch: true,
+  workspaceSandboxLaunch: true,
   resume: true,
   interrupt: true,
   history: true,
@@ -297,19 +300,9 @@ export class PiCliAdapter implements HarnessAdapter {
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
     const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
-    if (!(await isExecutableFile(target))) {
-      return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
-    }
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = result.code === 0 ? parsePiVersion(`${result.stdout}\n${result.stderr}`) : null;
-    if (!version) {
-      return {
-        ...base,
-        version: null,
-        available: false,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
-      };
-    }
+    const probe = await probeCliVersion(target, parsePiVersion);
+    const { version } = probe;
+    if (!version) return { ...base, ...(probe.available && { configDir: nativeProfileDir() }), ...probe };
     if (!isSupportedPiVersion(version)) {
       return {
         ...base,
@@ -400,7 +393,7 @@ export class PiCliAdapter implements HarnessAdapter {
     const cleanup = await prepareSessionResources(options, plan.env) ?? (async () => {});
     let session: PiRpcSession | undefined;
     try {
-      session = new PiRpcSession(this.targetId, plan, cleanup);
+      session = new PiRpcSession(this.targetId, unwrapWorkspaceSandboxPlan(plan), cleanup);
       await session.initialize(options.timeoutMs ?? 15_000);
       return session;
     } catch (error) {

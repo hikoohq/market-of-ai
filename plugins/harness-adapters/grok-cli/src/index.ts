@@ -31,8 +31,9 @@ import {
   type HarnessTuiPrepareOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
+import { buildIsolatedEnv, ensureDir, findPathExecutables, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  probeCliVersion,
   DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, withAcpColdStartRetry,
   acpSessionPermissions,
   discoverStandardNativeAssets, gatewayBaseUrl, manualQuotaReader, mountHarnessSkills, reserveGatewayProfile, adapterMethods, commonCliExtraDirs, connectAcpStdio, isConfiguredAcpMcpPermission, listAcpNativeSessions,
@@ -62,6 +63,7 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   quotaMode: "manual-online",
   detect: true,
   launch: true,
+  workspaceSandboxLaunch: true,
   resume: true,
   interrupt: true,
   history: true,
@@ -285,13 +287,9 @@ export class GrokAdapter extends BaseHarnessAdapter implements HarnessAdapter {
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
     const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
-    if (!(await isExecutableFile(target))) return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = result.code === 0 ? parseGrokVersion(`${result.stdout}\n${result.stderr}`) : null;
-    if (!version) {
-      return { ...base, version: null, available: false,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED" };
-    }
+    const probe = await probeCliVersion(target, parseGrokVersion);
+    const { version } = probe;
+    if (!version) return { ...base, ...(probe.available && { configDir: nativeProfileDir() }), ...probe };
     if (!isSupportedGrokVersion(version)) {
       return { ...base, configDir: nativeProfileDir(), version, available: false,
         reason: "Supported CLI versions: " + this.cliVersionRange };

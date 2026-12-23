@@ -39,7 +39,7 @@ import { ensureDir, findPathExecutables, isExecutableFile, quitMacApp, runProces
 import { acpSessionPermissions, adapterMethods, buildAcpMcpServers, captureAcpCommands, composeTuiCleanups, connectAcpStdio,
   createTuiTempDir, DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, discoverStandardNativeAssets, effectiveSessionPermissionMode,
   extractAcpUsageUpdate, isConfiguredAcpMcpPermission, prepareStandardCliTuiLaunch, serveHarnessAdapter,
-  stopAcpAfterSessionOpenFailure, withAcpColdStartRetry, type AcpUsageUpdate } from "@hikoo-core/ai-tide-core/adapter";
+  probeCliVersion, stopAcpAfterSessionOpenFailure, withAcpColdStartRetry, type AcpUsageUpdate } from "@hikoo-core/ai-tide-core/adapter";
 import { KimiAuthController } from "./auth.js";
 import { KimiDaimonSession, readDaimonHistory } from "./daimon-session.js";
 import { findDaimonConversation } from "./daimon-store.js";
@@ -225,22 +225,25 @@ export class KimiAdapter implements HarnessAdapter {
       entryPath: target, configDir: nativeKimiDir(target) };
     const unavailable = { ...base, available: false, capabilities: { openTui: false, tuiResume: false, openDesktop,
       openDesktopDirectory: false, identityLogin: false, supportedModelProtocols: [], ...(daimon && { permissionModes: [] }) } };
+    const capabilities = { openTui: !daimon, tuiResume: !daimon, openDesktop, openDesktopDirectory: false,
+      identityLogin: !daimon, ...(daimon && { supportedModelProtocols: [], permissionModes: [] }) };
+    if (!daimon) {
+      const probe = await probeCliVersion(target, parseKimiVersion);
+      return probe.available ? { ...base, ...probe, capabilities } : { ...unavailable, ...probe };
+    }
     if (!(await isExecutableFile(target))) {
       return { ...unavailable, version: null, reason: "ENTRY_NOT_EXECUTABLE" };
     }
-    const capabilities = { openTui: !daimon, tuiResume: !daimon, openDesktop, openDesktopDirectory: false,
-      identityLogin: !daimon, ...(daimon && { supportedModelProtocols: [], permissionModes: [] }) };
-    const bundleVersion = daimon ? await readDaimonBundleVersion(resolved) : null;
+    const bundleVersion = await readDaimonBundleVersion(resolved);
     if (bundleVersion) return { ...base, version: bundleVersion, available: true, capabilities };
-    const result = daimon
-      ? await runProcess(resolved, ["status", "--json"], { env: kimiEnv(resolved), timeoutMs: 5_000 })
-      : await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = daimon || result.code === 0 ? parseKimiVersion(`${result.stdout}\n${result.stderr}`) : null;
+    const result = await runProcess(resolved, ["status", "--json"], { env: kimiEnv(resolved), timeoutMs: 8_000 });
+    if (result.timedOut && await isExecutableFile(target)) return { ...base, version: null, available: true, capabilities };
+    const version = parseKimiVersion(`${result.stdout}\n${result.stderr}`);
     if (!version) {
       return {
         ...unavailable,
         version: null,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
+        reason: "VERSION_NOT_RECOGNIZED",
       };
     }
     return { ...base, version, available: true, capabilities };

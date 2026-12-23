@@ -23,8 +23,9 @@ import {
   type HarnessTuiPrepareOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
+import { buildIsolatedEnv, ensureDir, findPathExecutables, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  probeCliVersion,
   DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, withAcpColdStartRetry,
   acpSessionPermissions, effectiveSessionPermissionMode,
   adapterMethods,
@@ -63,6 +64,7 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   ],
   detect: true,
   launch: true,
+  workspaceSandboxLaunch: true,
   resume: true,
   interrupt: true,
   history: true,
@@ -177,15 +179,16 @@ export class GeminiCliAdapter implements HarnessAdapter {
     });
   }
 
-  async resolveLocation({ harnessDir, identityProfileDir }: HarnessLocationOptions) {
-    const isolated = Boolean(identityProfileDir || harnessDir);
-    const cliHome = resolve(identityProfileDir ?? harnessDir ?? nativeGeminiCliHome());
+  async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
+    const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = profile !== undefined;
+    const cliHome = resolve(profile ?? nativeGeminiCliHome());
     const tempDir = isolated ? join(cliHome, "tmp") : undefined;
     return {
       nativeDir: nativeGeminiDotDir(),
       environment: {
         homeDir: cliHome,
-        configDir: cliHome,
+        configDir: isolated ? cliHome : nativeGeminiDotDir(),
         ...(isolated ? { dataDir: cliHome, tempDir } : {}),
         env: {
           HOME: cliHome,
@@ -202,13 +205,12 @@ export class GeminiCliAdapter implements HarnessAdapter {
     if (environment?.env?.GEMINI_API_KEY?.trim() || environment?.env?.GOOGLE_API_KEY?.trim()) {
       return { state: "logged-in" };
     }
-    const cliHome = environment?.env?.GEMINI_CLI_HOME ?? environment?.homeDir ?? environment?.configDir;
-    if (!cliHome) return { state: "unknown" };
+    const cliHome = environment?.env?.GEMINI_CLI_HOME ?? environment?.homeDir ?? environment?.configDir ?? nativeGeminiCliHome();
     const inspected = await inspectGeminiAuthHome(cliHome);
     if (inspected.loggedIn) {
       return { state: "logged-in", ...(inspected.accountLabel ? { accountLabel: inspected.accountLabel } : {}) };
     }
-    return { state: "logged-out" };
+    return { state: environment?.dataDir && resolve(cliHome) === resolve(environment.dataDir) ? "logged-out" : "unknown" };
   }
 
   async discover(): Promise<HarnessInstallation[]> {
@@ -219,19 +221,9 @@ export class GeminiCliAdapter implements HarnessAdapter {
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
     const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
-    if (!(await isExecutableFile(target))) {
-      return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
-    }
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = result.code === 0 ? parseGeminiCliVersion(`${result.stdout}\n${result.stderr}`) : null;
-    if (!version) {
-      return {
-        ...base,
-        version: null,
-        available: false,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
-      };
-    }
+    const probe = await probeCliVersion(target, parseGeminiCliVersion);
+    const { version } = probe;
+    if (!version) return { ...base, ...(probe.available && { configDir: nativeGeminiDotDir() }), ...probe };
     if (!isSupportedGeminiCliVersion(version)) {
       return {
         ...base,

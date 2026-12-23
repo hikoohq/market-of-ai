@@ -1,3 +1,4 @@
+import { probeCliVersion } from "@hikoo-core/ai-tide-core/adapter";
 import { prepareTuiLaunch } from "./tui.js";
 import { codexConfigDir, discoverCodexNativeAssets, positiveSafeInt, readCodexConfigContextWindow,
   readCodexModelsCacheContextWindows } from "./native.js";
@@ -219,21 +220,9 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
     const base = { targetId: this.targetId, kind: this.kind, entryPath: target, configDir: codexConfigDir(),
       displayName: formatHarnessInstallName(installNames, classifyHarnessInstallSource(target, resolved)),
       capabilities: unavailableCapabilities };
-    if (!(await isExecutableFile(target))) {
-      return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
-    }
-
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const output = `${result.stdout}\n${result.stderr}`;
-    const version = result.code === 0 ? parseCodexVersion(output) : null;
-    if (!version) {
-      return {
-        ...base,
-        version: null,
-        available: false,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
-      };
-    }
+    const probe = await probeCliVersion(target, parseCodexVersion);
+    const { version } = probe;
+    if (!version) return { ...base, ...probe };
 
     if (!isSupportedCodexVersion(version)) {
       return { ...base, version, available: false, reason: "Supported CLI versions: " + this.cliVersionRange };

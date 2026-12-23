@@ -5,10 +5,8 @@ const { constants, closeSync, fstatSync, ftruncateSync, lstatSync, mkdtempSync, 
   readdirSync, rmdirSync, unlinkSync, writeFileSync } = require("node:fs");
 const { basename, dirname, join } = require("node:path");
 
-if (!process.send || !process.getuid || !constants.O_DIRECTORY ||
-    !constants.O_NOFOLLOW || !constants.O_NONBLOCK) process.exit(1);
-const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-const noFollowWrite = constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+if (!process.send) process.exit(1);
+const noFollowWrite = constants.O_RDWR | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 const same = (a, b) => a.dev === b.dev && a.ino === b.ino;
 const fstat = fd => fstatSync(fd, { bigint: true });
 const lstat = name => lstatSync(name, { bigint: true });
@@ -32,9 +30,10 @@ function close() {
 let root, requestFile;
 function verifyDirectory() {
   const current = lstat(".");
-  if (!same(current, fstat(root.fd)) || !same(current, root.identity) || !same(lstat(".."), root.parent) ||
-      cwd() !== normalize(root.directory) || current.uid !== BigInt(process.getuid()) ||
-      (current.mode & 0o7777n) !== 0o700n) throw invalid();
+  if (!current.isDirectory() || !same(current, root.identity) || !same(lstat(".."), root.parent) ||
+      cwd() !== normalize(root.directory) || !same(lstat(root.directory), current) ||
+      (process.getuid && current.uid !== BigInt(process.getuid())) ||
+      (process.platform !== "win32" && (current.mode & 0o7777n) !== 0o700n)) throw invalid();
 }
 function verifyDescriptor(file, size) {
   const current = fstat(file.fd);
@@ -45,19 +44,18 @@ function verifyName(file, current) {
   if (current.nlink !== 1n || !same(lstat(file.name), current)) throw invalid();
 }
 function prepare(spec, payload) {
-  const parent = fstat(pin(".", directoryFlags));
-  if (!same(parent, spec.parent) || cwd() !== normalize(spec.intake)) throw invalid();
+  const parent = lstat(".");
+  if (!parent.isDirectory() || !same(parent, spec.parent) || cwd() !== normalize(spec.intake)) throw invalid();
   const name = mkdtempSync("publication-");
-  const fd = pin(name, directoryFlags);
-  const identity = fstat(fd);
-  if (!same(lstat(name), identity) || identity.nlink !== 2n) throw invalid();
+  const identity = lstat(name);
+  if (!identity.isDirectory()) throw invalid();
   process.chdir(name);
-  root = { directory: join(spec.intake, name), fd, identity, parent };
+  root = { directory: join(spec.intake, name), identity, parent };
   verifyDirectory();
   if (readdirSync(".").length) throw invalid();
   if (payload !== undefined) {
     const name = "request.json";
-    const fd = pin(name, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    const fd = pin(name, "wx", 0o600);
     requestFile = { name, fd, identity: fstat(fd), size: BigInt(payload.length) };
     verifyDirectory();
     verifyName(requestFile, verifyDescriptor(requestFile, 0n));
@@ -104,7 +102,11 @@ function cleanup(responseIdentity) {
     verifyContents();
     for (const file of files) {
       step = "核对 " + file.name;
-      if (file.fd === undefined) file.fd = pin(file.name, noFollowWrite);
+      if (file.fd === undefined) {
+        const entry = lstat(file.name);
+        if (!entry.isFile() || entry.nlink !== 1n || !same(entry, file.identity)) throw invalid();
+        file.fd = pin(file.name, noFollowWrite);
+      }
       verifyOwnedFile(file);
     }
     for (const file of files) {
@@ -137,8 +139,8 @@ function cleanup(responseIdentity) {
     process.chdir("..");
     if (!same(lstat("."), root.parent) || cwd() !== normalize(dirname(root.directory))) throw invalid();
     const leaf = basename(root.directory);
-    const current = fstat(root.fd);
-    if (!same(current, root.identity) || current.nlink !== 2n || !same(lstat(leaf), current)) throw invalid();
+    const current = lstat(leaf);
+    if (!current.isDirectory() || !same(current, root.identity)) throw invalid();
     savedDirectory.state = "retained";
     rmdirSync(leaf);
     cleaned = true;

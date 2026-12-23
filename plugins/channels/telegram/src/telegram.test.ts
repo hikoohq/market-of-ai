@@ -20,7 +20,7 @@ const update = (id: number, sender: number, text: string, group?: number): Teleg
 async function fixture(t: TestContext, failures: Record<string, Error> = {}) {
   const home = await mkdtemp(join(tmpdir(), "hikoo-telegram-")), dataDir = await mkdtemp(join(home, "private-"));
   const state: { botErrorStatus?: 401 | 404; onMedia?: (filename: string) => Promise<void> } = {}, vault = new Map<string, string>();
-  const polls: Array<{ offset?: number; send(...updates: TelegramUpdate[]): void }> = [];
+  const polls: Array<{ offset?: number; send(...updates: TelegramUpdate[]): void; conflict(): void }> = [];
   const sent: Array<{ chat_id: string; text: string; reply_parameters?: { message_id: number } }> = [];
   const inbound: string[] = [], warnings: string[] = [], mediaRows: ChannelBridgeInboundInput[] = [], lookups: string[] = [];
   const mediaSends: { method: string; form: FormData }[] = [];
@@ -53,7 +53,8 @@ async function fixture(t: TestContext, failures: Record<string, Error> = {}) {
     return new Promise<Response>((resolve, reject) => {
       signal.throwIfAborted();
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-      polls.push({ offset: params.offset, send: (...updates) => resolve(ok(updates)) });
+      polls.push({ offset: params.offset, send: (...updates) => resolve(ok(updates)),
+        conflict: () => resolve(Response.json({ ok: false, description: "Concurrent polling" }, { status: 409 })) });
     });
   });
   const instance = await createTelegramPlugin().activate({
@@ -97,6 +98,20 @@ async function fixture(t: TestContext, failures: Record<string, Error> = {}) {
   return { call, enable, nextPoll, state, sent, inbound, warnings, lookups, mediaRows, mediaSends, offsetFile: join(accountDir, "telegram-offset.json"),
     snapshot: () => call<ChannelConfigGetResponse>("channel.config.get") };
 }
+
+test("testing a Telegram connection restarts polling after a conflict", async (t) => {
+  const f = await fixture(t);
+  const pair = await f.call<PairingSessionState>("channel.pairing.manage", { action: "start" });
+  (await f.enable()).send(update(1, 85, "/pair " + pair.code));
+  (await f.nextPoll()).conflict();
+  for (let tries = 0; tries < 100 && (await f.snapshot()).state !== "error"; tries++) await delay(10);
+  assert.equal((await f.snapshot()).state, "error");
+  assert.equal((await f.call<{ ok: boolean }>("channel.auth.action", { action: "test" })).ok, true);
+  const next = await f.nextPoll();
+  assert.equal(next.offset, 2);
+  next.send(update(2, 85, "after conflict"));
+  assert.deepEqual([(await f.nextPoll()).offset, f.inbound], [3, ["2"]]);
+});
 
 test("RPC permissions, Vault-only token and redacted feedback", async (t) => {
   const f = await fixture(t);

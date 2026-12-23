@@ -33,8 +33,9 @@ import {
   type HarnessTuiPrepareOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
+import { buildIsolatedEnv, ensureDir, findPathExecutables, runProcess, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
 import {
+  probeCliVersion,
   acpSessionPermissions,
   discoverStandardNativeAssets, gatewayBaseUrl, mountHarnessSkills, reserveGatewayProfile,
   AcpReplayCollector, AcpStdioSession, adapterMethods, buildAcpMcpServers, captureAcpCommands,
@@ -66,6 +67,7 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   releaseTier: "ga",
   detect: true,
   launch: true,
+  workspaceSandboxLaunch: true,
   resume: true,
   interrupt: true,
   history: true,
@@ -267,13 +269,9 @@ export class MiniMaxCodeAdapter implements HarnessAdapter {
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
     const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
-    if (!(await isExecutableFile(target))) return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = result.code === 0 ? parseMiniMaxCodeVersion(`${result.stdout}\n${result.stderr}`) : null;
-    if (!version) {
-      return { ...base, version: null, available: false,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED" };
-    }
+    const probe = await probeCliVersion(target, parseMiniMaxCodeVersion);
+    const { version } = probe;
+    if (!version) return { ...base, ...(probe.available && { configDir: nativeProfileDir() }), ...probe };
     if (!isSupportedMiniMaxCodeVersion(version)) {
       return { ...base, configDir: nativeProfileDir(), version, available: false,
         reason: "Supported CLI versions: " + this.cliVersionRange };

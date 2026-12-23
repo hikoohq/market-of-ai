@@ -6,7 +6,8 @@ import { test, type TestContext } from 'node:test';
 import { isVortexError, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { hash } from '@hikoo-plugins/system-shared';
 import { emptyPublicationDirectory, stagePublicationDownload } from './market-publication-download.js';
-import { writeIntakeResponseFixture } from './testing/publication.js';
+import { publicationDownloadWorker } from './market-publication-download-worker.js';
+import { instrumentPublicationWorker, writeIntakeResponseFixture } from './testing/publication.js';
 import { MarketSkillPublication } from './market-skill-publication.js';
 
 async function selection(directory: string) {
@@ -86,26 +87,37 @@ test('the last check before the author GET covers the directory, its parent and 
   });
 });
 
+test('download commits into a selected directory without POSIX ownership APIs', async t => {
+  const root = await temporaryHome(t);
+  instrumentPublicationWorker(t, publicationDownloadWorker, `
+    Object.defineProperty(process, 'getuid', { value: undefined });
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+  `);
+  const target = await emptyPublicationDirectory(await selection(root));
+  const staged = await stagePublicationDownload(target, {
+    directories: ['payload'], files: [{ path: 'payload/notes.txt', bytes: Buffer.from('private content'), mode: 0o644 }],
+  });
+  await staged.commit();
+  assert.equal(await readFile(join(root, 'payload', 'notes.txt'), 'utf8'), 'private content');
+});
+
 test('rollback zeroes the open file after a rename and preserves the replacement', async t => {
   const root = await temporaryHome(t);
   const target = await emptyPublicationDirectory(await selection(root));
-  try {
-    const original = join(root, 'original'), moved = join(root, 'moved');
-    const staged = await stagePublicationDownload(target, {
-      directories: [], files: [{ path: 'original', bytes: Buffer.from('private content'), mode: 0o644 }],
-    });
-    await rename(original, moved);
-    await writeFile(original, 'replacement');
-    await assert.rejects(staged.commit(), error => {
-      assert.ok(isVortexError(error));
-      const outcome = error.details?.rollback as { cleaned: boolean; verifiedZero: boolean } | undefined;
-      assert.ok(outcome?.verifiedZero);
-      assert.equal(outcome.cleaned, false);
-      return true;
-    });
-    assert.equal((await lstat(moved)).size, 0);
-    assert.equal(await readFile(original, 'utf8'), 'replacement');
-  } finally {
-    await target.handle.close();
-  }
+  const original = join(root, 'original'), moved = join(root, 'moved');
+  const staged = await stagePublicationDownload(target, {
+    directories: [], files: [{ path: 'original', bytes: Buffer.from('private content'), mode: 0o644 }],
+  });
+  t.after(async () => { await staged.rollback(); });
+  await rename(original, moved);
+  await writeFile(original, 'replacement');
+  await assert.rejects(staged.commit(), error => {
+    assert.ok(isVortexError(error));
+    const outcome = error.details?.rollback as { cleaned: boolean; verifiedZero: boolean } | undefined;
+    assert.ok(outcome?.verifiedZero);
+    assert.equal(outcome.cleaned, false);
+    return true;
+  });
+  assert.equal((await lstat(moved)).size, 0);
+  assert.equal(await readFile(original, 'utf8'), 'replacement');
 });

@@ -152,7 +152,7 @@ const modeCalls = [];
 let rejectNext = true;
 const handlers = {
   "session/create": ({ mode }) => {
-    appendFileSync(${JSON.stringify(modesFile)}, JSON.stringify(mode) + "\\n");
+    appendFileSync(${JSON.stringify(modesFile)}, JSON.stringify(mode ?? null) + "\\n");
     return { sessionId: "fresh", settings: { model: { available: [
       { ref: { providerId: "provider", modelId: "chosen" } },
     ] } } };
@@ -254,7 +254,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       assert.deepEqual(modeCalls, [{ sessionId: "old-build", mode: permissionMode === "read-only" ? "plan" : "yolo" }]);
     } finally { await resumed.close(); }
   }
-  assert.deepEqual((await readFile(modesFile, "utf8")).trim().split("\n").map(line => JSON.parse(line)), ["yolo", "plan", "yolo"]);
+  for (const permissionMode of ["inherit", "edits"] as const) {
+    const created = await adapter.openSession({ ...resume, action: "new", permissionMode });
+    await created.close();
+  }
+  assert.deepEqual((await readFile(modesFile, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [null, "plan", "yolo", null, null]);
 
   const homeDir = join(cwd, "gateway-profile");
   const storage = join(homeDir, ".zcode");

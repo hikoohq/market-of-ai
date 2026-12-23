@@ -156,6 +156,7 @@ export class TelegramService {
       this.bot = bot;
       this.lastError = undefined;
       this.changed();
+      this.start();
       return { ok: true, botId: String(bot.id), botUsername: bot.username, botDisplayName: bot.first_name };
     } catch (error) {
       if (!signal.aborted) this.setState(this.state, errorMessage(error, token));
@@ -256,11 +257,14 @@ export class TelegramService {
       api: this.api, store: this.store, signal,
       loadToken: async () => {
         if (!await this.hasToken() || signal.aborted) return;
-        if (this.state === "stopped") this.setState("connecting");
+        if (this.state === "stopped" || this.state === "error") this.setState("connecting");
         return this.readToken();
       },
       setBot: (bot) => { this.bot = bot; },
-      setState: (state, reason) => this.setState(state, reason),
+      setState: (state, reason) => {
+        if (state === "error" && this.controller?.signal === signal) this.controller = undefined;
+        this.setState(state, reason);
+      },
       handleUpdate: (token, update) => this.handleUpdate(token, update, signal),
       onSkipped: async (token, update) => {
         this.context.logger.warn("Telegram 更新 " + update.update_id + " 连续失败，已跳过。");

@@ -5,7 +5,7 @@ import { logoutOpenCodeV2, openCodeV2LoginStatus, shareOpenCodeV2Login, startOpe
 import { nativeOpenCodeEnv, openCodeV2Location } from "./v2/location.js";
 import { openCodeEnv } from "./shared.js";
 import { logoutOpenCode, startOpenCodeAuth } from "./auth.js";
-import { adapterMethods, checkNativeSessionId, pageHistory, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
+import { adapterMethods, checkNativeSessionId, pageHistory, probeCliVersion, serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord, asString, mapOpenCodeMessages } from "./transcript.js";
 import { OPENCODE_TARGET_ID, openCodeExtraDirs, openCodeLocation, openCodeLoginStatus, shareOpenCodeLogin } from "./location.js";
 import { reconcileOpenCodeAccountAuth } from "./account-auth.js";
@@ -46,7 +46,6 @@ import {
   buildIsolatedEnv,
   ensureDir,
   findPathExecutables,
-  isExecutableFile,
   isPathWithin,
   runProcess,
   spawnOwned,
@@ -220,29 +219,17 @@ export class OpenCodeAdapter implements HarnessAdapter {
 
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
-    if (!(await isExecutableFile(target))) {
-      return {
-        targetId: this.targetId,
-        displayName: this.displayName,
-        kind: this.kind,
-        entryPath: target,
-        version: null,
-        available: false,
-        reason: "ENTRY_NOT_EXECUTABLE",
-      };
-    }
-
-    const { version, timedOut } = await readVersion(target);
+    const probe = await probeCliVersion(target, parseOpenCodeVersion);
+    const { version } = probe;
+    const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
+    if (!version) return { ...base, ...probe };
     const major = supportedMajor(version);
     return {
-      targetId: this.targetId,
-      displayName: this.displayName,
-      kind: this.kind,
-      entryPath: target,
+      ...base,
       version,
       available: major !== undefined,
       ...(major ? { configDir: await detectOpenCodeConfigDir(target, major) } :
-        { reason: version ? "Supported CLI versions: " + this.cliVersionRange : timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED" }),
+        { reason: "Supported CLI versions: " + this.cliVersionRange }),
     };
   }
 

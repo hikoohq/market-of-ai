@@ -417,8 +417,11 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
       if (command) return;
       const { groupSenderPolicy, allowedSenders } = this.account.config;
       if (!privateChat && groupSenderPolicy !== "any" && !allowedSenders.some(row => row.senderId === senderId)) return;
-      if (signal.aborted || !this.bindings.find(chatId) || !this.context.host.listCapabilityProviders(CHANNEL_BRIDGE_CAPABILITY)
-        .some(({ pluginId }) => pluginId === mainApp)) return;
+      if (signal.aborted || !this.bindings.find(chatId)) return;
+      if (!this.context.host.listCapabilityProviders(CHANNEL_BRIDGE_CAPABILITY).some(({ pluginId }) => pluginId === mainApp)) {
+        await this.notifyInbound(message, "主应用渠道桥接尚未就绪，消息暂未送达。", signal);
+        return;
+      }
       const media = await loadMedia?.();
       const binding = this.bindings.find(chatId);
       if (signal.aborted || !binding) return;
@@ -433,8 +436,18 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
     } catch (error) {
       if (!signal.aborted) {
         if (isVortexError(error) && error.code === "ALREADY_EXISTS") remember(this.seen, key, true);
-        else this.context.logger.warn("渠道入站消息暂未送达。");
+        else {
+          this.context.logger.warn("渠道入站消息暂未送达。");
+          const rejected = isVortexError(error) && ["NOT_FOUND", "FAILED_PRECONDITION", "FORBIDDEN"].includes(error.code);
+          await this.notifyInbound(message, rejected ? "当前绑定的目标不可用，请在 Hikoo 中检查路由绑定。"
+            : "主应用暂时不可用，请稍后重试。", signal);
+        }
       }
     }
+  }
+
+  private async notifyInbound({ chatId, messageId }: SocketInbound, text: string, signal: AbortSignal) {
+    if (signal.aborted) return;
+    await this.deliver({ externalChatId: chatId, replyToExternalId: messageId, text }).catch(() => undefined);
   }
 }

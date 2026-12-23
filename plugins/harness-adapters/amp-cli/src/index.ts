@@ -32,8 +32,10 @@ import {
   type HarnessTurnResult,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
+import { buildIsolatedEnv, ensureDir, findPathExecutables, runProcess, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
 import {
+  probeCliVersion,
+  unwrapWorkspaceSandboxPlan,
   adapterMethods,
   commonCliExtraDirs,
   composeTuiCleanups,
@@ -60,6 +62,7 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   releaseTier: "beta",
   detect: true,
   launch: true,
+  workspaceSandboxLaunch: true,
   resume: true,
   interrupt: true,
   history: true,
@@ -188,9 +191,7 @@ class AmpStreamSession implements HarnessSession {
   private sentFirstTurn = false;
 
   constructor(
-    private readonly entryPath: string,
-    private readonly cwd: string,
-    private readonly env: Record<string, string>,
+    private readonly plan: HarnessLaunchPlan,
     private readonly systemPrompt: string | undefined,
     private readonly mcpConfigJson: string | undefined,
     initialSessionId: string | undefined,
@@ -242,9 +243,10 @@ class AmpStreamSession implements HarnessSession {
 
     try {
       const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
-        const child = spawn(this.entryPath, args, {
-          cwd: this.cwd,
-          env: this.env,
+        const plan = unwrapWorkspaceSandboxPlan({ ...this.plan, args });
+        const child = spawn(plan.command, plan.args, {
+          cwd: plan.cwd,
+          env: plan.env,
           stdio: ["pipe", "pipe", "pipe"],
         });
         this.activeChild = child;
@@ -457,7 +459,7 @@ export class AmpCliAdapter implements HarnessAdapter {
       nativeDir: nativeAmpConfigDir(),
       environment: {
         homeDir: homedir(),
-        configDir: xdgConfig,
+        configDir: isolated ? xdgConfig : nativeAmpConfigDir(),
         dataDir: xdgData,
         ...(tempDir ? { tempDir } : {}),
         env: {
@@ -491,19 +493,9 @@ export class AmpCliAdapter implements HarnessAdapter {
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
     const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
-    if (!(await isExecutableFile(target))) {
-      return { ...base, version: null, available: false, reason: "ENTRY_NOT_EXECUTABLE" };
-    }
-    const result = await runProcess(target, ["--version"], { timeoutMs: 4_000 });
-    const version = result.code === 0 ? parseAmpVersion(`${result.stdout}\n${result.stderr}`) : null;
-    if (!version) {
-      return {
-        ...base,
-        version: null,
-        available: false,
-        reason: result.timedOut ? "VERSION_PROBE_TIMEOUT" : "VERSION_NOT_RECOGNIZED",
-      };
-    }
+    const probe = await probeCliVersion(target, parseAmpVersion);
+    const { version } = probe;
+    if (!version) return { ...base, ...(probe.available && { configDir: nativeAmpConfigDir() }), ...probe };
     const help = await runProcess(target, ["--help"], { timeoutMs: 5_000 });
     const helpText = `${help.stdout}\n${help.stderr}`;
     if (help.timedOut) {
@@ -569,7 +561,7 @@ export class AmpCliAdapter implements HarnessAdapter {
     try {
       const unmountSkills = await mountHarnessSkills(join(plan.env.XDG_CONFIG_HOME, "amp", "skills"), options.skills);
       const cleanup = readOnly ? composeTuiCleanups([unmountSkills, readOnly.cleanup])! : unmountSkills;
-      return new AmpStreamSession(plan.command, plan.cwd, plan.env, options.systemPrompt, mcpConfigJson,
+      return new AmpStreamSession(plan, options.systemPrompt, mcpConfigJson,
         options.action === "resume" ? options.nativeSessionId : undefined, cleanup, readOnly?.args ?? []);
     } catch (error) {
       await readOnly?.cleanup().catch(() => undefined);

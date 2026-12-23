@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { forbidden, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { z } from '@hikoo-core/ai-tide-core';
@@ -29,12 +29,14 @@ export interface TelegramPublicationDraft extends PublicationDraft {
 }
 
 async function readReleaseFile(path: string, limit: number): Promise<Buffer> {
-  if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK) throw invalid('当前宿主无法安全核验所选文件。');
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    .catch(() => { throw invalid('无法读取归档或同目录的签名文件。请核对文件并重新选择。'); });
+  const unreadable = () => { throw invalid('无法读取归档或同目录的签名文件。请核对文件并重新选择。'); };
+  const selected = await lstat(path).catch(unreadable);
+  if (!selected.isFile()) unreadable();
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch(unreadable);
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || stat.size <= 0 || stat.size > limit) throw invalid('归档或签名文件的类型或大小无效。');
+    if (!stat.isFile() || stat.dev !== selected.dev || stat.ino !== selected.ino ||
+        stat.size <= 0 || stat.size > limit) throw invalid('归档或签名文件的类型或大小无效。');
     const buffer = Buffer.alloc(stat.size);
     let offset = 0;
     while (offset < buffer.length) {
@@ -42,8 +44,9 @@ async function readReleaseFile(path: string, limit: number): Promise<Buffer> {
       if (!bytesRead) throw invalid('所选文件已变化，请重新选择。');
       offset += bytesRead;
     }
-    const after = await handle.stat();
-    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) {
+    const [after, live] = await Promise.all([handle.stat(), lstat(path).catch(unreadable)]);
+    if (!live.isFile() || live.dev !== stat.dev || live.ino !== stat.ino ||
+        after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) {
       throw invalid('所选文件已变化，请重新选择。');
     }
     return buffer;
