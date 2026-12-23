@@ -196,7 +196,7 @@ export async function prepareDshLaunch(
 
   const cleanup = async () => {
     if (patchFile) {
-      await rm(patchFile, { force: true }).catch(() => undefined);
+      await rm(patchFile, { force: true });
       patchFile = undefined;
     }
   };

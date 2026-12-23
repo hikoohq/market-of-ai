@@ -1,16 +1,15 @@
 import { randomUUID } from "node:crypto";
 import {
   HARNESS_STEER_REASONS, conflict, failedPrecondition, invalidArgument, isVortexError, timeoutError, unavailable,
-  type HarnessHistoryOptions, type HarnessLaunchPlan,
+  type HarnessHistoryOptions,
   type HarnessMessage, type HarnessMessagePart, type HarnessNativeCommand, type HarnessSendOptions,
   type HarnessSession, type HarnessSessionMetrics, type HarnessSessionStatus, type HarnessSteerOptions,
   type HarnessSteerResult, type HarnessTurnEvent, type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
-import { JsonRpcPeer, LineTransport, spawnOwned, stopOwned } from "@hikoo-core/ai-tide-core";
 import {
   acpCommandsUpdate, buildSessionMetrics, extractAcpPromptUsage, extractAcpUsageUpdate, extractServedModel,
   cachedFileSize, createActivityWatchdog, DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS, mergeSessionMetrics, pageHistory, readAcpPermissionOptions,
-  type AcpSessionOpenOptions, type AcpUsageUpdate, type ActivityWatchdog,
+  type AcpConnection, type AcpSessionOpenOptions, type AcpUsageUpdate, type ActivityWatchdog,
 } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord, asString, KIMI_TARGET_ID } from "./shared.js";
 
@@ -51,41 +50,6 @@ function toolStatus(status: unknown): ToolPart["status"] {
   }
 }
 
-export interface KimiAcpConnection {
-  peer: JsonRpcPeer;
-  agentCapabilities?: Record<string, unknown>;
-  closeSession: boolean;
-  stop(): Promise<void>;
-}
-
-export async function connectKimiAcp(plan: HarnessLaunchPlan, timeoutMs: number): Promise<KimiAcpConnection> {
-  const child = await spawnOwned(plan.command, plan.args, { cwd: plan.cwd, env: plan.env, stdio: ["pipe", "pipe", "pipe"] });
-  let stopped: Promise<void> | undefined;
-  const stopChild = () => stopped ??= stopOwned(child).then(() => undefined);
-  if (!child.stdout || !child.stdin) {
-    await stopChild();
-    throw unavailable("Kimi ACP did not open its stdio pipes.");
-  }
-  const peer = new JsonRpcPeer(new LineTransport({ input: child.stdout, output: child.stdin }), { defaultTimeoutMs: timeoutMs });
-  const stop = () => {
-    peer.close();
-    return stopChild();
-  };
-  peer.onClose(() => void stopChild());
-  child.once("error", () => peer.close());
-  child.once("exit", () => peer.close());
-  try {
-    const info = asRecord(await peer.call("initialize", { protocolVersion: 1, clientCapabilities: {} }));
-    if (info?.protocolVersion !== 1) throw unavailable("Kimi did not negotiate ACP protocol version 1.");
-    const capabilities = asRecord(info.agentCapabilities);
-    const sessionCaps = asRecord(capabilities?.sessionCapabilities);
-    return { peer, agentCapabilities: capabilities ?? undefined, stop, closeSession: asRecord(sessionCaps?.close) !== null };
-  } catch (error) {
-    await stop();
-    throw error;
-  }
-}
-
 export class KimiAcpSession implements HarnessSession {
   readonly id = randomUUID();
   readonly targetId = KIMI_TARGET_ID;
@@ -114,13 +78,11 @@ export class KimiAcpSession implements HarnessSession {
   private commands?: readonly HarnessNativeCommand[];
   private readonly approvePermissionOnce?: (params: Record<string, unknown>) => boolean;
   private readonly idleTimeoutMs: number;
-  private readonly cleanup?: () => Promise<void>;
-  private cleanupOnce?: Promise<void>;
   private readonly readFileSize: () => Promise<number | null>;
   private firstTurnSystemPrompt?: string;
 
   constructor(
-    private readonly connection: KimiAcpConnection,
+    private readonly connection: Pick<AcpConnection, "peer" | "closeSession" | "stop">,
     readonly nativeSessionId: string,
     options?: {
       model?: string;
@@ -131,13 +93,11 @@ export class KimiAcpSession implements HarnessSession {
       idleTimeoutMs?: number;
       permissionPolicy?: AcpSessionOpenOptions["permissionPolicy"];
       approvePermissionOnce?: (params: Record<string, unknown>) => boolean;
-      cleanup?: () => Promise<void>;
       locateFile?: () => Promise<string | undefined>;
     },
   ) {
     this.approvePermissionOnce = options?.approvePermissionOnce;
     this.idleTimeoutMs = options?.idleTimeoutMs ?? DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS;
-    this.cleanup = options?.cleanup;
     this.readFileSize = cachedFileSize(() => options?.locateFile?.() ?? Promise.resolve(undefined));
     this.servedModel = options?.model;
     this.firstTurnSystemPrompt = options?.firstTurnSystemPrompt;
@@ -232,7 +192,6 @@ export class KimiAcpSession implements HarnessSession {
     connection.peer.onClose((error) => {
       this.activeTurn?.watchdog.clear();
       this.flushMetrics();
-      void this.runCleanup();
       this.emit({ type: "session-closed", reason: this.closing ? undefined : error?.message ?? "Kimi ACP disconnected." });
       this.listeners.clear();
     });
@@ -409,10 +368,7 @@ export class KimiAcpSession implements HarnessSession {
       }
       this.flushMetrics();
       this.emit({ type: "turn-failed", messageId, error: error instanceof Error ? error.message : String(error) });
-      if (timedOut) {
-        await this.connection.stop();
-        await this.runCleanup();
-      }
+      if (timedOut) await this.connection.stop();
       throw error;
     } finally {
       watchdog.clear();
@@ -464,10 +420,6 @@ export class KimiAcpSession implements HarnessSession {
     return () => { this.listeners.delete(listener); };
   }
 
-  private runCleanup() {
-    return this.cleanupOnce ??= this.cleanup?.().catch(() => undefined) ?? Promise.resolve();
-  }
-
   close() {
     this.activeTurn?.watchdog.clear();
     return this.closing ??= (async () => {
@@ -478,7 +430,6 @@ export class KimiAcpSession implements HarnessSession {
       } catch {}
       finally {
         await this.connection.stop();
-        await this.runCleanup();
       }
     })();
   }

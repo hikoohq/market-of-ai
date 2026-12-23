@@ -30,6 +30,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  withAcpColdStartRetry,
   BaseHarnessAdapter, discoverStandardNativeAssets, mountHarnessSkills, adapterMethods, commonCliExtraDirs, connectAcpStdio, isConfiguredAcpMcpPermission, listAcpNativeSessions, manualQuotaReader,
   openAcpSession, readAcpHistory, serveHarnessAdapter,
   prepareStandardCliTuiLaunch,
@@ -551,6 +552,10 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
+    return withAcpColdStartRetry(() => this.openAcpAttempt(options), { resume: options.action === "resume" });
+  }
+
+  private async openAcpAttempt(options: HarnessSessionOptions): Promise<HarnessSession> {
     const plan = await this.prepareLaunch(options);
     const cleanup = await mountHarnessSkills(join(plan.env.HOME, ".agents", "skills"), options.skills);
     const connection = await connectAcpStdio(plan, {
@@ -604,6 +609,7 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
         ? (params, context) => handler({ ...params, [originalRequest]: params }, context)
         : handler);
       const session = await openAcpSession(connection, {
+        sessionOpenTimeoutMs: options.timeoutMs ?? 75_000,
         label: this.displayName,
         targetId: this.targetId,
         cwd: plan.cwd,

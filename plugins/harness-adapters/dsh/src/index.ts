@@ -22,7 +22,10 @@ import {
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
 import { findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
-import { adapterMethods, captureAcpCommands, discoverStandardNativeAssets, extractAcpUsageUpdate, serveHarnessAdapter, type AcpUsageUpdate } from "@hikoo-core/ai-tide-core/adapter";
+import {
+  adapterMethods, captureAcpCommands, DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, discoverStandardNativeAssets,
+  extractAcpUsageUpdate, serveHarnessAdapter, stopAcpAfterSessionOpenFailure, withAcpColdStartRetry, type AcpUsageUpdate,
+} from "@hikoo-core/ai-tide-core/adapter";
 import { DshAuthController } from "./auth.js";
 import { connectDshAcp } from "./connection.js";
 import { dshSessionId, listDshSessions, readDshHistory } from "./history.js";
@@ -221,16 +224,16 @@ export class DshAdapter implements HarnessAdapter {
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
+    return withAcpColdStartRetry(() => this.openAcpAttempt(options), { resume: options.action === "resume" });
+  }
+
+  private async openAcpAttempt(options: HarnessSessionOptions): Promise<HarnessSession> {
     const resume = options.action === "resume";
     const requested = resume ? dshSessionId(options.nativeSessionId?.trim()) : undefined;
+    const sessionOpenTimeoutMs = options.timeoutMs ?? DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS;
     const prepared = await prepareDshLaunch(options, true);
-    let connection;
-    try {
-      connection = await connectDshAcp(prepared.plan, options.timeoutMs ?? 15_000, prepared.cleanup);
-    } catch (error) {
-      await prepared.cleanup();
-      throw error;
-    }
+    const connection = await connectDshAcp(prepared.plan, options.timeoutMs ?? 15_000, prepared.cleanup)
+      .catch(async error => { await prepared.cleanup().catch(() => undefined); throw error; });
 
     const { peer } = connection;
     const commands = captureAcpCommands(peer);
@@ -248,12 +251,12 @@ export class DshAdapter implements HarnessAdapter {
           if (extracted) initialUsage = { ...initialUsage, ...extracted };
         });
         try {
-          sessionResponse = await peer.call("session/resume", { ...params, sessionId: requested });
+          sessionResponse = await peer.call("session/resume", { ...params, sessionId: requested }, sessionOpenTimeoutMs);
         } finally {
           offReplay();
         }
       } else {
-        sessionResponse = await peer.call("session/new", params);
+        sessionResponse = await peer.call("session/new", params, sessionOpenTimeoutMs);
       }
       const attached = asRecord(sessionResponse);
       const nativeSessionId = requested ?? asString(attached?.sessionId);
@@ -315,8 +318,9 @@ export class DshAdapter implements HarnessAdapter {
         commands.read(nativeSessionId, attached),
       );
     } catch (error) {
-      await connection.stop();
-      throw error;
+      throw await stopAcpAfterSessionOpenFailure(connection, error, {
+        label: this.displayName, sessionOpenTimeoutMs, usingGateway: Boolean(options.modelEndpoint), mcpServers: prepared.mcpServers,
+      });
     } finally {
       commands.dispose();
     }

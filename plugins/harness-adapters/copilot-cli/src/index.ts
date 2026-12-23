@@ -25,6 +25,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, isPathWithin, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, withAcpColdStartRetry,
   acpSessionPermissions, effectiveSessionPermissionMode,
   adapterMethods,
   checkNativeSessionId,
@@ -284,6 +285,10 @@ export class CopilotCliAdapter implements HarnessAdapter {
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
+    return withAcpColdStartRetry(() => this.openAcpAttempt(options), { resume: options.action === "resume" });
+  }
+
+  private async openAcpAttempt(options: HarnessSessionOptions): Promise<HarnessSession> {
     const plan = await this.prepareLaunch(options);
     const cleanup = await mountHarnessSkills(join(plan.env[PROFILE_ENV], "skills"), options.skills);
     const connection = await connectAcpStdio(plan, {
@@ -299,6 +304,7 @@ export class CopilotCliAdapter implements HarnessAdapter {
       const configured = new Set((options.mcpServers ?? []).map((server) => server.name).filter(Boolean));
       const model = resolveTargetModel(options);
       return await openAcpSession(connection, {
+        sessionOpenTimeoutMs: options.timeoutMs ?? DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS,
         label: this.displayName,
         targetId: this.targetId,
         cwd: plan.cwd,

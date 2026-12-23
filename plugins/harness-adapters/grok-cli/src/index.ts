@@ -33,6 +33,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, findPathExecutables, isExecutableFile, runProcess } from "@hikoo-core/ai-tide-core";
 import {
+  DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, withAcpColdStartRetry,
   acpSessionPermissions,
   discoverStandardNativeAssets, gatewayBaseUrl, manualQuotaReader, mountHarnessSkills, reserveGatewayProfile, adapterMethods, commonCliExtraDirs, connectAcpStdio, isConfiguredAcpMcpPermission, listAcpNativeSessions,
   openAcpSession, readAcpHistory, serveHarnessAdapter, BaseHarnessAdapter,
@@ -354,6 +355,10 @@ export class GrokAdapter extends BaseHarnessAdapter implements HarnessAdapter {
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
+    return withAcpColdStartRetry(() => this.openAcpAttempt(options), { resume: options.action === "resume" });
+  }
+
+  private async openAcpAttempt(options: HarnessSessionOptions): Promise<HarnessSession> {
     const plan = await this.prepareLaunch(options);
     const profile = plan.env[PROFILE_ENV];
     const cleanup = await prepareSessionResources(options, plan.env);
@@ -364,6 +369,7 @@ export class GrokAdapter extends BaseHarnessAdapter implements HarnessAdapter {
       const { [MODEL_KEY]: _gatewayKey, ...mcpEnv } = plan.env;
       const configured = new Set((options.mcpServers ?? []).map((server) => server.name).filter(Boolean));
       return await openAcpSession(connection, {
+        sessionOpenTimeoutMs: options.timeoutMs ?? DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS,
         label: this.displayName,
         targetId: this.targetId,
         cwd: plan.cwd,

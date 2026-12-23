@@ -38,8 +38,8 @@ import {
   acpSessionPermissions,
   discoverStandardNativeAssets, gatewayBaseUrl, mountHarnessSkills, reserveGatewayProfile,
   AcpReplayCollector, AcpStdioSession, adapterMethods, buildAcpMcpServers, captureAcpCommands,
-  classifyAcpError, commonCliExtraDirs, connectAcpStdio, extractAcpUsageUpdate, isConfiguredAcpMcpPermission,
-  listAcpNativeSessions, readAcpHistory, serveHarnessAdapter, type AcpUsageUpdate,
+  commonCliExtraDirs, connectAcpStdio, DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, extractAcpUsageUpdate, isConfiguredAcpMcpPermission,
+  listAcpNativeSessions, readAcpHistory, serveHarnessAdapter, stopAcpAfterSessionOpenFailure, withAcpColdStartRetry, type AcpUsageUpdate,
   composeTuiCleanups, prepareStandardCliTuiLaunch,
 } from "@hikoo-core/ai-tide-core/adapter";
 import { inspectMiniMaxAuthDir, MiniMaxAuthController } from "./auth.js";
@@ -332,6 +332,11 @@ export class MiniMaxCodeAdapter implements HarnessAdapter {
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
+    return withAcpColdStartRetry(() => this.openAcpAttempt(options), { resume: options.action === "resume" });
+  }
+
+  private async openAcpAttempt(options: HarnessSessionOptions): Promise<HarnessSession> {
+    const sessionOpenTimeoutMs = options.timeoutMs ?? DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS;
     const plan = await this.prepareLaunch(options);
     const cleanup = await prepareSessionResources(options, plan.env);
     const connection = await connectAcpStdio(plan, { label: this.displayName, timeoutMs: options.timeoutMs ?? 20_000, onStop: cleanup })
@@ -367,13 +372,15 @@ export class MiniMaxCodeAdapter implements HarnessAdapter {
         const fallback = primary === "session/load" ? "session/resume" : "session/load";
         const resume = { ...params, sessionId: requestedId };
         try {
-          attached = await peer.call<MiniMaxAcpSession>(primary, resume).catch(error => {
-            if (isVortexError(error) && error.code === "NOT_SUPPORTED") return peer.call<MiniMaxAcpSession>(fallback, resume);
+          attached = await peer.call<MiniMaxAcpSession>(primary, resume, sessionOpenTimeoutMs).catch(error => {
+            if (isVortexError(error) && error.code === "NOT_SUPPORTED") {
+              return peer.call<MiniMaxAcpSession>(fallback, resume, sessionOpenTimeoutMs);
+            }
             throw error;
           });
         } finally { offReplay(); }
       } else {
-        attached = await peer.call<MiniMaxAcpSession>("session/new", params);
+        attached = await peer.call<MiniMaxAcpSession>("session/new", params, sessionOpenTimeoutMs);
       }
       const nativeSessionId = requestedId ?? attached?.sessionId;
       if (!attached || !nativeSessionId) throw unavailable("MiniMax Code did not return an ACP session ID.");
@@ -402,8 +409,9 @@ export class MiniMaxCodeAdapter implements HarnessAdapter {
         ...acpSessionPermissions(options, params => isConfiguredAcpMcpPermission(params, configured)),
       });
     } catch (error) {
-      await connection.stop();
-      throw classifyAcpError(error, { label: this.displayName, usingGateway: Boolean(options.modelEndpoint) });
+      throw await stopAcpAfterSessionOpenFailure(connection, error, {
+        label: this.displayName, sessionOpenTimeoutMs, usingGateway: Boolean(options.modelEndpoint), mcpServers: options.mcpServers,
+      });
     } finally {
       commands.dispose();
     }
