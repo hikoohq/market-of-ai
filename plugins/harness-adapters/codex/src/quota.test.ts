@@ -143,7 +143,7 @@ test("Codex manual quota refresh queries account limits with no native session",
   assert.deepEqual(requests[2].params, {});
 });
 
-test("Codex manual quota refresh prefers a valid local rollout", async t => {
+test("Codex manual quota refresh prefers online app-server over a local rollout", async t => {
   const root = await temporary(t);
   const { entryPath, events } = await quotaServer(root);
   const environment = { configDir: root };
@@ -152,14 +152,48 @@ test("Codex manual quota refresh prefers a valid local rollout", async t => {
   await utimes(auth, 0, 0);
   const sessions = join(root, "sessions");
   await mkdir(sessions);
-  await writeFile(join(sessions, "rollout-fixture.jsonl"), JSON.stringify({
+  const rolloutPath = join(sessions, "rollout-fixture.jsonl");
+  await writeFile(rolloutPath, JSON.stringify({
     payload: { type: "token_count", rate_limits: { primary: { used_percent: 63 } } },
   }));
+  const staleAt = new Date("2026-01-01T00:00:00.000Z");
+  await utimes(rolloutPath, staleAt, staleAt);
+
+  const quota = await readCodexOfflineQuota({ manual: true, entryPath, environment });
+  assert.equal(quota?.source, "adapter-query");
+  assert.equal(quota?.windows?.[0].usedPercent, 40);
+  assert.equal(quota?.stale, undefined);
+  assert.ok(quota?.checkedAt && quota.checkedAt !== staleAt.toISOString());
+  assert.ok(Date.parse(quota.checkedAt) > staleAt.getTime());
+  const requests = (await events()).filter(event => "method" in event);
+  assert.deepEqual(requests.map(event => event.method), ["initialize", "initialized", "account/rateLimits/read"]);
+});
+
+test("Codex manual quota refresh falls back to stale local rollout when online query fails without forging checkedAt", async t => {
+  const root = await temporary(t);
+  const { entryPath, events } = await quotaServer(root, `
+send({ id: request.id, error: { code: -32000, message: "Upstream temporarily unavailable", data: { status: 503 } } });`);
+  const environment = { configDir: root };
+  const auth = join(root, "auth.json");
+  await writeFile(auth, quotaAuth);
+  await utimes(auth, 0, 0);
+  const sessions = join(root, "sessions");
+  await mkdir(sessions);
+  const rolloutPath = join(sessions, "rollout-fixture.jsonl");
+  await writeFile(rolloutPath, JSON.stringify({
+    payload: { type: "token_count", rate_limits: { primary: { used_percent: 63 } } },
+  }));
+  const staleAt = new Date("2026-01-01T00:00:00.000Z");
+  await utimes(rolloutPath, staleAt, staleAt);
 
   const quota = await readCodexOfflineQuota({ manual: true, entryPath, environment });
   assert.equal(quota?.source, "harness-event");
   assert.equal(quota?.windows?.[0].usedPercent, 63);
-  assert.deepEqual(await events(), []);
+  assert.equal(quota?.stale, true);
+  assert.equal(quota?.errorKind, "transient");
+  assert.equal(quota?.checkedAt, staleAt.toISOString());
+  const requests = (await events()).filter(event => "method" in event);
+  assert.deepEqual(requests.map(event => event.method), ["initialize", "initialized", "account/rateLimits/read"]);
 });
 
 test("Codex passive quota reads never launch an app-server", async t => {
