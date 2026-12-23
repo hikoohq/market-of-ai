@@ -196,10 +196,30 @@ async function readTail(file: FileHandle, nowMs: number, switchedAtMs: number): 
 
 function quotaReadRejection(error: unknown): HarnessQuotaUpdate | null {
   const response = asRecord(error);
-  const hasStatus = [response, asRecord(response?.details)].some(row => row?.status === 429 || row?.statusCode === 429);
-  const message = asString(response?.message) ?? "";
+  const details = asRecord(response?.details);
+  const data = asRecord(response?.data);
+  const rows = [response, details, data];
+  const hasStatus = (code: number) => rows.some(row => row?.status === code || row?.statusCode === code);
+  const message = [
+    asString(response?.message),
+    asString(details?.message),
+    asString(details?.code),
+    asString(data?.message),
+    asString(data?.code),
+  ].filter((part): part is string => Boolean(part)).join(" ");
+  const authRejected = hasStatus(401)
+    || /(?:^|[\s:({["'])(?:401\b|token_expired\b|invalid_token\b|unauthorized\b|authentication\s+token\s+(?:has\s+|is\s+)?expired\b|not\s+logged\s+in\b|login\s+required\b|authentication\s+required\b)/i.test(message);
+  if (authRejected) {
+    return {
+      state: "unknown",
+      source: "adapter-query",
+      checkedAt: new Date().toISOString(),
+      errorKind: "auth",
+      message: "Authentication token expired. Please sign in again.",
+    };
+  }
   const rateLimited = /^429(?=$|\s*[:{])|^rate limit$|\b(?:too many requests|rate[ _-]limit(?:ed|[ _-](?:exceeded|reached|error))|(?:HTTP(?:\/[\d.]+)?|status(?: code)?|(?:API )?error)[: ]+429)\b/i;
-  if (!hasStatus && !rateLimited.test(message)) return null;
+  if (!hasStatus(429) && !rateLimited.test(message)) return null;
   return { state: "exhausted", source: "runtime-error", checkedAt: new Date().toISOString(), message: "Rate limited" };
 }
 
@@ -246,68 +266,83 @@ export async function readCodexOfflineQuota(
   const auth = environment || extraDirs === undefined || expectedFingerprint !== undefined
     ? await codexAuthFingerprint(defaultDir) : null;
   if (expectedFingerprint !== undefined && auth?.fingerprint !== expectedFingerprint) return null;
-  const dirs = [...(environment || extraDirs === undefined ? [defaultDir] : []), ...extraDirs ?? []];
-  const suffix = nativeSessionId === undefined ? ".jsonl" : "-" + checkNativeSessionId(nativeSessionId) + ".jsonl";
-  const roots = [...new Set(dirs.filter(isAbsolute).map(dir => resolve(dir)))];
-  const rollouts = (await Promise.all(roots.map(async root => {
-    const localAuth = root === resolve(defaultDir) ? auth : auth && await codexAuthFingerprint(root);
-    if (auth && localAuth?.fingerprint !== auth.fingerprint) return [];
-    const files = await rolloutFiles(join(root, "sessions"), suffix, Math.max(auth?.switchedAtMs ?? 0, localAuth?.switchedAtMs ?? 0));
-    return files.map(file => ({ ...file, root }));
-  }))).flat();
-  const candidates = rollouts.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, MAX_ROLLOUTS);
-  const nowMs = Date.now();
-  for (const { path, root, switchedAtMs } of candidates) {
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
-    if (!file) continue;
-    try {
-      const quota = await readTail(file, nowMs, switchedAtMs);
-      if (!quota) continue;
-      if (!auth) return quota;
-      const live = await codexAuthFingerprint(defaultDir);
-      if (live?.fingerprint !== auth.fingerprint || live.switchedAtMs !== auth.switchedAtMs) return null;
-      const local = root === resolve(defaultDir) ? live : await codexAuthFingerprint(root);
-      if (local?.fingerprint !== live.fingerprint || local.switchedAtMs > switchedAtMs) continue;
-      return { ...quota, accountFingerprint: live.fingerprint };
-    } finally { await file.close(); }
+
+  const readOfflineRollouts = async (): Promise<HarnessQuotaUpdate | null> => {
+    const dirs = [...(environment || extraDirs === undefined ? [defaultDir] : []), ...extraDirs ?? []];
+    const suffix = nativeSessionId === undefined ? ".jsonl" : "-" + checkNativeSessionId(nativeSessionId) + ".jsonl";
+    const roots = [...new Set(dirs.filter(isAbsolute).map(dir => resolve(dir)))];
+    const rollouts = (await Promise.all(roots.map(async root => {
+      const localAuth = root === resolve(defaultDir) ? auth : auth && await codexAuthFingerprint(root);
+      if (auth && localAuth?.fingerprint !== auth.fingerprint) return [];
+      const files = await rolloutFiles(join(root, "sessions"), suffix, Math.max(auth?.switchedAtMs ?? 0, localAuth?.switchedAtMs ?? 0));
+      return files.map(file => ({ ...file, root }));
+    }))).flat();
+    const candidates = rollouts.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, MAX_ROLLOUTS);
+    const nowMs = Date.now();
+    for (const { path, root, switchedAtMs } of candidates) {
+      const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
+      if (!file) continue;
+      try {
+        const quota = await readTail(file, nowMs, switchedAtMs);
+        if (!quota) continue;
+        if (!auth) return quota;
+        const live = await codexAuthFingerprint(defaultDir);
+        if (live?.fingerprint !== auth.fingerprint || live.switchedAtMs !== auth.switchedAtMs) return null;
+        const local = root === resolve(defaultDir) ? live : await codexAuthFingerprint(root);
+        if (local?.fingerprint !== live.fingerprint || local.switchedAtMs > switchedAtMs) continue;
+        return { ...quota, accountFingerprint: live.fingerprint };
+      } finally { await file.close(); }
+    }
+    return null;
+  };
+
+  const readStaleOfflineFallback = async (): Promise<HarnessQuotaUpdate | null> => {
+    const fallback = await readOfflineRollouts();
+    return fallback ? { ...fallback, stale: true, errorKind: "transient" } : null;
+  };
+
+  if (canQueryOnline && (environment || extraDirs === undefined) && isAbsolutePath(defaultDir)) {
+    const command = resolveCodexEntryPath(entryPath);
+    const profile = resolve(defaultDir);
+    if (await isExecutableFile(command) && await isDirectory(profile)) {
+      const canonicalProfile = await realpath(profile).catch(() => profile);
+      const key = JSON.stringify([canonicalProfile, options.generation ?? 0]);
+      let query = onlineQuotaReads.get(key);
+      if (!query) {
+        query = (async () => {
+          let cwd = profile;
+          for (const dir of [environment?.homeDir, environment?.configDir, environment?.env?.HOME]) {
+            if (dir && await isDirectory(dir)) {
+              cwd = dir;
+              break;
+            }
+          }
+          const env = { ...buildCodexEnv({ entryPath, cwd, environment, action: "new" }), CODEX_HOME: profile };
+          const args = ["app-server"];
+          const explicitHome = environment?.configDir ?? environment?.homeDir;
+          if (explicitHome) {
+            args.push("-c", FILE_AUTH, "-c", "sqlite_home=" + JSON.stringify(resolve(environment?.dataDir ?? profile)),
+              "-c", "log_dir=" + JSON.stringify(join(profile, "log")));
+          }
+
+          return readAppServerQuota({ command, args, cwd, env }, internal?.timeoutMs ?? 10_000);
+        })().finally(() => { onlineQuotaReads.delete(key); });
+        onlineQuotaReads.set(key, query);
+      }
+      const quota = await query;
+      const liveProfile = await realpath(profile).catch(() => profile);
+      if (liveProfile !== canonicalProfile) return null;
+      if (quota) {
+        const live = await codexAuthFingerprint(profile);
+        if (!auth) return live === null ? quota : null;
+        return live?.fingerprint === auth.fingerprint && live.switchedAtMs === auth.switchedAtMs
+          ? { ...quota, accountFingerprint: live.fingerprint } : null;
+      }
+      return readStaleOfflineFallback();
+    }
   }
 
-  if (!canQueryOnline || (!environment && extraDirs !== undefined) || !isAbsolutePath(defaultDir)) return null;
-  const command = resolveCodexEntryPath(entryPath);
-  if (!(await isExecutableFile(command))) return null;
-  const profile = resolve(defaultDir);
-  if (!(await isDirectory(profile))) return null;
-
-  const canonicalProfile = await realpath(profile).catch(() => profile);
-  const key = JSON.stringify([canonicalProfile, options.generation ?? 0]);
-  let query = onlineQuotaReads.get(key);
-  if (!query) {
-    query = (async () => {
-      let cwd = profile;
-      for (const dir of [environment?.homeDir, environment?.configDir, environment?.env?.HOME]) {
-        if (dir && await isDirectory(dir)) {
-          cwd = dir;
-          break;
-        }
-      }
-      const env = { ...buildCodexEnv({ entryPath, cwd, environment, action: "new" }), CODEX_HOME: profile };
-      const args = ["app-server"];
-      const explicitHome = environment?.configDir ?? environment?.homeDir;
-      if (explicitHome) {
-        args.push("-c", FILE_AUTH, "-c", "sqlite_home=" + JSON.stringify(resolve(environment?.dataDir ?? profile)),
-          "-c", "log_dir=" + JSON.stringify(join(profile, "log")));
-      }
-
-      return readAppServerQuota({ command, args, cwd, env }, internal?.timeoutMs ?? 10_000);
-    })().finally(() => { onlineQuotaReads.delete(key); });
-    onlineQuotaReads.set(key, query);
-  }
-  const quota = await query;
-  if (!quota) return null;
-  const liveProfile = await realpath(profile).catch(() => profile);
-  if (liveProfile !== canonicalProfile) return null;
-  const live = await codexAuthFingerprint(profile);
-  if (!auth) return live === null ? quota : null;
-  return live?.fingerprint === auth.fingerprint && live.switchedAtMs === auth.switchedAtMs
-    ? { ...quota, accountFingerprint: live.fingerprint } : null;
+  return options.manual === true && nativeSessionId === undefined
+    ? readStaleOfflineFallback()
+    : readOfflineRollouts();
 }
