@@ -276,6 +276,11 @@ export async function readCodexOfflineQuota(
     return null;
   };
 
+  const readStaleOfflineFallback = async (): Promise<HarnessQuotaUpdate | null> => {
+    const fallback = await readOfflineRollouts();
+    return fallback ? { ...fallback, stale: true, errorKind: "transient" } : null;
+  };
+
   if (canQueryOnline && (environment || extraDirs === undefined) && isAbsolutePath(defaultDir)) {
     const command = resolveCodexEntryPath(entryPath);
     const profile = resolve(defaultDir);
@@ -313,10 +318,11 @@ export async function readCodexOfflineQuota(
         return live?.fingerprint === auth.fingerprint && live.switchedAtMs === auth.switchedAtMs
           ? { ...quota, accountFingerprint: live.fingerprint } : null;
       }
-      const fallback = await readOfflineRollouts();
-      return fallback ? { ...fallback, stale: true, errorKind: "transient" } : null;
+      return readStaleOfflineFallback();
     }
   }
 
-  return readOfflineRollouts();
+  return options.manual === true && nativeSessionId === undefined
+    ? readStaleOfflineFallback()
+    : readOfflineRollouts();
 }

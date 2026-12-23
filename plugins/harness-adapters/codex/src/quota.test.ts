@@ -196,6 +196,46 @@ send({ id: request.id, error: { code: -32000, message: "Upstream temporarily una
   assert.deepEqual(requests.map(event => event.method), ["initialize", "initialized", "account/rateLimits/read"]);
 });
 
+test("Codex manual quota refresh marks offline rollout stale when online preconditions are unmet", async t => {
+  const root = await temporary(t);
+  const { entryPath, events } = await quotaServer(root);
+  const nonExecutable = join(root, "plain-file");
+  await writeFile(nonExecutable, "", { mode: 0o644 });
+  const auth = join(root, "auth.json");
+  await writeFile(auth, quotaAuth);
+  await utimes(auth, 0, 0);
+  const sessions = join(root, "sessions");
+  await mkdir(sessions);
+  const rolloutPath = join(sessions, "rollout-fixture.jsonl");
+  await writeFile(rolloutPath, JSON.stringify({
+    payload: { type: "token_count", rate_limits: { primary: { used_percent: 63 } } },
+  }));
+  const staleAt = new Date("2026-01-01T00:00:00.000Z");
+  await utimes(rolloutPath, staleAt, staleAt);
+
+  const cases: Array<[string, HarnessReadQuotaOptions]> = [
+    ["non-executable entry", { manual: true, entryPath: nonExecutable, environment: { configDir: root } }],
+    ["missing entry", { manual: true, entryPath: undefined, environment: { configDir: root } }],
+    ["extra directories without environment", { manual: true, entryPath, extraDirs: [root] }],
+  ];
+  for (const [label, opts] of cases) {
+    const quota = await readCodexOfflineQuota(opts);
+    assert.equal(quota?.source, "harness-event", label);
+    assert.equal(quota?.windows?.[0].usedPercent, 63, label);
+    assert.equal(quota?.stale, true, label);
+    assert.equal(quota?.errorKind, "transient", label);
+    assert.equal(quota?.checkedAt, staleAt.toISOString(), label);
+  }
+  assert.deepEqual(await events(), []);
+
+  // Passive read of the same rollout stays non-stale (background observation, not manual fallback).
+  const passive = await readCodexOfflineQuota({ manual: false, entryPath: nonExecutable, environment: { configDir: root } });
+  assert.equal(passive?.source, "harness-event");
+  assert.equal(passive?.stale, undefined);
+  assert.equal(passive?.errorKind, undefined);
+  assert.equal(passive?.checkedAt, staleAt.toISOString());
+});
+
 test("Codex passive quota reads never launch an app-server", async t => {
   const root = await temporary(t);
   const { entryPath, events } = await quotaServer(root);
