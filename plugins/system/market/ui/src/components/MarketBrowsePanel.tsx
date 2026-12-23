@@ -621,7 +621,7 @@ export function MarketBrowsePanel({
       onRefresh={() => void reload(true, true)}
       hideHeaderRefresh={headerActionsMoved}
       showCompactSummary
-      cardComposition={(item, isEn) => renderDiscoverCardComposition(item, isEn)}
+      cardComposition={renderDiscoverCardComposition}
       actions={
         headerActionsMoved ? undefined : (
           <>

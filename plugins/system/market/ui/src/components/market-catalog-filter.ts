@@ -142,8 +142,12 @@ function facetValues(item: CatalogItemWithUpstream): Record<string, readonly str
   };
 }
 
-function matchesQuery(item: CatalogItemWithUpstream, options: Record<string, readonly string[]>, query: string): boolean {
-  if (!query) return true;
+const searchTexts = new WeakMap<CatalogItemWithUpstream, string>();
+
+/** Every facet searches the same rows on each key press, so a row's text is built once. */
+function searchText(item: CatalogItemWithUpstream): string {
+  const known = searchTexts.get(item);
+  if (known !== undefined) return known;
   const attribution = resolveUpstreamAttribution(item.upstream);
   const profile = item.card_profile;
   const soulTokens =
@@ -162,11 +166,13 @@ function matchesQuery(item: CatalogItemWithUpstream, options: Record<string, rea
     majorGroupLabel(resolveItemGroup(item), false),
     majorGroupLabel(resolveItemGroup(item), true),
     ...soulTokens,
-    ...options.category,
-    ...options.tag,
+    ...(item.categories ?? []),
+    ...(item.tags ?? []),
     ...upstreamSearchTokens(item.upstream),
   ];
-  return tokens.filter(Boolean).join(" ").toLocaleLowerCase().includes(query);
+  const text = tokens.filter(Boolean).join(" ").toLocaleLowerCase();
+  searchTexts.set(item, text);
+  return text;
 }
 
 function filterExcluding<T extends CatalogItemWithUpstream>(
@@ -187,7 +193,7 @@ function filterExcluding<T extends CatalogItemWithUpstream>(
     if (!activeEntries.every(([field, selected]) => selected.some((value) => options[field]?.includes(value)))) {
       return false;
     }
-    return matchesQuery(item, options, query);
+    return !query || searchText(item).includes(query);
   });
 }
 

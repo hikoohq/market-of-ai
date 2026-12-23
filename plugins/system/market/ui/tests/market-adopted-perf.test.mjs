@@ -99,6 +99,13 @@ async function loadMarketPerfHarness() {
           "export const PaperSegmented = noop;",
           "export const PaperToastProvider = ({ children }) => children;",
           "export const StatusBadge = noop;",
+          "export const AvatarBadge = noop, EmptyState = noop, FilterBar = noop, ListDetailLayout = noop, TagBookmarkBar = noop, WorkbenchList = noop;",
+          "export const EMPTY_FILTER_STATE = { query: '', values: {} };",
+          "export const buildTagBookmarkOptions = () => [];",
+          "export const hasActiveFilters = () => false;",
+          "export const resolveAvatarSrc = (src) => src;",
+          "export const useCardDensity = () => ({ density: 'compact', setDensity() {} });",
+          "export const useViewportTier = () => 'desktop';",
           "export const formatVortexError = (e) => String(e ?? '');",
           "const stableToast = { push() {} };",
           "export const usePaperToast = () => stableToast;",
@@ -148,7 +155,8 @@ async function loadMarketPerfHarness() {
         'export { __reset, __beginRender, __flushEffects } from "react";\n' +
         'export { __setBridge, __getBrowsePanelProps, __clearState, __emitEvent } from "@hikoo-core/ai-weaver-ui/react";\n' +
         'export { useMarketAdopted } from "./useMarketAdopted.ts";\n' +
-        'export { MarketHubApp } from "./MarketHubApp.tsx";\n',
+        'export { MarketHubApp } from "./MarketHubApp.tsx";\n' +
+        'export { MarketCatalogList } from "./components/MarketCatalogList.tsx";\n',
       resolveDir,
       loader: "tsx",
     },
@@ -178,6 +186,53 @@ function collectNodes(node) {
     for (const c of node.children) collectNodes(c);
   }
 }
+
+/** First element, anywhere in a rendered tree or its props, that `matches`. */
+function findElement(node, matches) {
+  if (!node || typeof node !== "object") return undefined;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, matches);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!("type" in node && "props" in node)) return undefined;
+  return matches(node) ? node : findElement([...Object.values(node.props ?? {}), ...(node.children ?? [])], matches);
+}
+
+describe("MarketCatalogList redraws", () => {
+  it("keeps its card builder while only the selection, a loading state or the page's callbacks change", async () => {
+    const mod = await loadMarketPerfHarness();
+    mod.__reset();
+    mod.__setBridge({ openExternal() {} });
+    const item = { id: "skills/review", type: "skill", name: "代码评审", summary: "", version: "1.0.0", commit_sha: "a", source: "official" };
+    const catalog = { items: [item] };
+    const opened = [];
+    const list = (props) => {
+      mod.__beginRender();
+      const tree = mod.MarketCatalogList({ title: "", catalog, loading: false, error: "", onRefresh() {}, ...props });
+      mod.__flushEffects();
+      return findElement(tree, (node) => typeof node.props?.card === "function").props;
+    };
+    try {
+      const first = list({ onOpen: () => opened.push("first") });
+      const metaLine = findElement(first.card(item).meta, (node) => node.props?.className === "market-card-meta-line");
+      const second = list({ onOpen: () => opened.push("second"), selectionKey: 1, selectedId: item.id, loading: true });
+      assert.equal(second.card, first.card);
+
+      // A card drawn earlier still opens through the page's current callback, and not while it is busy.
+      metaLine.props.onClick();
+      assert.deepEqual(opened, ["second"]);
+      list({ onOpen: () => opened.push("busy"), busy: true });
+      metaLine.props.onClick();
+      assert.deepEqual(opened, ["second"]);
+    } finally {
+      mod.__reset();
+      mod.__clearState();
+    }
+  });
+});
 
 describe("Items 7 & 8: market-of-ai MarketHubApp single initial adopted load and useMarketAdopted hidden hibernation", () => {
   it("Item 8: useMarketAdopted sends 0 market.adopted.list RPCs while hidden, coalesces N opendata bursts into 1 reload on return, and converges on throne.reconnected", async () => {
