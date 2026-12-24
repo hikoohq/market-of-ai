@@ -49,7 +49,7 @@ export const PLUGIN_MANIFEST: PluginManifest = {
   protocolMajor: PLUGIN_PROTOCOL_MAJOR,
   id: PLUGIN_ID,
   name: PLUGIN_NAME,
-  version: '0.1.10',
+  version: '0.1.11',
   kind: 'composite',
   description: 'Local & official evaluation engine, scenario library, privacy scanning, and Web eval archive reporting.',
   privileges: ['evaluation', 'harness'],

@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-plugins/evaluation-plugin",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "评测 · Hikoo Evaluation",
   "license": "Apache-2.0",
   "type": "module",
