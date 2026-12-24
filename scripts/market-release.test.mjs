@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  assertManifestMatchesDryRun,
   buildSyncPayload,
   findMissingSkillZips,
   loadReceiptsFile,
@@ -17,6 +18,7 @@ import {
   verifyPublicReadback,
 } from "./market-release.mjs";
 import { sha256 } from "./catalog.mjs";
+import { packageContentSha256, readGitPackageTree } from "./release-assets.mjs";
 
 const COMMIT = "59c1361e6ed0245fec866e44f4b84469de01c1a9";
 const ZIP_SHA = "4e803d1e6286a6ab0f64255bacef5c506adf699f1832569fe8e7aa29e080ed4b";
@@ -30,6 +32,55 @@ const SAMPLE_ENTRY = {
   size: 482,
   sha256: ZIP_SHA,
 };
+
+test("W1-7c compares release manifests by key, type, content and single-file metadata", () => {
+  const native = {
+    ...SAMPLE_ENTRY,
+    id: "mcps/sample",
+    kind: "native_file",
+    content_sha256: "a".repeat(64),
+    files: [{ path: "mcp.json", repo_path: "mcps/sample/mcp.json" }],
+    github_blob: { repo_path: "mcps/sample/mcp.json" },
+  };
+  const zip = { ...SAMPLE_ENTRY, content_sha256: "b".repeat(64) };
+  const dry = { repo: native.repo, head_sha: COMMIT, entry_count: 2, entries: [native, zip] };
+
+  // The ZIP in the immutable Release can have different compressed bytes.
+  assert.doesNotThrow(() => assertManifestMatchesDryRun({
+    ...dry, entries: [{ ...zip, size: zip.size + 1, sha256: "c".repeat(64) }, native],
+  }, dry));
+
+  for (const [changes, diagnostic] of [
+    [{ repo: "other/market" }, /repo/],
+    [{ head_sha: "a".repeat(40) }, /head_sha/],
+    [{ entry_count: 1 }, /条目数/],
+    [{ entries: [native, native] }, /重复发行键/],
+  ]) {
+    assert.throws(() => assertManifestMatchesDryRun({ ...dry, ...changes }, dry), diagnostic);
+  }
+  assert.throws(() => assertManifestMatchesDryRun(dry, { ...dry, entries: [zip, zip] }), /重复发行键/);
+  const stale = { ...native, commit_sha: "d".repeat(40) };
+  assert.throws(() => assertManifestMatchesDryRun({ ...dry, entries: [stale, zip] }, dry), error => {
+    assert.match(error.message, /发行键集合不一致/);
+    assert.ok(error.message.includes(`${native.id}@${native.version}@${native.commit_sha}`));
+    assert.ok(error.message.includes(`${stale.id}@${stale.version}@${stale.commit_sha}`));
+    return true;
+  });
+
+  for (const [changes, diagnostic] of [
+    [{ kind: "skill_file" }, /kind/],
+    [{ content_sha256: "e".repeat(64) }, /content_sha256/],
+    [{ sha256: "e".repeat(64) }, /sha256/],
+    [{ size: native.size + 1 }, /size/],
+    [{ files: [{ ...native.files[0], path: "other.json" }] }, /path/],
+  ]) {
+    assert.throws(() => assertManifestMatchesDryRun({ ...dry, entries: [{ ...native, ...changes }, zip] }, dry), diagnostic);
+  }
+  const skill = { ...native, kind: "skill_file" };
+  assert.throws(() => assertManifestMatchesDryRun({
+    ...dry, entries: [{ ...skill, github_blob: { repo_path: "other/SKILL.md" } }, zip],
+  }, { ...dry, entries: [skill, zip] }), /path/);
+});
 
 test("findMissingSkillZips detects only unreceipted skill_zip entries", () => {
   const nativeEntry = {
@@ -251,7 +302,7 @@ test("notifySyncWebhook and verifyPublicReadback verify HMAC signature and asset
 
 test("market-release.mjs --verify-only verifies release-assets.json offline and rejects tampering", () => {
   const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "market-release.mjs");
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "market-release-verify-only-"));
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "market-release-verify-only-")));
   try {
     const git = (...args) =>
       execFileSync("git", args, {
@@ -334,7 +385,8 @@ test("market-release.mjs --verify-only verifies release-assets.json offline and 
 
     // --verify-only rejects tampered release-assets.json
     const assetsPath = path.join(tmpDir, "release-assets.json");
-    const tampered = JSON.parse(fs.readFileSync(assetsPath, "utf8"));
+    const originalAssets = JSON.parse(fs.readFileSync(assetsPath, "utf8"));
+    const tampered = structuredClone(originalAssets);
     tampered.entries[0].sha256 = "0".repeat(64);
     fs.writeFileSync(assetsPath, JSON.stringify(tampered));
     assert.throws(
@@ -344,6 +396,30 @@ test("market-release.mjs --verify-only verifies release-assets.json offline and 
           stdio: ["ignore", "pipe", "pipe"],
         }),
     );
+
+    // W1-7c: the old mapping still verifies against its own Git tree after the catalog moves on.
+    const nextVersion = "1.1.0";
+    fs.writeFileSync(path.join(pkgDir, "manifest.json"), JSON.stringify({ ...manifestObj, version: nextVersion }, null, 2) + "\n");
+    git("add", "--", `${manifestObj.id}/manifest.json`);
+    git("commit", "-q", "-m", "advance sample mcp release");
+    const nextCommit = git("rev-parse", "HEAD");
+    const snapshotPath = path.join(tmpDir, "manifest.json");
+    const snapshot = JSON.parse(fs.readFileSync(snapshotPath, "utf8"));
+    snapshot.head_sha = nextCommit;
+    Object.assign(snapshot.releases[0], {
+      version: nextVersion, commit_sha: nextCommit,
+      content_sha256: packageContentSha256(readGitPackageTree(tmpDir, nextCommit, manifestObj.id)),
+    });
+    fs.writeFileSync(snapshotPath, JSON.stringify(snapshot));
+    fs.writeFileSync(assetsPath, JSON.stringify({ ...originalAssets, head_sha: nextCommit }));
+    assert.throws(() => execFileSync(process.execPath, [scriptPath, "--repo", tmpDir, "--verify-only"], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    }), error => {
+      assert.match(error.stderr, /发行键集合不一致/);
+      assert.ok(error.stderr.includes(`${manifestObj.id}@${nextVersion}@${nextCommit}`));
+      assert.ok(error.stderr.includes(`${manifestObj.id}@${manifestObj.version}@${commitSha}`));
+      return true;
+    });
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

@@ -40,7 +40,7 @@ import {
 } from "./app-server.js";
 import { queueCodexMessage, readQueuedTurn } from "./desktop-queue.js";
 import { handleTurnNotification, type PendingTurn } from "./turn-events.js";
-import { parseCodexRateLimits, readCodexOfflineQuota } from "./quota.js";
+import { parseCodexRateLimits, quotaReadRejection, readCodexOfflineQuota } from "./quota.js";
 import { readCodexAccountFingerprint } from "./auth-fingerprint.js";
 import { discoverCodexCommandSkills, discoverCodexPrompts, expandCodexPrompt, fingerprintCodexSkillInputs,
   SKILLS_LIST_TIMEOUT_MS, type CodexCommandSkill } from "./native-commands.js";
@@ -51,15 +51,6 @@ const SKILLS_REFRESH_INTERVAL_MS = 5_000;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const nonNeg = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : undefined;
-
-function quotaReadRejection(error: unknown): HarnessQuotaUpdate | null {
-  const response = asRecord(error);
-  const hasStatus = [response, asRecord(response?.details)].some(row => row?.status === 429 || row?.statusCode === 429);
-  const message = asString(response?.message) ?? "";
-  const rateLimited = /^429(?=$|\s*[:{])|^rate limit$|\b(?:too many requests|rate[ _-]limit(?:ed|[ _-](?:exceeded|reached|error))|(?:HTTP(?:\/[\d.]+)?|status(?: code)?|(?:API )?error)[: ]+429)\b/i;
-  if (!hasStatus && !rateLimited.test(message)) return null;
-  return { state: "exhausted", source: "runtime-error", checkedAt: new Date().toISOString(), message: "Rate limited" };
-}
 
 async function localImageInputs(attachments: HarnessImageAttachment[]) {
   const images = await Promise.all(attachments.map(async ({ path }) => {
