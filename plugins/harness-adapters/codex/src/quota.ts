@@ -254,8 +254,9 @@ async function readAppServerQuota(launch: HarnessLaunchPlan, timeoutMs: number):
 export async function readCodexOfflineQuota(
   options: HarnessReadQuotaOptions = {}, internal?: { timeoutMs?: number },
 ): Promise<HarnessQuotaUpdate | null> {
-  const { nativeSessionId, extraDirs, expectedFingerprint, entryPath } = options;
-  const canQueryOnline = options.manual === true && nativeSessionId === undefined && isAbsolutePath(entryPath);
+  const { nativeSessionId, extraDirs, expectedFingerprint, entryPath, manual, allowOnline } = options;
+  const onlineRequested = nativeSessionId === undefined && (manual === true || allowOnline === true);
+  const canQueryOnline = onlineRequested && isAbsolutePath(entryPath);
   let { environment } = options;
   if (canQueryOnline && environment) {
     const { configDir, homeDir, env } = environment;
@@ -296,11 +297,6 @@ export async function readCodexOfflineQuota(
     return null;
   };
 
-  const readStaleOfflineFallback = async (): Promise<HarnessQuotaUpdate | null> => {
-    const fallback = await readOfflineRollouts();
-    return fallback ? { ...fallback, stale: true, errorKind: "transient" } : null;
-  };
-
   if (canQueryOnline && (environment || extraDirs === undefined) && isAbsolutePath(defaultDir)) {
     const command = resolveCodexEntryPath(entryPath);
     const profile = resolve(defaultDir);
@@ -332,17 +328,17 @@ export async function readCodexOfflineQuota(
       const quota = await query;
       const liveProfile = await realpath(profile).catch(() => profile);
       if (liveProfile !== canonicalProfile) return null;
-      if (quota) {
+      if (quota && (manual === true || (quota.source === "adapter-query" && !quota.errorKind))) {
         const live = await codexAuthFingerprint(profile);
         if (!auth) return live === null ? quota : null;
         return live?.fingerprint === auth.fingerprint && live.switchedAtMs === auth.switchedAtMs
           ? { ...quota, accountFingerprint: live.fingerprint } : null;
       }
-      return readStaleOfflineFallback();
     }
   }
 
-  return options.manual === true && nativeSessionId === undefined
-    ? readStaleOfflineFallback()
-    : readOfflineRollouts();
+  if (!onlineRequested) return readOfflineRollouts();
+  if (manual !== true) return null;
+  const fallback = await readOfflineRollouts();
+  return fallback ? { ...fallback, stale: true, errorKind: "transient" } : null;
 }

@@ -197,7 +197,7 @@ async function prepareSessionResources(options: HarnessSessionOptions, env: Reco
 
 export class GrokAdapter extends BaseHarnessAdapter implements HarnessAdapter {
   private readonly auth = new GrokAuthController(GROK_TARGET_ID, nativeProfileDir, (environment) => profileEnv(environment));
-  private readonly readManualQuota = manualQuotaReader(["usage", "--json"], parseGrokQuota,
+  private readonly readOnlineQuota = manualQuotaReader(["usage", "--json"], parseGrokQuota,
     (command, args, options) => runProcess(command, args, options));
 
   readQuotaOffline(options: HarnessReadQuotaOptions = {}) {
@@ -206,7 +206,7 @@ export class GrokAdapter extends BaseHarnessAdapter implements HarnessAdapter {
       ?? (extraDirs?.length === 1 ? extraDirs[0] : undefined) ?? (extraDirs?.length ? undefined : nativeProfileDir());
     if (!profile) return Promise.resolve(null);
     const env = profileEnv(environment ?? { configDir: profile });
-    return this.readManualQuota(options, resolve(profile), env, null);
+    return this.readOnlineQuota(options, resolve(profile), env, null);
   }
 
   authStart = (options: Parameters<GrokAuthController["start"]>[0]) => this.auth.start(options);

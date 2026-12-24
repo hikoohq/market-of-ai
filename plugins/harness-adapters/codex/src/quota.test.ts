@@ -169,6 +169,55 @@ test("Codex manual quota refresh prefers online app-server over a local rollout"
   assert.deepEqual(requests.map(event => event.method), ["initialize", "initialized", "account/rateLimits/read"]);
 });
 
+test("Codex automatic online quota queries the isolated account and rejects a changed login", async t => {
+  const root = await temporary(t);
+  const configDir = join(root, ".hikoo-private", "harness-accounts", "codex", "work");
+  await mkdir(configDir, { recursive: true });
+  const auth = join(configDir, "auth.json");
+  await writeFile(auth, quotaAuth);
+  const { entryPath, events } = await quotaServer(root, `
+if (fs.existsSync(${JSON.stringify(join(root, "switch-account"))}))
+  fs.writeFileSync(${JSON.stringify(auth)}, JSON.stringify({ account_id: "other-quota-fixture" }));
+reply(request, ${JSON.stringify({ rateLimits })});`);
+  const adapter = new CodexAdapter();
+  const environment = { configDir };
+  const fingerprint = await adapter.readAccountFingerprint({ environment });
+  assert.ok(fingerprint);
+  const options = { manual: false, allowOnline: true, entryPath, environment, expectedFingerprint: fingerprint };
+  assert.equal(await adapter.readQuotaOffline({ ...options, nativeSessionId: "fixture-session" }), null);
+  assert.deepEqual(await events(), []);
+  const observed = await adapter.readQuotaOffline(options);
+  assert.deepEqual([observed?.source, observed?.windows?.[0].usedPercent, observed?.accountFingerprint], ["adapter-query", 40, fingerprint]);
+  assert.deepEqual((await events()).filter(event => "pid" in event).map(event => event.codexHome), [configDir]);
+  await writeFile(join(root, "switch-account"), "");
+  assert.equal(await adapter.readQuotaOffline(options), null);
+  assert.equal((await events()).filter(event => "method" in event && event.method === "account/rateLimits/read").length, 2);
+});
+
+test("Codex automatic online failure leaves the fresh rollout available to passive reads", async t => {
+  const root = await temporary(t);
+  const { entryPath, events } = await quotaServer(root,
+    'send({ id: request.id, error: { code: -32000, message: "Upstream temporarily unavailable", data: { status: 503 } } });');
+  const auth = join(root, "auth.json");
+  await writeFile(auth, quotaAuth);
+  await utimes(auth, 0, 0);
+  const sessions = join(root, "sessions");
+  await mkdir(sessions);
+  const resetsAt = Math.floor(Date.now() / 1000) + 10_800;
+  const rollout = join(sessions, "rollout-fixture.jsonl");
+  await writeFile(rollout, JSON.stringify({
+    payload: { type: "token_count", rate_limits: { primary: { used_percent: 63, resets_at: resetsAt } } },
+  }));
+  const passive = { manual: false, entryPath, environment: { configDir: root } };
+  const before = await readCodexOfflineQuota(passive);
+  assert.equal(before?.windows?.[0].usedPercent, 63);
+  assert.ok(Date.parse(before?.resetsAt ?? "") > Date.now());
+  assert.deepEqual(await events(), []);
+  assert.equal(await readCodexOfflineQuota({ ...passive, allowOnline: true }), null);
+  assert.deepEqual(await readCodexOfflineQuota(passive), before);
+  assert.equal((await events()).filter(event => "method" in event && event.method === "account/rateLimits/read").length, 1);
+});
+
 test("Codex manual quota refresh falls back to stale local rollout when online query fails without forging checkedAt", async t => {
   const root = await temporary(t);
   const { entryPath, events } = await quotaServer(root, `

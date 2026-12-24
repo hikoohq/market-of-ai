@@ -83,6 +83,10 @@ test("agy usage refresh runs only on explicit request and projects independent s
   await rm(stamp);
   assert.equal((await adapter.readQuotaOffline(active))?.cooldownUntil, undefined);
   assert.deepEqual(JSON.parse(await readFile(stamp, "utf8")), { args: ["usage", "--json"], home: root });
+  await rm(stamp);
+  const automatic = await adapter.readQuotaOffline({ ...passive, allowOnline: true });
+  assert.deepEqual(automatic?.windows, quota.windows);
+  assert.deepEqual(JSON.parse(await readFile(stamp, "utf8")), { args: ["usage", "--json"], home: root });
 });
 
 type PermissionRequest = {

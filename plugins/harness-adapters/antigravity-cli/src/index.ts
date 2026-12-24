@@ -419,7 +419,7 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
     return resolveAgyModelQuotaBuckets(model);
   }
   private readonly auth = new AntigravityAuthController(ANTIGRAVITY_CLI_TARGET_ID, (environment) => agyEnv(environment));
-  private readonly readManualQuota = manualQuotaReader(["usage", "--json"], parseAgyQuota,
+  private readonly readOnlineQuota = manualQuotaReader(["usage", "--json"], parseAgyQuota,
     (command, args, options) => runProcess(command, args, options));
 
   authStart = (options: Parameters<AntigravityAuthController["start"]>[0]) => this.auth.start(options);
@@ -436,7 +436,7 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
     const selected = environment ?? (extraDirs?.length === 1 ? { configDir: profile } : undefined);
     const home = selected?.homeDir ?? selected?.env?.HOME ?? selected?.configDir ?? selected?.dataDir ?? homedir();
     const env = buildIsolatedEnv(process.env, { ...selected?.env, HOME: home });
-    return this.readManualQuota(options, resolve(profile), env, null);
+    return this.readOnlineQuota(options, resolve(profile), env, null);
   }
   discoverNativeAssets() {
     const home = homedir();

@@ -24,6 +24,7 @@ require("node:fs").writeFileSync(${JSON.stringify(browserLog)}, process.argv[2] 
 
   const fakeGrok = join(root, "fake-grok");
   const usageFile = join(root, "usage.json");
+  const quotaLog = join(root, "quota-profile.txt");
   const planUsage = { usedPercent: 42.5, usedCents: 425, limitCents: 1000, period: "monthly", resetsAtMs: 1800000000000 };
   await writeFile(usageFile, JSON.stringify({ planName: "SuperGrok", planUsage }));
   await writeFile(
@@ -52,6 +53,7 @@ if (args[0] === "login" && args.includes("--device-auth")) {
   fs.rmSync(authFile, { force: true });
   process.exit(0);
 } else if (args[0] === "usage" && args.includes("--json")) {
+  fs.writeFileSync(${JSON.stringify(quotaLog)}, home);
   process.stdout.write(fs.readFileSync(${JSON.stringify(usageFile)}));
   process.exit(0);
 } else {
@@ -100,6 +102,7 @@ if (args[0] === "login" && args.includes("--device-auth")) {
 
   // Quota manual-online query
   assert.equal(await adapter.readQuotaOffline({ entryPath: fakeGrok, environment: loc.environment }), null);
+  await assert.rejects(readFile(quotaLog), { code: "ENOENT" });
   const quota = await adapter.readQuotaOffline({ entryPath: fakeGrok, environment: loc.environment, manual: true });
   assert.equal(quota?.state, "ok");
   assert.equal(quota?.planLabel, "SuperGrok");
@@ -115,6 +118,11 @@ if (args[0] === "login" && args.includes("--device-auth")) {
   const refreshed = await adapter.readQuotaOffline({ entryPath: fakeGrok, environment: loc.environment, manual: true });
   assert.equal(refreshed?.remaining, 5);
   assert.equal(refreshed?.cooldownUntil, undefined);
+  await rm(quotaLog);
+  const automatic = await adapter.readQuotaOffline({ entryPath: fakeGrok, environment: loc.environment, manual: false, allowOnline: true });
+  assert.equal(automatic?.remaining, 5);
+  assert.equal(automatic?.planLabel, "SuperGrok");
+  assert.equal(await readFile(quotaLog, "utf8"), accountDir);
 
   await adapter.authLogout({ installation, environment: loc.environment });
   assert.deepEqual(await adapter.loginStatus({ installation, environment: loc.environment }), { state: "logged-out" });

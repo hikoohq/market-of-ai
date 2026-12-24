@@ -40,6 +40,48 @@ test("Claude usage refresh reads cache without spawning until explicitly authori
     ["-p", "/usage", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence"]);
 });
 
+test("Claude automatic online quota uses the managed profile and skips custom endpoints and API keys", async t => {
+  const root = await mkdtemp(join(tmpdir(), "claude-auto-quota-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const configDir = join(root, ".hikoo-private", "harness-accounts", "claude-code", "work");
+  await mkdir(configDir, { recursive: true });
+  const entryPath = join(root, "claude-fixture.mjs");
+  const spawned = join(root, "probe.json");
+  const cached = join(configDir, ".claude.json");
+  const settings = join(configDir, "settings.json");
+  const localSettings = join(configDir, "settings.local.json");
+  await writeFile(cached, JSON.stringify({ cachedUsageUtilization: { five_hour: { utilization: 0.25 } } }));
+  await writeFile(entryPath, [
+    "#!" + process.execPath,
+    'import * as fs from "node:fs";',
+    'fs.writeFileSync(' + JSON.stringify(spawned) + ', JSON.stringify({ profile: process.env.CLAUDE_CONFIG_DIR, args: process.argv.slice(2) }));',
+    'console.log(JSON.stringify({ result: JSON.stringify({ five_hour: { utilization: 0.5 } }) }));',
+  ].join("\n"), { mode: 0o700 });
+  const options = { manual: false, allowOnline: true, environment: { configDir }, entryPath };
+  const passive = await readClaudeOfflineQuota({ ...options, allowOnline: false });
+  assert.equal(passive?.windows?.[0]?.usedPercent, 25);
+  await assert.rejects(readFile(spawned), { code: "ENOENT" });
+
+  assert.equal((await readClaudeOfflineQuota(options))?.windows?.[0]?.usedPercent, 50);
+  const probe = JSON.parse(await readFile(spawned, "utf8"));
+  assert.equal(probe.profile, configDir);
+  assert.deepEqual(probe.args.slice(0, 2), ["-p", "/usage"]);
+  await rm(spawned);
+
+  await writeFile(settings, JSON.stringify({ env: { ANTHROPIC_BASE_URL: "https://gateway.example.invalid/anthropic" } }));
+  assert.deepEqual(await readClaudeOfflineQuota(options), passive);
+  await assert.rejects(readFile(spawned), { code: "ENOENT" });
+  await writeFile(localSettings, JSON.stringify({ env: { ANTHROPIC_BASE_URL: "https://api.anthropic.com" } }));
+  assert.deepEqual(await readClaudeOfflineQuota(options), passive);
+  await assert.rejects(readFile(spawned), { code: "ENOENT" });
+  await rm(settings);
+  const keyOptions = { ...options, environment: { configDir, env: { ANTHROPIC_API_KEY: "fixture-api-key" } } };
+  assert.deepEqual(await readClaudeOfflineQuota(keyOptions), passive);
+  await rm(cached);
+  assert.equal(await readClaudeOfflineQuota(keyOptions), null);
+  await assert.rejects(readFile(spawned), { code: "ENOENT" });
+});
+
 test("Claude model projections retain independent shared and family window resets", () => {
   const resets = [1, 24, 36, 48].map(hours => new Date(now + hours * 3_600_000).toISOString());
   const report = new ClaudeQuotaTracker().consumeRateLimitEvent({ rate_limits: {
