@@ -134,7 +134,8 @@ test("Antigravity uses the native suffix for a resumed turn and leaves unlinked 
   assert.deepEqual([scoped?.turnUsage?.responseIds, scoped?.turnUsage?.inputTokens], [["step-2"], 5]);
 });
 
-test("Antigravity isolates host MCP routing and preserves live and offline transcripts", { timeout: 25_000 }, async (t) => {
+// Antigravity is not detected on Windows and its bridge listens on a Unix socket.
+test("Antigravity isolates host MCP routing and preserves live and offline transcripts", { skip: process.platform === "win32", timeout: 25_000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "hikoo-ag-session-")), configDir = join(root, "config"), dataDir = join(root, "data");
   const nativeId = "conv-chat", compactFile = transcriptFile(nativeId, dataDir);
   const file = join(dirname(compactFile), "transcript_full.jsonl"), reply = "pong " + "中文".repeat(1800) + " 完整结尾";
@@ -369,7 +370,8 @@ peer.onRequest("tools/call", async ({ name }) => {
   assert.deepEqual((await session.history!({ limit: 1 })).messages[0].parts, [{ type: "text", text: rows.at(-1)!.content }]);
 });
 
-test("Antigravity reports service 429 quota, keeps ordinary failures separate and exits on a refused connection", { timeout: 6_000 }, async (t) => {
+// Antigravity is not detected on Windows and its bridge listens on a Unix socket.
+test("Antigravity reports service 429 quota, keeps ordinary failures separate and exits on a refused connection", { skip: process.platform === "win32", timeout: 6_000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "hikoo-ag-connect-"));
   const bridge = new AntigravityBridgeHost(root);
   t.after(async () => { await bridge.close(); await rm(root, { recursive: true, force: true }); });
@@ -539,7 +541,8 @@ test("Antigravity quota errors accept structured and ISO resets and exclude ordi
   ]) assert.equal(quotaUpdateFromError(error, model, now), undefined);
 });
 
-test("Antigravity drops a sidecar whose original parent exits and accepts a fresh bridge", { timeout: 9_000 }, async (t) => {
+// Antigravity is not detected on Windows and its bridge listens on a Unix socket.
+test("Antigravity drops a sidecar whose original parent exits and accepts a fresh bridge", { skip: process.platform === "win32", timeout: 9_000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "hikoo-ag-parent-"));
   const bridge = new AntigravityBridgeHost(root);
   t.after(async () => { await bridge.close(); await rm(root, { recursive: true, force: true }); });
