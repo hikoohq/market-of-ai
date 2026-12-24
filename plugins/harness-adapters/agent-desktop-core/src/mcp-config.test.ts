@@ -32,7 +32,8 @@ test("desktop MCP config merges host and user servers, then restores the file", 
   const host = written.mcpServers["hikoo-group-chat"];
   assert.equal(host.command, "/bin/sh");
   assert.equal(host.args.length, 1);
-  assert.equal((await stat(host.args[0])).mode & 0o777, 0o700);
+  // Windows stat does not report POSIX owner-only execute permissions.
+  if (process.platform !== "win32") assert.equal((await stat(host.args[0])).mode & 0o777, 0o700);
   const wrapper = await readFile(host.args[0], "utf8");
   assert.match(wrapper, /export HIKOO_MEMBER_KEY_FILE='\/tmp\/member.key'/);
   assert.match(wrapper, /exec /);

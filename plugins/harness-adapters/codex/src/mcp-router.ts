@@ -1,11 +1,11 @@
 import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { once } from "node:events";
 import { chmod, lstat, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, win32 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
   failedPrecondition,
@@ -31,6 +31,49 @@ export const HOST_MCP_SERVER_NAMES = [GROUP_MCP_SERVER_NAME, SECRETARY_MCP_SERVE
 export type CodexHostMcpName = (typeof HOST_MCP_SERVER_NAMES)[number];
 export const isCodexHostMcpName = (name: string): name is CodexHostMcpName =>
   HOST_MCP_SERVER_NAMES.some(candidate => candidate === name);
+
+const channelLocations = {
+  [GROUP_MCP_SERVER_NAME]: { tag: "m", cache: "codex-mcp-tools.json" },
+  [SECRETARY_MCP_SERVER_NAME]: { tag: "s", cache: "codex-secretary-mcp-tools.json" },
+  [RELAY_MCP_SERVER_NAME]: { tag: "r", cache: "codex-relay-mcp-tools.json" },
+};
+
+export function codexMcpSocketPath(runtimeDir: string, name: CodexHostMcpName, platform: NodeJS.Platform = process.platform): string {
+  const { tag } = channelLocations[name];
+  // Windows listens in the named pipe namespace and treats equivalent directory spellings alike.
+  if (platform === "win32") {
+    const normalizedDir = win32.resolve(runtimeDir).toLowerCase();
+    const digest = createHash("sha256").update(`${normalizedDir}\0${name}`).digest("hex").slice(0, 20);
+    return `\\\\.\\pipe\\hikoo-codex-${tag}-${digest}`;
+  }
+  const socket = `${tag}.sock`;
+  const preferredDir = join(runtimeDir, "codex-sockets");
+  const socketDir = Buffer.byteLength(join(preferredDir, socket)) > 96
+    ? join(tmpdir(), `hikoo-cx.${createHash("sha256").update(runtimeDir).digest("hex").slice(0, 12)}`)
+    : preferredDir;
+  return join(socketDir, socket);
+}
+
+function listenOnce(server: Server, path: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    const onError = (error: unknown) => {
+      server.off("listening", onListening);
+      server.off("error", onError);
+      reject(error);
+    };
+    server.once("listening", onListening);
+    server.once("error", onError);
+    try {
+      server.listen(path);
+    } catch (error) {
+      onError(error);
+    }
+  });
+}
 
 function tomlMarkers(name: CodexHostMcpName): { begin: string; end: string; userPattern: RegExp } {
   return {
@@ -151,28 +194,22 @@ interface CodexMcpChannel {
 export class CodexMcpHost {
   private readonly channels = new Map<CodexHostMcpName, CodexMcpChannel>();
   private readonly configWrites = new SerialQueue();
-  private readonly socketDir: string;
+  private readonly platform: NodeJS.Platform;
+  private readonly pipeRetryDelaysMs: readonly number[];
   private bindDir?: string;
   private started?: Promise<void>;
 
-  constructor(private readonly runtimeDir: string) {
-    const preferredDir = join(runtimeDir, "codex-sockets");
-    const useShort =
-      process.platform !== "win32" && Buffer.byteLength(join(preferredDir, "m.sock")) > 96;
-    this.socketDir = useShort
-      ? join(tmpdir(), `hikoo-cx.${createHash("sha256").update(runtimeDir).digest("hex").slice(0, 12)}`)
-      : preferredDir;
-    const locations = {
-      [GROUP_MCP_SERVER_NAME]: ["m.sock", "codex-mcp-tools.json"],
-      [SECRETARY_MCP_SERVER_NAME]: ["s.sock", "codex-secretary-mcp-tools.json"],
-      [RELAY_MCP_SERVER_NAME]: ["r.sock", "codex-relay-mcp-tools.json"],
-    };
+  constructor(private readonly runtimeDir: string, {
+    platform = process.platform,
+    pipeRetryDelaysMs = [40, 80, 120, 200, 300],
+  }: { platform?: NodeJS.Platform; pipeRetryDelaysMs?: readonly number[] } = {}) {
+    this.platform = platform;
+    this.pipeRetryDelaysMs = pipeRetryDelaysMs;
     for (const name of HOST_MCP_SERVER_NAMES) {
-      const [socket, cache] = locations[name];
       this.channels.set(name, {
         name,
-        socketPath: join(this.socketDir, socket),
-        toolsCachePath: join(runtimeDir, cache),
+        socketPath: codexMcpSocketPath(runtimeDir, name, platform),
+        toolsCachePath: join(runtimeDir, channelLocations[name].cache),
         clients: new Set(),
         routes: new Map(),
         cachedTools: [],
@@ -191,57 +228,83 @@ export class CodexMcpHost {
   async start(): Promise<void> {
     return (this.started ??= (async () => {
       await ensureDir(this.runtimeDir);
-      const socketParent = await ensureDir(dirname(this.socketDir));
-      const bindDir = await mkdtemp(join(socketParent, ".s-"));
+      // Windows named pipes have no socket files to stage, chmod, or publish.
+      const socketDir = this.platform === "win32" ? undefined : dirname(this.mcpSocketPath);
+      const bindDir = socketDir === undefined ? undefined : await mkdtemp(join(await ensureDir(dirname(socketDir)), ".s-"));
       this.bindDir = bindDir;
       for (const channel of this.channels.values()) {
         const saved = await readFile(channel.toolsCachePath, "utf8")
           .then((raw) => asRecord(JSON.parse(raw)))
           .catch(() => null);
         if (Array.isArray(saved?.tools)) channel.cachedTools = saved.tools;
-        const server = createServer((socket) => {
-          channel.clients.add(socket);
-          const decoder = new StringDecoder("utf8");
-          let buffer = "";
-          socket.on("error", () => socket.destroy());
-          socket.once("close", () => channel.clients.delete(socket));
-          socket.on("data", (chunk) => {
-            buffer += decoder.write(chunk);
-            let idx: number;
-            while ((idx = buffer.indexOf("\n")) >= 0) {
-              const raw = buffer.slice(0, idx).trim();
-              buffer = buffer.slice(idx + 1);
-              if (!raw) continue;
-              void this.handleRequest(channel, raw).then((reply) => {
-                if (reply && !socket.destroyed && socket.writable) {
-                  socket.write(JSON.stringify(reply) + "\n");
-                }
-              });
-            }
-          });
-        });
-
-        const bindPath = join(bindDir, basename(channel.socketPath));
-        channel.server = server;
-        await once(server.listen(bindPath), "listening");
-        await chmod(bindPath, 0o600);
+        const bindPath = bindDir ? join(bindDir, basename(channel.socketPath)) : channel.socketPath;
+        channel.server = await this.listenChannel(channel, bindPath);
+        if (bindDir) await chmod(bindPath, 0o600);
       }
 
+      if (!socketDir || !bindDir) return;
       // Publish only after every socket is ready. Node unlinks the private bind paths on close.
-      const published = await lstat(this.socketDir).catch((error: NodeJS.ErrnoException) => {
+      const published = await lstat(socketDir).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== "ENOENT") throw error;
       });
       if (published && !published.isSymbolicLink()) {
-        throw failedPrecondition(`Socket directory path is already in use: ${this.socketDir}`);
+        throw failedPrecondition(`Socket directory path is already in use: ${socketDir}`);
       }
       const link = join(bindDir, "publish");
       await symlink(basename(bindDir), link, "dir");
-      await rename(link, this.socketDir);
+      await rename(link, socketDir);
     })().catch(async (error) => {
       await this.closeServers();
       this.started = undefined;
       throw error;
     }));
+  }
+
+  private async listenChannel(channel: CodexMcpChannel, path: string): Promise<Server> {
+    // Briefly retry Windows pipe bind errors to give a previous owner time to release the name.
+    const backoff = this.platform === "win32" ? this.pipeRetryDelaysMs : undefined;
+    for (let attempt = 0; ; attempt++) {
+      const server = this.createChannelServer(channel);
+      try {
+        await listenOnce(server, path);
+        return server;
+      } catch (error) {
+        const causeCode = (error as NodeJS.ErrnoException).code;
+        if (!backoff || (causeCode !== "EADDRINUSE" && causeCode !== "EACCES")) throw error;
+        const waitMs = backoff[attempt];
+        if (waitMs === undefined) {
+          throw unavailable(
+            `Codex host MCP pipe "${path}" (${channel.name}) is already in use (${causeCode}). Close any conflicting Hikoo process and retry.`,
+            { channel: channel.name, endpoint: path, causeCode },
+          );
+        }
+        await delay(waitMs);
+      }
+    }
+  }
+
+  private createChannelServer(channel: CodexMcpChannel): Server {
+    return createServer((socket) => {
+      channel.clients.add(socket);
+      const decoder = new StringDecoder("utf8");
+      let buffer = "";
+      socket.on("error", () => socket.destroy());
+      socket.once("close", () => channel.clients.delete(socket));
+      socket.on("data", (chunk) => {
+        buffer += decoder.write(chunk);
+        let idx: number;
+        while ((idx = buffer.indexOf("\n")) >= 0) {
+          const raw = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 1);
+          if (!raw) continue;
+          void this.handleRequest(channel, raw).then((reply) => {
+            if (reply && !socket.destroyed && socket.writable) {
+              socket.write(JSON.stringify(reply) + "\n");
+            }
+          });
+        }
+      });
+    });
   }
 
   ensureCodexConfig(codexHome: string, serverName: CodexHostMcpName = GROUP_MCP_SERVER_NAME): Promise<void> {

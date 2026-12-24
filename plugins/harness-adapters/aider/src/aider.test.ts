@@ -53,6 +53,7 @@ test("native Aider keeps the login HOME and resumes the existing member history 
 });
 
 test("a first native Aider turn and resume write history inside the controlled member directory", {
+  // Windows spawn cannot launch the extensionless shebang fixtures directly.
   skip: process.platform === "win32",
 }, async t => {
   const f = await nativeMember(t);
@@ -101,7 +102,10 @@ console.log(args.includes("--restore-chat-history") ? "resumed" : "new");
   await assert.rejects(lstat(join(f.home, ".aider", "hikoo-sessions")), { code: "ENOENT" });
 });
 
-test("Aider hands one-shot commands to --message without losing first-turn instructions", async t => {
+test("Aider hands one-shot commands to --message without losing first-turn instructions", {
+  // Windows spawn cannot launch the extensionless shebang fixture directly.
+  skip: process.platform === "win32",
+}, async t => {
   const cwd = await mkdtemp(join(tmpdir(), "aider-command-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const entryPath = join(cwd, "message-fixture");
@@ -120,7 +124,10 @@ console.log(args[args.indexOf("--message") + 1]);
   } finally { await session.close(); }
 });
 
-test("Aider restores history only after a successful model turn and retains the system prompt on startup failure", async t => {
+test("Aider restores history only after a successful model turn and retains the system prompt on startup failure", {
+  // Windows spawn cannot launch the extensionless shebang fixture directly.
+  skip: process.platform === "win32",
+}, async t => {
   const cwd = await mkdtemp(join(tmpdir(), "aider-first-turn-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const entryPath = join(cwd, "message-fixture"), calls = join(cwd, "calls.jsonl");
@@ -151,7 +158,10 @@ if (text.startsWith("/ask ")) {
   } finally { await session.close(); }
 });
 
-test("aider version, help, models parser, --read skill injection, and dual-protocol loopback reject double /v1", async (t) => {
+test("aider version, help, models parser, --read skill injection, and dual-protocol loopback reject double /v1", {
+  // Windows spawn cannot launch the extensionless shebang fixture directly.
+  skip: process.platform === "win32",
+}, async (t) => {
   assert.equal(parseAiderVersion("aider 0.85.2"), "0.85.2");
   assert.equal(parseAiderVersion("claude 0.85.2"), null);
   assert.equal(isSupportedAiderVersion("0.85.2"), true);

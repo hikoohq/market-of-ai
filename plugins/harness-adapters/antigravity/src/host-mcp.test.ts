@@ -12,7 +12,8 @@ import { AntigravityBridgeHost } from "./bridge-host.js";
 import { createAntigravityAdapter } from "./index.js";
 import { defaultAntigravityConfigDir, defaultAntigravityDataDir, isolatedAntigravityDataDir } from "./location.js";
 
-test("upgrades the tool cache and clears the stale state only after an aligned sidecar hello", { timeout: 6_000 }, async (t) => {
+// Antigravity is not detected on Windows and its host listens on a Unix socket.
+test("upgrades the tool cache and clears the stale state only after an aligned sidecar hello", { skip: process.platform === "win32", timeout: 6_000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "ag-catalog-"));
   const dir = join(root, "runtime");
   await mkdir(dir);
@@ -57,7 +58,8 @@ test("upgrades the tool cache and clears the stale state only after an aligned s
   assert.equal((await hello(adapterVersion)).hostReloadRequired, false);
 });
 
-test("isolates Antigravity setup and native discovery for a non-default Hikoo home", async (t) => {
+// Antigravity is not detected on Windows and adapter.prepare starts its Unix socket bridge.
+test("isolates Antigravity setup and native discovery for a non-default Hikoo home", { skip: process.platform === "win32" }, async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "ag-guard-"))), home = join(root, "host"), hikooHome = join(root, "hikoo");
   const previous = new Map(["HOME", "USERPROFILE", "HIKOO_HOME", "ANTIGRAVITY_CONFIG_DIR", "ANTIGRAVITY_APP_DATA_DIR"].map(key => [key, process.env[key]]));
   let adapter: ReturnType<typeof createAntigravityAdapter> | undefined;

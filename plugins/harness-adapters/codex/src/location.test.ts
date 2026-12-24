@@ -344,7 +344,10 @@ test("Codex disables Desktop launch when an installed CLI fails version probing"
   assert.deepEqual([probe.available, probe.reason, probe.capabilities?.openDesktop], [false, "VERSION_NOT_RECOGNIZED", false]);
 });
 
-test("Codex selects an executable bundled CLI and opens a custom app", async t => {
+test("Codex selects an executable bundled CLI and opens a custom app", {
+  // Windows lacks macOS app bundles and ignores POSIX X_OK execute bits.
+  skip: process.platform === "win32",
+}, async t => {
   const root = await temporary(t), app = join(root, "Custom Volume", "Codex.app"), marker = join(root, "gui-ran");
   const launches = join(root, "desktop-launches.jsonl");
   const open: unknown[] = [];
