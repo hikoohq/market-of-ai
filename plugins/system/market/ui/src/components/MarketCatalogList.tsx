@@ -323,6 +323,108 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
     }
   }, [items, density, mode]);
 
+  const openRef = useRef<(item: T) => void>(() => {});
+  openRef.current = (item) => {
+    if (busy) return;
+    setView("split");
+    onOpen(item);
+  };
+  const openItem = useCallback((item: T) => openRef.current(item), []);
+  const openExternal = bridge?.openExternal;
+  /** Stable while only the selection or a loading state changes, so the list keeps its drawn cards. */
+  const card = useCallback((item: T) => {
+    const avatarSrc =
+      item.card_profile?.avatar && resolveAvatarSrc(item.card_profile.avatar)
+        ? item.card_profile.avatar
+        : undefined;
+    const leading =
+      item.type === "secretary_template" || item.type === "identity_template" ? (
+        <AvatarBadge
+          src={avatarSrc}
+          name={item.name}
+          tone={item.type === "secretary_template" ? "gold" : "seal"}
+        />
+      ) : undefined;
+    const attribution = resolveUpstreamAttribution(item.upstream);
+    const extraComposition = cardComposition?.(item, en);
+    const composition = attribution ? (
+      <>
+        <UpstreamCardAttribution
+          attribution={attribution}
+          en={en}
+          openExternal={openExternal}
+        />
+        {extraComposition}
+      </>
+    ) : (
+      extraComposition
+    );
+    const isRuntimeOnly = item.originKind === "runtime";
+    const metrics = isRuntimeOnly
+      ? [
+          {
+            label: en ? "Source" : "来源",
+            value: item.runtimePlugin
+              ? pluginSourceLabel(item.runtimePlugin.source, en)
+              : (en ? "Installed locally" : "本机已装"),
+          },
+        ]
+      : attribution
+        ? undefined
+        : item.owner_github && item.owner_github !== "official"
+          ? [{ label: en ? "Publisher" : "发布者", value: `@${item.owner_github}` }]
+          : undefined;
+
+    const badge = attribution
+      ? undefined
+      : discoverCardBadge(
+          {
+            originKind: item.originKind ?? "online",
+            isShippedBundled: Boolean(item.isShippedBundled),
+            source: item.source === "official" ? "official" : "community",
+            runtimePlugin: item.runtimePlugin,
+          },
+          en,
+        );
+    const fineLabel = fineTypeLabel(item.type, en);
+    const metaSummary = `${fineLabel} · v${item.version}`;
+    const metaTooltip =
+      item.nativePluginId && item.nativePluginId !== item.name
+        ? `${metaSummary} · ${item.nativePluginId}`
+        : metaSummary;
+
+    return {
+      className: "market-discover-card",
+      title: item.name,
+      leading,
+      status: resolveCardStatus(item, en),
+      meta: (
+        <>
+          <span
+            className="market-card-meta-line"
+            title={metaTooltip}
+            onClick={() => openItem(item)}
+          >
+            <span className="market-card-meta-type">{fineLabel}</span>
+            <span className="market-card-meta-sep" aria-hidden="true">·</span>
+            <span className="market-card-meta-ver market-num">v{item.version}</span>
+          </span>
+          {item.revocation && (
+            <span className="market-card-notice" data-severity={item.revocation.severity}>
+              <ReleaseNotice {...item.revocation} en={en} />
+            </span>
+          )}
+        </>
+      ),
+      summary: item.summary,
+      showCompactSummary,
+      composition,
+      tags: [...new Set([...(bookmarks[item.id] ?? []), ...(item.categories ?? []), ...(item.tags ?? [])])],
+      badge,
+      metrics,
+    };
+  }, [bookmarks, cardComposition, en, openExternal, openItem, showCompactSummary]);
+
   const emptyTitle = loading
     ? en ? "Loading the Market catalog…" : "正在获取插件与市场目录…"
     : error
@@ -457,110 +559,8 @@ export function MarketCatalogList<T extends CatalogItemWithUpstream>({
                   selectedKey={selectedId}
                   density={density}
                   ariaLabel={en ? "Market and plugin resources" : "插件与市场资源"}
-                  onOpen={(item) => {
-                    if (!busy) {
-                      setView("split");
-                      onOpen(item);
-                    }
-                  }}
-                  card={(item) => {
-                    const avatarSrc =
-                      item.card_profile?.avatar && resolveAvatarSrc(item.card_profile.avatar)
-                        ? item.card_profile.avatar
-                        : undefined;
-                    const leading =
-                      item.type === "secretary_template" || item.type === "identity_template" ? (
-                        <AvatarBadge
-                          src={avatarSrc}
-                          name={item.name}
-                          tone={item.type === "secretary_template" ? "gold" : "seal"}
-                        />
-                      ) : undefined;
-                    const attribution = resolveUpstreamAttribution(item.upstream);
-                    const extraComposition = cardComposition?.(item, en);
-                    const composition = attribution ? (
-                      <>
-                        <UpstreamCardAttribution
-                          attribution={attribution}
-                          en={en}
-                          openExternal={bridge?.openExternal}
-                        />
-                        {extraComposition}
-                      </>
-                    ) : (
-                      extraComposition
-                    );
-                    const isRuntimeOnly = item.originKind === "runtime";
-                    const openCard = () => {
-                      if (!busy) {
-                        setView("split");
-                        onOpen(item);
-                      }
-                    };
-                    const metrics = isRuntimeOnly
-                      ? [
-                          {
-                            label: en ? "Source" : "来源",
-                            value: item.runtimePlugin
-                              ? pluginSourceLabel(item.runtimePlugin.source, en)
-                              : (en ? "Installed locally" : "本机已装"),
-                          },
-                        ]
-                      : attribution
-                        ? undefined
-                        : item.owner_github && item.owner_github !== "official"
-                          ? [{ label: en ? "Publisher" : "发布者", value: `@${item.owner_github}` }]
-                          : undefined;
-
-                    const badge = attribution
-                      ? undefined
-                      : discoverCardBadge(
-                          {
-                            originKind: item.originKind ?? "online",
-                            isShippedBundled: Boolean(item.isShippedBundled),
-                            source: item.source === "official" ? "official" : "community",
-                            runtimePlugin: item.runtimePlugin,
-                          },
-                          en,
-                        );
-                    const fineLabel = fineTypeLabel(item.type, en);
-                    const metaSummary = `${fineLabel} · v${item.version}`;
-                    const metaTooltip =
-                      item.nativePluginId && item.nativePluginId !== item.name
-                        ? `${metaSummary} · ${item.nativePluginId}`
-                        : metaSummary;
-
-                    return {
-                      className: "market-discover-card",
-                      title: item.name,
-                      leading,
-                      status: resolveCardStatus(item, en),
-                      meta: (
-                        <>
-                          <span
-                            className="market-card-meta-line"
-                            title={metaTooltip}
-                            onClick={openCard}
-                          >
-                            <span className="market-card-meta-type">{fineLabel}</span>
-                            <span className="market-card-meta-sep" aria-hidden="true">·</span>
-                            <span className="market-card-meta-ver market-num">v{item.version}</span>
-                          </span>
-                          {item.revocation && (
-                            <span className="market-card-notice" data-severity={item.revocation.severity}>
-                              <ReleaseNotice {...item.revocation} en={en} />
-                            </span>
-                          )}
-                        </>
-                      ),
-                      summary: item.summary,
-                      showCompactSummary,
-                      composition,
-                      tags: [...new Set([...(bookmarks[item.id] ?? []), ...(item.categories ?? []), ...(item.tags ?? [])])],
-                      badge,
-                      metrics,
-                    };
-                  }}
+                  onOpen={openItem}
+                  card={card}
                   empty={
                     <EmptyState
                       center

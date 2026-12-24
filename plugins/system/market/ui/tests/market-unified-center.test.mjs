@@ -257,6 +257,11 @@ test("mergeDiscoverCatalog deduplicates online entries, uses shared SemVer, and 
 
   const soulMatches = mod.filterCatalogItems(merged.items, { query: "不越权推仓", values: {} });
   assert.deepEqual(soulMatches.map((i) => i.id), ["secretary-templates/neko-secretary"]);
+
+  // A catalog refresh brings new row objects, so their new text is searched.
+  const renamed = merged.items.map((row) => ({ ...row, name: `${row.name} 新名称` }));
+  assert.equal(mod.filterCatalogItems(merged.items, { query: "新名称", values: {} }).length, 0);
+  assert.equal(mod.filterCatalogItems(renamed, { query: "新名称", values: {} }).length, renamed.length);
 });
 
 test("Discover card renders secretary SOUL.md persona, anti-squeeze card header markup, and deduplicated runtime badges", () => {
