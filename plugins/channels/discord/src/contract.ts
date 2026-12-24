@@ -11,7 +11,7 @@ export const PLUGIN_MANIFEST = {
   protocolMajor: PLUGIN_PROTOCOL_MAJOR,
   id: "hikoo.channel-discord",
   name: "Discord 渠道",
-  version: "0.1.2",
+  version: "0.1.3",
   kind: "capability",
   description: "Discord Gateway v10 and REST channel with private pairing and scoped bot credentials.",
   platforms: ["any"],

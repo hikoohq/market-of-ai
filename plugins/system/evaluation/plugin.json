@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "hikoo.evaluation",
   "name": "评测 · Hikoo Evaluation",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "kind": "composite",
   "description": "Local & official evaluation engine, scenario library, privacy scanning, and Web eval archive reporting.",
   "privileges": [

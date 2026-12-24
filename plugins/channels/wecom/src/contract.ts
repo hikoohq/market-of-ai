@@ -11,7 +11,7 @@ export const PLUGIN_MANIFEST = {
   protocolMajor: PLUGIN_PROTOCOL_MAJOR,
   id: "hikoo.channel-wecom",
   name: "企业微信 · WeCom 渠道",
-  version: "0.1.2",
+  version: "0.1.3",
   kind: "capability",
   description: "WeCom Intelligent Bot long-connection channel with private pairing and Vault credentials.",
   platforms: ["any"],

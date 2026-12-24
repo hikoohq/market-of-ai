@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-trae",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "AI的密径 · AI Passage — ByteDance Trae CLI harness adapter plugin (ACP stdio).",
   "license": "Apache-2.0",
   "type": "module",

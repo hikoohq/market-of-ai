@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "vortex.adapter.zcode",
   "name": "ZCode Adapter",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "Harness adapter plugin for ZCode CLI and ZCode Desktop bundled app-server.",
   "kind": "harness-adapter",
   "capabilities": [

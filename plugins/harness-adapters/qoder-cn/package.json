@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-qoder-cn",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "AI的密径 · AI Passage — Qoder CLI CN ACP harness adapter plugin.",
   "license": "Apache-2.0",
   "type": "module",

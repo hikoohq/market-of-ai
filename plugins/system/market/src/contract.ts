@@ -60,7 +60,7 @@ export const PLUGIN_MANIFEST: PluginManifest = {
   protocolMajor: PLUGIN_PROTOCOL_MAJOR,
   id: PLUGIN_ID,
   name: PLUGIN_NAME,
-  version: '0.1.10',
+  version: '0.1.11',
   kind: 'composite',
   description: 'Plugins & Market distribution, catalog management, local adoption upgrades, and community publication.',
   privileges: ['market', 'harness', 'avatar'],

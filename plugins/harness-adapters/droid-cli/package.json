@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-droid-cli",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "AI的密径 · AI Passage — Factory Droid CLI (droid) ACP harness adapter plugin.",
   "license": "Apache-2.0",
   "type": "module",
