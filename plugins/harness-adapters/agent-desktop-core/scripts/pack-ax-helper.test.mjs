@@ -2,7 +2,6 @@ import { strict as assert } from "node:assert";
 import { execFile } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -12,8 +11,6 @@ const run = promisify(execFile);
 
 test("the standard plugin package installs an executable, signed universal accessibility helper", { skip: process.platform !== "darwin" }, async t => {
   const workspace = process.cwd();
-  const require = createRequire(join(workspace, "package.json"));
-  const { x } = require("tar");
   const root = await mkdtemp(join(workspace, ".ax-release-test-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const signingKey = join(root, "fixture.pem");
@@ -26,7 +23,7 @@ test("the standard plugin package installs an executable, signed universal acces
   const release = result.stdout.trim();
   const install = join(root, "installed");
   await mkdir(install);
-  await x({ cwd: install, file: release, noChmod: true, strict: true });
+  await run("/usr/bin/tar", ["-xpzf", release, "-C", install]);
   const binary = join(install, "dist", "hikoo-ax-helper");
   assert.equal((await stat(binary)).mode & 0o777, 0o755);
   await run("/usr/bin/codesign", ["--verify", "--strict", binary]);
