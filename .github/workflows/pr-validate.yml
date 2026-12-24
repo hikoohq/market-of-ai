@@ -144,7 +144,7 @@ jobs:
       error_description: ${{ steps.reviews.outputs.error_description }}
     steps:
       - name: Check out trusted rules from the base commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.base }}
           path: rules
@@ -386,7 +386,7 @@ jobs:
       contents: read
       statuses: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.base }}
           path: rules

@@ -37,7 +37,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: repo
 
@@ -48,7 +48,7 @@ jobs:
           REF=$(tr -d '[:space:]' < repo/vortex.ref)
           echo "ref=${REF:-main}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ github.repository_owner }}/vortex-of-ai
           ref: ${{ steps.vortex.outputs.ref }}
