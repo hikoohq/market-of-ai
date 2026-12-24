@@ -76,6 +76,49 @@ export function findMissingSkillZips(entries, receipts = []) {
   return entries.filter((entry) => entry.kind === "skill_zip" && !known.has(receiptKey(entry)));
 }
 
+export function assertManifestMatchesDryRun(existingManifest, dryManifest) {
+  check(existingManifest.repo === dryManifest.repo, "release-assets.json 的 repo 与 manifest.json 不一致");
+  check(existingManifest.head_sha === dryManifest.head_sha, "release-assets.json 的 head_sha 与 manifest.json 不一致");
+  check(
+    existingManifest.entry_count === dryManifest.entry_count,
+    `release-assets.json 条目数 (${existingManifest.entry_count}) 与 manifest.json (${dryManifest.entry_count}) 不一致`,
+  );
+
+  const index = (manifest, name) => {
+    check(Array.isArray(manifest.entries) && manifest.entries.length === manifest.entry_count, `${name} 的 entries 与 entry_count 不一致`);
+    const entries = new Map();
+    for (const entry of manifest.entries) {
+      const key = `${entry.id}@${entry.version}@${entry.commit_sha}`;
+      check(!entries.has(key), `${name} 存在重复发行键: ${key}`);
+      entries.set(key, entry);
+    }
+    return entries;
+  };
+  const existing = index(existingManifest, "release-assets.json");
+  const expected = index(dryManifest, "manifest.json");
+  const missing = [...expected.keys()].filter(key => !existing.has(key));
+  const extra = [...existing.keys()].filter(key => !expected.has(key));
+  check(!missing.length && !extra.length, `发行键集合不一致，缺失: [${missing.join(", ")}]，多余或过期: [${extra.join(", ")}]`);
+
+  for (const [key, entry] of expected) {
+    const actual = existing.get(key);
+    for (const field of ["kind", "content_sha256"]) {
+      check(actual[field] === entry[field], `发行条目 ${key} 的 ${field} 不一致`);
+    }
+    if (entry.kind === "native_file" || entry.kind === "skill_file") {
+      for (const field of ["sha256", "size"]) {
+        check(actual[field] === entry[field], `发行条目 ${key} 的 ${field} 不一致`);
+      }
+      check(
+        actual.github_blob?.repo_path === entry.github_blob?.repo_path &&
+        actual.files?.[0]?.repo_path === entry.files?.[0]?.repo_path &&
+        actual.files?.[0]?.path === entry.files?.[0]?.path,
+        `发行条目 ${key} 的 path 不一致`,
+      );
+    }
+  }
+}
+
 export function receiptFromGitHubRelease(repoSlug, entry, releaseJson, { allowCrossEnvBytes = false } = {}) {
   const expectedTag = makeReleaseTag(entry.id, entry.version, entry.commit_sha);
   check(releaseJson && typeof releaseJson === "object", "GitHub Release 响应为空");
@@ -452,6 +495,7 @@ async function main() {
   if (opts["verify-only"]) {
     check(fs.existsSync(outPath), `找不到待校验的发行映射文件: ${outPath}`);
     const existingManifest = JSON.parse(fs.readFileSync(outPath, "utf8"));
+    assertManifestMatchesDryRun(existingManifest, dry.manifest);
     const verifiedDir = await stageSkillZipAssets(existingManifest, dry.zipBuffers, receiptsDoc.receipts);
     try {
       const verifyResult = verifyReleaseAssetsManifest({
@@ -460,10 +504,6 @@ async function main() {
         receipts: receiptsDoc.receipts,
         verifiedAssetsDir: verifiedDir,
       });
-      check(
-        existingManifest.entry_count === dry.manifest.entry_count,
-        `release-assets.json 条目数 (${existingManifest.entry_count}) 与 manifest.json (${dry.manifest.entry_count}) 不一致`,
-      );
       console.log(
         JSON.stringify(
           {

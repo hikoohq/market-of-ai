@@ -541,6 +541,38 @@ read(msg => {
   assert.deepEqual(seen, emitted);
 });
 
+test("W1-2b active Codex quota reads report 401 and token_expired as authentication errors", async t => {
+  const root = await realpath(await temporary(t));
+  const profile = join(root, "Test User", "额度");
+  await mkdir(profile, { recursive: true });
+  await writeFile(join(profile, "auth.json"), quotaAuth);
+  const homeTrace = join(root, "codex-home.json");
+  const entryPath = await appServer(root, `
+fs.writeFileSync(${JSON.stringify(homeTrace)}, JSON.stringify(process.env.CODEX_HOME));
+const errors = [
+  { message: "HTTP 401 Unauthorized" },
+  { message: "Could not read rate limits", data: { code: "token_expired" } },
+];
+read(msg => {
+  if (msg.method === "thread/start") reply(msg, { thread: { id: "native" } });
+  if (msg.method === "account/rateLimits/read") send({ id: msg.id, error: { code: -32603, ...errors.shift() } });
+});`);
+  const adapter = new CodexAdapter(), environment = { configDir: profile };
+  const fingerprint = await adapter.readAccountFingerprint({ environment });
+  assert.ok(fingerprint);
+  const session = await adapter.openSession({ entryPath, cwd: root, action: "new", environment });
+  t.after(() => session.close());
+  const observed: HarnessQuotaUpdate[] = [];
+  session.onQuota?.(quota => observed.push(quota));
+  const reports = [await session.readQuota?.(), await session.readQuota?.()];
+  assert.equal(JSON.parse(await readFile(homeTrace, "utf8")), profile);
+  assert.deepEqual(reports.map(quota => quota && [quota.state, quota.source, quota.errorKind, quota.accountFingerprint]), [
+    ["unknown", "adapter-query", "auth", fingerprint], ["unknown", "adapter-query", "auth", fingerprint],
+  ]);
+  assert.ok(reports.every(quota => quota && Number.isFinite(Date.parse(quota.checkedAt))));
+  assert.deepEqual(observed, reports);
+});
+
 test("Codex fingerprints a linked login and rejects old connection and rollout quota after relogin", async t => {
   const root = await temporary(t), linked = join(root, "profile"), sessions = join(linked, "sessions");
   await mkdir(sessions, { recursive: true });

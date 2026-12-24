@@ -194,7 +194,7 @@ async function readTail(file: FileHandle, nowMs: number, switchedAtMs: number): 
   return first && Date.parse(first.checkedAt) >= switchedAtMs ? first : null;
 }
 
-function quotaReadRejection(error: unknown): HarnessQuotaUpdate | null {
+export function quotaReadRejection(error: unknown): HarnessQuotaUpdate | null {
   const response = asRecord(error);
   const details = asRecord(response?.details);
   const data = asRecord(response?.data);
