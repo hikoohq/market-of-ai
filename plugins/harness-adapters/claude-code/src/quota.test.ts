@@ -54,7 +54,8 @@ test("Claude automatic online quota uses the managed profile and skips custom en
   await writeFile(entryPath, [
     "#!" + process.execPath,
     'import * as fs from "node:fs";',
-    'fs.writeFileSync(' + JSON.stringify(spawned) + ', JSON.stringify({ profile: process.env.CLAUDE_CONFIG_DIR, args: process.argv.slice(2) }));',
+    'fs.writeFileSync(' + JSON.stringify(spawned) + ', JSON.stringify({ profile: process.env.CLAUDE_CONFIG_DIR, args: process.argv.slice(2),',
+    '  endpoint: process.env.ANTHROPIC_BASE_URL, keyCleared: process.env.ANTHROPIC_API_KEY === "" }));',
     'console.log(JSON.stringify({ result: JSON.stringify({ five_hour: { utilization: 0.5 } }) }));',
   ].join("\n"), { mode: 0o700 });
   const options = { manual: false, allowOnline: true, environment: { configDir }, entryPath };
@@ -72,9 +73,24 @@ test("Claude automatic online quota uses the managed profile and skips custom en
   assert.deepEqual(await readClaudeOfflineQuota(options), passive);
   await assert.rejects(readFile(spawned), { code: "ENOENT" });
   await writeFile(localSettings, JSON.stringify({ env: { ANTHROPIC_BASE_URL: "https://api.anthropic.com" } }));
-  assert.deepEqual(await readClaudeOfflineQuota(options), passive);
-  await assert.rejects(readFile(spawned), { code: "ENOENT" });
+  const localOverride = await readClaudeOfflineQuota(options);
+  assert.equal(localOverride?.windows?.[0]?.usedPercent, 50);
+  assert.equal(JSON.parse(await readFile(spawned, "utf8")).profile, configDir);
+  await rm(spawned);
+  await writeFile(localSettings, JSON.stringify({ env: {
+    ANTHROPIC_BASE_URL: "https://local-gateway.example.invalid/anthropic", ANTHROPIC_API_KEY: "fixture-local-key",
+  } }));
+  const runtimeOverride = { ...options, environment: { configDir, env: {
+    ANTHROPIC_BASE_URL: "https://api.anthropic.com", ANTHROPIC_API_KEY: "",
+  } } };
+  const overridden = await readClaudeOfflineQuota(runtimeOverride);
+  t.diagnostic(`Claude quota with runtime official endpoint and cleared key: ${overridden?.windows?.[0]?.usedPercent}%`);
+  assert.equal(overridden?.windows?.[0]?.usedPercent, 50);
+  const runtimeProbe = JSON.parse(await readFile(spawned, "utf8"));
+  assert.deepEqual([runtimeProbe.profile, runtimeProbe.endpoint, runtimeProbe.keyCleared], [configDir, "https://api.anthropic.com", true]);
+  await rm(spawned);
   await rm(settings);
+  await rm(localSettings);
   const keyOptions = { ...options, environment: { configDir, env: { ANTHROPIC_API_KEY: "fixture-api-key" } } };
   assert.deepEqual(await readClaudeOfflineQuota(keyOptions), passive);
   await rm(cached);

@@ -218,6 +218,29 @@ test("Codex automatic online failure leaves the fresh rollout available to passi
   assert.equal((await events()).filter(event => "method" in event && event.method === "account/rateLimits/read").length, 1);
 });
 
+test("B-4 Codex automatic quota preserves auth and rate limit rejections", async t => {
+  for (const [status, state, source, errorKind] of [
+    [401, "unknown", "adapter-query", "auth"],
+    [429, "exhausted", "runtime-error", undefined],
+  ] as const) {
+    await t.test(`HTTP ${status}`, async t => {
+      const root = await temporary(t);
+      await writeFile(join(root, "auth.json"), quotaAuth);
+      const environment = { configDir: root };
+      const expectedFingerprint = await new CodexAdapter().readAccountFingerprint({ environment });
+      assert.ok(expectedFingerprint);
+      const { entryPath, events } = await quotaServer(root, `
+send({ id: request.id, error: { code: -32000, message: "Quota request rejected", data: { status: ${status} } } });`);
+      const quota = await readCodexOfflineQuota({ manual: false, allowOnline: true, entryPath, environment, expectedFingerprint });
+      assert.deepEqual((await events()).flatMap(event => "method" in event ? [event.method] : []),
+        ["initialize", "initialized", "account/rateLimits/read"]);
+      t.diagnostic(`HTTP ${status} automatic observation: ${quota?.errorKind ?? quota?.state ?? "null"}`);
+      assert.deepEqual([quota?.state, quota?.source, quota?.errorKind, quota?.accountFingerprint],
+        [state, source, errorKind, expectedFingerprint]);
+    });
+  }
+});
+
 test("Codex manual quota refresh falls back to stale local rollout when online query fails without forging checkedAt", async t => {
   const root = await temporary(t);
   const { entryPath, events } = await quotaServer(root, `

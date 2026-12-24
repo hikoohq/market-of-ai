@@ -328,7 +328,7 @@ export async function readCodexOfflineQuota(
       const quota = await query;
       const liveProfile = await realpath(profile).catch(() => profile);
       if (liveProfile !== canonicalProfile) return null;
-      if (quota && (manual === true || (quota.source === "adapter-query" && !quota.errorKind))) {
+      if (quota) {
         const live = await codexAuthFingerprint(profile);
         if (!auth) return live === null ? quota : null;
         return live?.fingerprint === auth.fingerprint && live.switchedAtMs === auth.switchedAtMs

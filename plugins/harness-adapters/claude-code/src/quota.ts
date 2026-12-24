@@ -307,7 +307,6 @@ function inspectCustomBaseUrl(rawUrl: string): { isCustom: boolean; safeHost?: s
 async function detectCustomEndpointQuotaNotice(
   profile: string,
   runtimeEnv?: Record<string, string | undefined>,
-  automatic = false,
 ): Promise<string | null> {
   const [settings, localSettings] = await Promise.all([
     readClaudeJsonFile(join(profile, "settings.json")),
@@ -315,23 +314,22 @@ async function detectCustomEndpointQuotaNotice(
   ]);
   const settingsEnv = asRecord(settings?.env);
   const localEnv = asRecord(localSettings?.env);
-  const readVars = (key: string) => {
-    const values = [runtimeEnv, localEnv, settingsEnv].flatMap(source => {
+  const readVar = (key: string) => {
+    for (const source of [runtimeEnv, localEnv, settingsEnv]) {
       const value = source?.[key];
-      return typeof value === "string" ? [value.trim()] : [];
-    });
-    // Unattended probes require an official configuration at every consulted source.
-    return automatic ? values : values.slice(0, 1);
+      if (typeof value === "string") return value.trim();
+    }
+    return "";
   };
 
-  const custom = readVars("ANTHROPIC_BASE_URL").map(inspectCustomBaseUrl).find(endpoint => endpoint.isCustom);
-  if (custom) {
+  const custom = inspectCustomBaseUrl(readVar("ANTHROPIC_BASE_URL"));
+  if (custom.isCustom) {
     return custom.safeHost
       ? `当前配置指向自定义端点（${custom.safeHost}，非 Anthropic 官方订阅），无法查询 Claude 官方订阅额度；请在对应网关或官方账号池中查看。`
       : "当前配置指向自定义端点（非 Anthropic 官方订阅），无法查询 Claude 官方订阅额度；请在对应网关或官方账号池中查看。";
   }
 
-  if (readVars("ANTHROPIC_API_KEY").some(Boolean)) {
+  if (readVar("ANTHROPIC_API_KEY")) {
     return "当前配置使用 ANTHROPIC_API_KEY（非 Anthropic 官方订阅），无法查询 Claude 官方订阅额度；请在 Anthropic Console 或官方账号池中查看。";
   }
 
@@ -368,8 +366,13 @@ export async function readClaudeOfflineQuota(options: HarnessReadQuotaOptions = 
   const profile = environment ? defaultDir : roots.size === 1 ? [...roots][0] : undefined;
   if (!profile) return snapshot;
   const automatic = options.allowOnline === true && options.manual !== true;
+  const runtimeEnv = environment ? environment.env : process.env;
+  const quotaEnv = {
+    ANTHROPIC_BASE_URL: runtimeEnv?.ANTHROPIC_BASE_URL?.trim(),
+    ANTHROPIC_API_KEY: runtimeEnv?.ANTHROPIC_API_KEY?.trim(),
+  };
   if (automatic || (options.manual === true && !snapshot)) {
-    const customNotice = await detectCustomEndpointQuotaNotice(profile, environment ? environment.env : process.env, automatic);
+    const customNotice = await detectCustomEndpointQuotaNotice(profile, quotaEnv);
     if (customNotice) {
       if (automatic) return snapshot;
       return {
@@ -381,5 +384,6 @@ export async function readClaudeOfflineQuota(options: HarnessReadQuotaOptions = 
     }
   }
   const home = environment?.env?.HOME ?? environment?.homeDir ?? homedir();
-  return readClaudeOnlineQuota(options, profile, buildIsolatedEnv(process.env, { HOME: home, CLAUDE_CONFIG_DIR: profile }), snapshot);
+  const env = buildIsolatedEnv(process.env, { HOME: home, CLAUDE_CONFIG_DIR: profile, ...(automatic && quotaEnv) });
+  return readClaudeOnlineQuota(options, profile, env, snapshot);
 }
