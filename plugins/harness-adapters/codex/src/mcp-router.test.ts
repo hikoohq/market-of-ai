@@ -25,9 +25,13 @@ async function pingChannels(host: CodexMcpHost, pathFor = (name: CodexHostMcpNam
 }
 
 test("Codex pipe names are stable across Windows path spellings and isolate runtimes and channels", () => {
+  const runtime = "D:/Hikoo/runtime/";
+  assert.equal(
+    codexMcpSocketPath(runtime, GROUP_MCP_SERVER_NAME, "win32"),
+    String.raw`\\.\pipe\hikoo-codex-m-68939fe5f99c906015ee`,
+  );
   const endpoints = new Set<string>();
   for (const [index, name] of HOST_MCP_SERVER_NAMES.entries()) {
-    const runtime = "D:/Hikoo/runtime/";
     const prefix = `\\\\.\\pipe\\hikoo-codex-${["m", "s", "r"][index]}-`;
     const endpoint = codexMcpSocketPath(runtime, name, "win32");
     assert.ok(endpoint.startsWith(prefix), endpoint);
@@ -157,14 +161,19 @@ test("Codex preserves host sockets through recovery and checks the desktop befor
   // On Windows the replacement must wait until the original server releases the pipe.
   if (process.platform === "win32") {
     const listen = Server.prototype.listen;
-    const conflict = new Promise<NodeJS.ErrnoException>((resolve) => {
-      t.mock.method(Server.prototype, "listen", function (this: Server, path: string) {
-        if (path === host.mcpSocketPath) this.once("error", resolve);
-        return listen.call(this, path);
-      });
+    let reportConflict!: (error: NodeJS.ErrnoException) => void;
+    const conflict = new Promise<NodeJS.ErrnoException>(resolve => { reportConflict = resolve; });
+    const observeListen = t.mock.method(Server.prototype, "listen", function (this: Server, ...args: unknown[]) {
+      if (args[0] === host.mcpSocketPath) this.once("error", reportConflict);
+      return Reflect.apply(listen, this, args);
     });
     const starting = replacement.start();
-    const error = await Promise.race([conflict, starting.then(() => assert.fail("both hosts listened on the same pipe"))]);
+    let error: NodeJS.ErrnoException;
+    try {
+      error = await Promise.race([conflict, starting.then(() => assert.fail("both hosts listened on the same pipe"))]);
+    } finally {
+      observeListen.mock.restore();
+    }
     assert.ok(error.code === "EACCES" || error.code === "EADDRINUSE", error.message);
     await host.close();
     await starting;
