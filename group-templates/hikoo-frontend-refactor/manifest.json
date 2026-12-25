@@ -3,10 +3,10 @@
   "id": "group-templates/hikoo-frontend-refactor",
   "type": "group_template",
   "market_group": "people",
-  "name": "Hikoo-前端重构组（4席）",
-  "version": "2.0.3",
+  "name": "Hikoo-前端重构组（5席）",
+  "version": "2.1.0",
   "owner_github": "official",
-  "summary": "适用于不改后端契约的纯前端界面重构、交互打磨与组件抽象。由项目调度、前端架构评审、前端开发与无记忆黑盒样式审查 4 席协作，内置契约变更自动停项升级保护。",
+  "summary": "适用于不改后端契约的纯前端界面重构、交互打磨与组件抽象。由项目调度、前端架构评审、异步高维方案审核、前端开发与无记忆黑盒样式审查 5 席协作，内置契约变更自动停项升级保护。",
   "categories": [
     "研发",
     "设计",
@@ -18,7 +18,8 @@
     "纯人物身份",
     "无记忆审查",
     "黑盒样式审查",
-    "组件抽象"
+    "组件抽象",
+    "高维方案审核"
   ],
   "license": "MIT",
   "compat": {
@@ -30,7 +31,8 @@
       "identity-templates/saintess",
       "identity-templates/neko-carbon",
       "identity-templates/neko",
-      "identity-templates/neko-high"
+      "identity-templates/neko-high",
+      "identity-templates/dragon-astra"
     ]
   },
   "entrypoints": {
