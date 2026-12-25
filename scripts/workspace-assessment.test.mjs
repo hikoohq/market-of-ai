@@ -85,7 +85,7 @@ test('workspace binds immutable market packages, group roles, fixture and one ru
   const selected = await operate(['init', scenario, b, team]);
   const group = JSON.parse(fs.readFileSync(selected.output.participant));
   assert.equal(group.subject.type, 'team');
-  assert.equal(group.template.members.length, 9);
+  assert.equal(group.template.members.length, 10);
   assert.equal(group.identities.length, 9);
   assert.ok(group.identities.every(dep => dep.template.id && dep.commit === version));
   assert.notEqual(group.run_id, handoff.run_id);
