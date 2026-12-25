@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeScenarioRef, type ScenarioRef } from "@hikoo-core/ai-law-contracts";
-import { PaperToastProvider, marketPin, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
+import {
+  PaperToastProvider,
+  marketPin,
+  shouldIgnoreFormEsc,
+  useUiBridge,
+  useUiEvent,
+  useUiLocale,
+} from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketCatalogView, PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
 import { MarketPublicationPanel, type MarketPublicationMode } from "./MarketPublicationPanel.js";
 
@@ -59,6 +66,7 @@ export function MarketPublishDrawerApp() {
   const [open, setOpen] = useState(false);
   const [request, setRequest] = useState<PublishDrawerRequest | null>(null);
   const [catalog, setCatalog] = useState<MarketCatalogView | undefined>(undefined);
+  const drawerRootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.add("is-publish-overlay");
@@ -118,10 +126,9 @@ export function MarketPublishDrawerApp() {
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        handleClose();
-      }
+      if (shouldIgnoreFormEsc(event, drawerRootRef.current)) return;
+      event.preventDefault();
+      handleClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -144,7 +151,7 @@ export function MarketPublishDrawerApp() {
 
   return (
     <PaperToastProvider>
-      <div className="publish-drawer-root" role="dialog" aria-modal="true" aria-label={en ? "Publish to Market" : "发布到市场"}>
+      <div ref={drawerRootRef} className="publish-drawer-root" role="dialog" aria-modal="true" aria-label={en ? "Publish to Market" : "发布到市场"}>
         <button
           type="button"
           className="publish-drawer-scrim"
