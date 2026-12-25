@@ -337,18 +337,19 @@ export class ClaudeCodeAdapter extends BaseHarnessAdapter implements HarnessAdap
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {
     const { args } = await this.resolveSessionArgs(options);
+    const env = buildClaudeEnv(options);
     if (options.modelEndpoint?.baseUrl) {
       // Protect gateway routing in standalone launch plans without placing API keys in process argv.
       args.push(
         "--settings",
-        JSON.stringify({ env: { ANTHROPIC_BASE_URL: options.modelEndpoint.baseUrl, ANTHROPIC_AUTH_TOKEN: "" } }),
+        JSON.stringify({ env: { ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN: "" } }),
       );
     }
     return {
       command: resolve(options.entryPath),
       args,
       cwd: resolve(options.cwd),
-      env: buildClaudeEnv(options),
+      env,
     };
   }
 

@@ -263,7 +263,7 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
       if (enabled === true && !configured) throw failedPrecondition("启用渠道前须配置 Vault 凭据。");
       const on = (enabled ?? config.enabled) && configured;
       const policy = fields?.groupSenderPolicy ?? config.groupSenderPolicy;
-      const rotate = updates.length > 0 || on !== config.enabled;
+      const rotate = updates.length > 0 || on !== config.enabled || (on && this.connection.state === "error");
       if (rotate) await this.stop();
       const applied: string[] = [];
       try {
@@ -291,21 +291,27 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
   private withTransport<T>(allowTemporary: boolean, work: (transport: Transport<D>, signal: AbortSignal) => Promise<T>) {
     const { signal } = this.lifetime;
     return this.sends.run(async () => {
-      signal.throwIfAborted();
-      if (this.disposed) throw unavailable("渠道已停止。");
       let transport = this.active;
-      if (!transport) {
-        if (!allowTemporary || this.account.config.enabled) throw failedPrecondition("请先启用渠道并配置 Vault 凭据。");
-        const keys = await this.credentials();
-        signal.throwIfAborted();
-        if (!this.checkCredentials(keys)) throw failedPrecondition("请先配置渠道 Vault 凭据。");
-        this.temporary = transport = this.transport(keys, true);
-      }
+      let ready = false;
       try {
+        signal.throwIfAborted();
+        if (this.disposed) throw unavailable("渠道已停止。");
+        if (!transport) {
+          if (!allowTemporary || this.account.config.enabled) throw failedPrecondition("请先启用渠道并配置 Vault 凭据。");
+          const keys = await this.credentials();
+          signal.throwIfAborted();
+          if (!this.checkCredentials(keys)) throw failedPrecondition("请先配置渠道 Vault 凭据。");
+          this.temporary = transport = this.transport(keys, true);
+        }
         await transport.socket.ready(signal);
+        ready = true;
         return await work(transport, signal);
+      } catch (error) {
+        if (ready) throw error;
+        const cause = isVortexError(error) ? error : unavailable("渠道长连接未就绪。");
+        throw new VortexError(cause.code, cause.message, { ...cause.details, deliveryUncertain: false });
       } finally {
-        if (this.temporary === transport) {
+        if (transport && this.temporary === transport) {
           this.temporary = undefined;
           await transport.socket.stop();
         }
@@ -313,19 +319,29 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
     });
   }
 
-  test() { return this.withTransport(true, async () => ({ ok: true, accountLabel: this.adapter.displayName })); }
+  async test() {
+    await this.changes.run(async () => {
+      if (!this.disposed && this.account.config.enabled && this.connection.state === "error") {
+        await this.stop();
+        await this.start();
+      }
+    });
+    return this.withTransport(true, async () => ({ ok: true, accountLabel: this.adapter.displayName }));
+  }
 
   deliver(input: D | ChannelDeliverInput, test = false): Promise<ChannelDeliverResponse> {
     if (!input.text.trim() && !input.attachments?.length && !("approvalId" in input && input.approvalId)) {
-      return Promise.reject(invalidArgument("需要正文或附件。"));
+      return Promise.reject(invalidArgument("需要正文或附件。", { deliveryUncertain: false }));
     }
     return this.withTransport(test, async (transport, signal) => {
       const externalMessageIds: string[] = [], warnings = new Set<string>();
       const { attachments, ...rest } = input;
       let first = true;
       const beforeSend = () => {
-        signal.throwIfAborted();
-        if (!test && !this.bindings.find(input.externalChatId)) throw failedPrecondition("请先绑定渠道会话。");
+        if (signal.aborted) throw unavailable("渠道发送已取消。", { deliveryUncertain: false });
+        if (!test && !this.bindings.find(input.externalChatId)) {
+          throw failedPrecondition("请先绑定渠道会话。", { deliveryUncertain: false });
+        }
       };
       try {
         for (const text of split(input.text, this.adapter.textLimit, this.adapter.utf8Limit ?? false)) {

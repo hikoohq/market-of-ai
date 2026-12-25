@@ -122,7 +122,7 @@ async function fixture(t: TestContext, {
   await call("channel.config.save", { enabled: true, fields: { appId }, secrets: { appSecret } });
   if (ready) await call("channel.auth.action", { action: "test" });
   return {
-    call, home, inbound, sent, sentKinds, received, sentTo, requests, chatLookups, grants, closed, releaseBridge,
+    call, home, inbound, sent, sentKinds, received, sentTo, requests, chatLookups, grants, sockets, closed, releaseBridge,
     expireMedia: () => { expireMediaOnce = true; }, rejectMedia: () => { rejectMedia = true; }, snapshot: () => call<ChannelConfigGetResponse>("channel.config.get"),
     emit: (msg: LarkInboundMessage) => sockets.at(-1)!.onMessage(msg),
     rejectBot: (rejected = true) => { rejectBot = rejected; }, botLookups: () => botLookups, secret,
@@ -152,6 +152,24 @@ test("S-8, S-9 and long-connection rotation on domain and Secret changes", async
   await f.call("channel.config.save", { secrets: { appSecret: null } });
   await assert.rejects(f.call("channel.secret.reveal", { key: "appSecret" }), { code: "NOT_FOUND" });
   assert.deepEqual([f.secret(), (await f.snapshot()).state], [undefined, "stopped"]);
+});
+
+test("Lark test and save recover a dead socket and reject unbound replies without sending", async t => {
+  const f = await fixture(t);
+  const last = () => f.sockets.at(-1)!;
+  await until(() => f.sockets.length === 1);
+  const original = last();
+  original.onState("error", "Fixture connection lost");
+  await f.call("channel.auth.action", { action: "test" });
+  assert.deepEqual([f.sockets.length, f.closed.length, original.signal.aborted], [2, 1, true]);
+  const replacement = last();
+  replacement.onState("error", "Fixture connection lost again");
+  await f.call("channel.config.save", { enabled: true });
+  assert.deepEqual([f.sockets.length, f.closed.length, replacement.signal.aborted], [3, 2, true]);
+  const requests = f.requests.length;
+  await assert.rejects(f.call("channel.deliver", { externalChatId: "oc_unbound_fixture", text: "Blocked" }),
+    { code: "FAILED_PRECONDITION", details: { deliveryUncertain: false } });
+  assert.equal(f.requests.length, requests);
 });
 
 test("Lark test sends report disabled accounts and missing credentials", async t => {

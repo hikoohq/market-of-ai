@@ -254,9 +254,13 @@ test("Claude Code reuses its transcript ID and removes private TUI materials", a
   assert.equal(after("--add-dir"), join(f.root, "extra"));
   assert.equal(prepared.env.CLAUDE_CONFIG_DIR, f.configDir);
   assert.equal(prepared.env.CLAUDE_CODE_TMPDIR, f.tempDir);
-  assert.equal(prepared.env.ANTHROPIC_BASE_URL, modelEndpoint.baseUrl);
+  assert.equal(prepared.env.ANTHROPIC_BASE_URL, "https://gateway.test");
   assert.equal(prepared.env.ANTHROPIC_API_KEY, modelEndpoint.apiKey);
+  assert.equal(prepared.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST, "1");
   assert.equal(prepared.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS, "1000000");
+  assert.ok(prepared.args.includes("--settings"));
+  const settings = after("--settings");
+  assert.ok((await lstat(settings)).isFile());
   const mcpPath = after("--mcp-config");
   assert.equal(dirname(dirname(mcpPath)), f.tempDir);
   assert.equal((await lstat(mcpPath)).mode & 0o777, 0o600);
@@ -264,6 +268,7 @@ test("Claude Code reuses its transcript ID and removes private TUI materials", a
   assert.equal(await readFile(after("--append-system-prompt-file"), "utf8"), "fixture instructions");
   assert.equal(await readlink(join(after("--plugin-dir"), "skills", "fixture")), skill);
   assert.deepEqual(await f.cleanup(prepared), { cleaned: true });
+  await assert.rejects(lstat(settings), { code: "ENOENT" });
   assert.deepEqual(await f.cleanup(prepared), { cleaned: false });
   assert.deepEqual(await readdir(f.tempDir), []);
 });

@@ -104,6 +104,28 @@ test("DingTalk surfaces registration denial with no credentials or ticket in sta
   await f.free();
 });
 
+test("socket delivery is definitely unsent before readiness and test or save can restart a failed connection", async t => {
+  let ready = false;
+  const f: Awaited<ReturnType<typeof mockChannel>> = await mockChannel(t, {
+    http: () => ready ? { body: { endpoint: f.gatewayUrl, ticket: "retry" } } : { status: 403, body: {} },
+  });
+  await f.activate(createDingtalkPlugin({ apiBaseUrl: f.apiBaseUrl, gatewayUrl: f.gatewayUrl }), { clientId, clientSecret });
+  await until(async () => (await f.config()).state === "error");
+  await assert.rejects(f.call("channel.deliver", { externalChatId: dm, text: "Blocked" }),
+    { code: "FAILED_PRECONDITION", details: { deliveryUncertain: false } });
+  ready = true;
+  await f.call("channel.auth.action", { action: "test" });
+  assert.equal((await f.config()).state, "connected");
+  ready = false;
+  f.current().close();
+  await until(async () => (await f.config()).state === "error");
+  ready = true;
+  await f.call("channel.config.save", { enabled: true });
+  await until(async () => (await f.config()).state === "connected");
+  assert.equal(f.upgrades.length, 2);
+  await f.free();
+});
+
 test("DingTalk downloads rich images, voice and files, sends media via OpenAPI and downgrades a rejected upload", async t => {
   const blobs = { photo: Buffer.from("89504e470d0a1a0a", "hex"), voice: Buffer.from("OggS audio"), file: Buffer.from("%PDF- file") };
   let denyUpload = false;

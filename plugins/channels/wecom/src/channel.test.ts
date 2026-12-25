@@ -98,13 +98,14 @@ test("WeCom subscription failure is redacted and leaves no reconnect or pending 
   }) });
   await f.activate(createWecomPlugin({ gatewayUrl: f.gatewayUrl }), { botId, secret });
   await until(async () => (await f.config()).state === "error");
+  assert.equal(f.upgrades.length, 1);
   let failure: unknown;
   await assert.rejects(f.call("channel.auth.action", { action: "test" }), error => {
     failure = error;
     return (error as { code: string }).code === "FAILED_PRECONDITION";
   });
   await f.privateState([botId, secret], failure);
-  assert.equal(f.upgrades.length, 1);
+  assert.equal(f.upgrades.length, 2);
   await f.free();
 });
 

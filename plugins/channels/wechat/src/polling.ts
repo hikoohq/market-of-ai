@@ -179,6 +179,7 @@ export class WeChatPolling {
         }
         await this.events.receive(update, signal);
         if (signal.aborted) return;
+        // An empty response restores poll health. Only an inbound message can supply a fresh chat context.
         this.setState("connected");
         retryMs = 1_000;
         if (!update.messages?.length) await delay(250, undefined, { signal });

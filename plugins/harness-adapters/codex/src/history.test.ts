@@ -9,6 +9,27 @@ import { appServer, temporary } from "./test/fixture.js";
 import { readCodexRollout } from "./history.js";
 import { readCodexTurnModels } from "./turn-models.js";
 
+test("an older Codex tool page keeps output recorded after its paging cursor", async t => {
+  const home = await temporary(t), directory = join(home, "sessions");
+  await mkdir(directory);
+  const item = (payload: Record<string, unknown>) => JSON.stringify({ type: "response_item", payload });
+  await writeFile(join(directory, "rollout-parallel-thread.jsonl"), [
+    item({ type: "message", role: "user", content: [{ text: "Compare both files" }] }),
+    item({ type: "function_call", name: "read_file", call_id: "first" }),
+    item({ type: "function_call", name: "read_file", call_id: "second" }),
+    item({ type: "function_call_output", call_id: "first", output: "First file" }),
+    item({ type: "function_call_output", call_id: "second", output: "Second file" }),
+    item({ type: "message", role: "assistant", content: [{ text: "Both files match" }] }),
+  ].join("\n") + "\n");
+  const reply = await readCodexRollout(home, "thread", { limit: 1 });
+  const second = await readCodexRollout(home, "thread", { limit: 1, beforeId: reply.oldestId });
+  const first = await readCodexRollout(home, "thread", { limit: 1, beforeId: second.oldestId });
+  const question = await readCodexRollout(home, "thread", { limit: 1, beforeId: first.oldestId });
+  assert.deepEqual(first.messages[0].parts.map(part => part.type === "tool" && [part.callId, part.status, part.output]),
+    [["first", "completed", "First file"]]);
+  assert.deepEqual(question.messages[0].parts, [{ type: "text", text: "Compare both files" }]);
+});
+
 test("Codex offline pages reuse the whole rollout model scan until the file changes", async t => {
   const root = await temporary(t), thread = "model-fixture", directory = join(root, "sessions");
   const path = join(directory, "rollout-fixture-" + thread + ".jsonl");

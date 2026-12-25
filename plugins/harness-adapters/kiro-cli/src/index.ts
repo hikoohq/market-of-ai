@@ -131,10 +131,11 @@ export class KiroCliAdapter implements HarnessAdapter {
     });
   }
 
-  async resolveLocation({ harnessDir, identityProfileDir }: HarnessLocationOptions) {
+  async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
     const nativeDir = nativeProfileDir();
-    const isolated = Boolean(identityProfileDir || harnessDir);
-    const configDir = resolve(identityProfileDir ?? harnessDir ?? nativeDir);
+    const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = profile !== undefined;
+    const configDir = resolve(profile ?? nativeDir);
     const tempDir = isolated ? join(configDir, "tmp") : undefined;
     return {
       nativeDir,

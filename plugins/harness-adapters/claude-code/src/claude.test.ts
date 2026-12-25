@@ -19,6 +19,25 @@ async function temporary(t: TestContext) {
   return root;
 }
 
+test("Claude launch plans use the same managed gateway base and keep the key outside settings", async t => {
+  const cwd = await temporary(t), adapter = new ClaudeCodeAdapter();
+  const base = "https://gateway.example.invalid/g/test";
+  const options = { entryPath: process.execPath, cwd, action: "new" as const, environment: { homeDir: cwd },
+    modelEndpoint: { baseUrl: base + "/v1/", apiKey: "fixture-private-key", protocol: "anthropic-messages" as const } };
+  const headless = await adapter.prepareLaunch(options);
+  const tui = await adapter.prepareTuiLaunch({ options, sandboxTempRoot: cwd });
+  try {
+    assert.equal(tui.env.ANTHROPIC_BASE_URL, base);
+    assert.equal(tui.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST, "1");
+    const settings = await readText(flag(tui.args, "--settings")!);
+    assert.deepEqual(JSON.parse(settings).env, { ANTHROPIC_BASE_URL: base, ANTHROPIC_AUTH_TOKEN: "" });
+    assert.deepEqual(JSON.parse(flag(headless.args, "--settings")!).env, JSON.parse(settings).env);
+    assert.doesNotMatch(settings, /fixture-private-key/);
+  } finally {
+    await tui.cleanup?.();
+  }
+});
+
 test("Claude reuses an empty resumed UUID as a new session and resumes saved account transcripts", async t => {
   const cwd = await temporary(t), adapter = new ClaudeCodeAdapter(), nativeSessionId = "12345678-abcd-4321-9876-123456789abc";
   const configDir = join(cwd, "profile"), stateDir = join(cwd, "history");

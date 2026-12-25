@@ -1,6 +1,7 @@
-import { ChannelVault } from "@hikoo-ext/channel-shared";
+import { ChannelAccount, ChannelVault } from "@hikoo-ext/channel-shared";
 import { until } from "@hikoo-ext/channel-shared/testing";
 import { EventEmitter } from "node:events";
+import { createCipheriv, createHash, createHmac, hkdfSync } from "node:crypto";
 import { Readable } from "node:stream";
 import { strict as assert } from "node:assert";
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
@@ -72,7 +73,8 @@ async function fixture(t: TestContext, opened = (events: WhatsAppEvents) => even
       listCapabilities: () => [], onEvent: () => () => undefined, emitEvent: (topic) => emitted.push(topic),
     },
   };
-  const instance = await createWhatsAppPlugin({ transport: transportOverride ?? transport }).activate(context);
+  const activate = () => createWhatsAppPlugin({ transport: transportOverride ?? transport }).activate(context);
+  let instance = await activate();
   t.after(async () => { await instance.dispose?.(); await rm(home, { recursive: true, force: true }); });
   const call = async <T>(method: string, params: Record<string, unknown> = {}, caller = MAIN) => await instance.methods![method](params, caller) as T;
   await call("channel.accounts.create", { accountId: "default" });
@@ -86,6 +88,9 @@ async function fixture(t: TestContext, opened = (events: WhatsAppEvents) => even
   return {
     call, get, assertConnected, account, authDir, sent, inbound, inboundRows, warnings, emitted, configFile: join(home, "channels", "whatsapp.json"),
     link: () => call("channel.auth.action", { action: "startQr" }).then(assertConnected),
+    connectAs: (jid: string) => hooks.onConnected(jid),
+    disconnect: (reason: DisconnectReason) => hooks.onDisconnected(reason),
+    reload: async () => { await instance.dispose?.(); instance = await activate(); },
     get vaultKey() { return vault.get(`plugins/${PLUGIN_ID}/default:${AUTH_KEY_SECRET_NAME}`); },
     receive: (jid: string, messageId: string, text: string, fromMe = false) => hooks.onMessage({ chatJid: jid, senderJid: jid, messageId, text, fromMe }),
     failInbound: (error: Error) => { inboundError = error; }, sendHook: (fn?: typeof onSend) => { onSend = fn; },
@@ -165,6 +170,57 @@ test("segmented delivery preserves accepted IDs, rejects on stop and treats dupl
   const signal = await started; await f.call("channel.config.save", { enabled: false }); await pending;
   assert.deepEqual([signal.aborted, (await f.get()).state], [true, "stopped"]);
 });
+
+test("WhatsApp removes only self routes when self-chat closes, the number changes or the account logs out", async t => {
+  const f = await fixture(t);
+  await f.link();
+  const routes = async () => (await f.get()).bindings.map(row => row.externalChatId);
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: PEER });
+  const before = f.emitted.length;
+  await f.call("channel.config.save", { fields: { selfChatEnabled: false } });
+  assert.deepEqual(await routes(), [PEER]);
+  await assert.rejects(f.call("channel.deliver", { externalChatId: SELF, text: "Blocked" }),
+    { code: "FAILED_PRECONDITION", details: { deliveryUncertain: false } });
+  assert.deepEqual(f.sent, []);
+  await f.call("channel.config.save", { fields: { selfChatEnabled: true } });
+  assert.deepEqual(await routes(), [PEER, SELF]);
+  f.connectAs(OTHER);
+  await until(async () => (await routes()).includes(OTHER));
+  assert.deepEqual(await routes(), [PEER, OTHER]);
+  await f.call("channel.auth.action", { action: "logout" });
+  assert.deepEqual(await routes(), [PEER]);
+  assert.equal(f.emitted.slice(before).filter(topic => topic === PLUGIN_ID + ".bindings.changed").length, 4);
+});
+
+test("WhatsApp remote logout clears the old self route before authentication is lost", async t => {
+  for (const failSave of [false, true]) await t.test(failSave ? "binding write fails and can be retried" : "remote logout survives reload", async t => {
+    let jid = SELF;
+    const f = await fixture(t, events => events.onConnected(jid));
+    await f.link();
+    await f.call("channel.pairing.manage", { action: "addSender", senderId: PEER });
+    const before = f.emitted.length;
+    const routes = async () => (await f.get()).bindings.map(binding => binding.externalChatId);
+    if (failSave) {
+      t.mock.method(ChannelAccount.prototype, "saveConfig", async () => { throw new Error("Fixture binding save failed"); }, { times: 1 });
+    }
+    f.disconnect("loggedOut");
+    if (failSave) {
+      await until(async () => /无法清除/.test((await f.get()).lastError ?? ""));
+      assert.ok(f.vaultKey);
+      assert.deepEqual(await routes(), [SELF, PEER]);
+      await f.call("channel.auth.action", { action: "logout" });
+    } else await until(() => !f.vaultKey);
+
+    assert.deepEqual(await routes(), [PEER]);
+    assert.equal(f.emitted.slice(before).filter(topic => topic === PLUGIN_ID + ".bindings.changed").length, 1);
+    assert.equal(f.vaultKey, undefined);
+    await f.reload();
+    jid = OTHER;
+    await f.call("channel.auth.action", { action: "startQr" });
+    await until(async () => (await f.get()).state === "connected");
+    assert.deepEqual(await routes(), [PEER, OTHER]);
+  });
+});
 test("BaileysTransport caches WA Web version with fallback, and link(qr) awaits QR or surfaces 405/timeout", { timeout: 2_000 }, async (t) => {
   const f = await fixture(t), store = new WhatsAppAuthStore(f.account);
   const seen: unknown[] = [], disconnects: Array<[DisconnectReason, DisconnectDetail | undefined]> = [];
@@ -220,7 +276,10 @@ test("BaileysTransport caches WA Web version with fallback, and link(qr) awaits 
       if (stallConnect) await delay(120, undefined, { signal });
       const close = async () => { closed += 1; await new Promise<void>(() => {}); };
       return { requestPairingCode: async () => "", sendText: async () => "", sendMedia: async () => "", logout: async () => undefined, close };
-    } }, store, { enabled: () => false, changed() {}, connected: async () => undefined, message: async () => undefined }, 40);
+    } }, store, {
+      enabled: () => false, changed() {}, connected: async () => undefined,
+      loggedOut: async () => undefined, message: async () => undefined,
+    }, 40);
     t.after(() => conn.dispose());
     await Promise.all([assert.rejects(conn.link({ kind: "qr" }), /超时/), delay(60)]);
     assert.deepEqual([conn.state, closed, /超时/.test(conn.lastError ?? "")], ["error", stallConnect ? 0 : 1, true]);
@@ -300,4 +359,56 @@ test("Baileys loads authorized media lazily, sends image/audio/document and wait
   assert.equal(sent[1].content.ptt, false);
   assert.equal(sent[2].content.fileName, "report.pdf");
   assert.equal(f.inboundRows.length, 7);
+});
+
+test("Baileys loads authenticated ciphertext through channel fetch and checks the tag before forwarding", async t => {
+  const ev = new EventEmitter(), ws = new EventEmitter();
+  const content = Buffer.from("%PDF- channel media");
+  const mediaKey = Buffer.alloc(32, 42);
+  const keys = Buffer.from(hkdfSync("sha256", mediaKey, Buffer.alloc(0), "WhatsApp Document Keys", 112));
+  const iv = keys.subarray(0, 16), cipherKey = keys.subarray(16, 48), macKey = keys.subarray(48, 80);
+  assert.ok(macKey);
+  const cipher = createCipheriv("aes-256-cbc", cipherKey, iv);
+  const encrypted = Buffer.concat([cipher.update(content), cipher.final()]);
+  const tag = createHmac("sha256", macKey).update(iv).update(encrypted).digest().subarray(0, 10);
+  const valid = Buffer.concat([encrypted, tag]), tampered = Buffer.from(valid);
+  tampered[tampered.length - 1] ^= 1;
+  const requests: string[] = [];
+  const transport = new BaileysTransport(() => undefined, {
+    createSocket: (() => {
+      setImmediate(() => ev.emit("connection.update", { connection: "open" }));
+      return { ev, ws, user: { id: SELF }, async end() {} };
+    }) as never,
+    async fetch(url, options) {
+      const { pathname } = new URL(url);
+      if (pathname === "/sw.js") return new Response(null, { status: 503 });
+      requests.push(pathname);
+      assert.equal(options?.redirect, "manual");
+      assert.equal(new Headers(options?.headers).get("origin"), "https://web.whatsapp.com");
+      assert.ok(options?.signal);
+      if (pathname === "/redirect") return new Response(null, { status: 302, headers: { location: "https://untrusted.invalid/media" } });
+      if (pathname === "/timeout") {
+        const signal = options.signal;
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
+      return new Response(new Uint8Array(pathname === "/tampered" ? tampered : valid));
+    },
+  });
+  const f = await fixture(t, undefined, transport);
+  await f.link();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  ev.emit("messages.upsert", { type: "notify", messages: ["ok", "tampered", "redirect", "timeout"].map(id => ({
+    key: { id, remoteJid: SELF, fromMe: true },
+    message: { documentMessage: { directPath: "/" + id, mediaKey, fileName: id + ".pdf", mimetype: "application/pdf",
+      fileLength: content.length, fileSha256: createHash("sha256").update(content).digest() } },
+  })) });
+  await until(() => requests.includes("/timeout"));
+  t.mock.timers.tick(20_000);
+  await until(() => f.inboundRows.length === 4);
+  assert.deepEqual(requests, ["/ok", "/tampered", "/redirect", "/timeout"]);
+  assert.equal(f.inboundRows[0].attachments?.[0].dataBase64, content.toString("base64"));
+  for (const row of f.inboundRows.slice(1)) {
+    assert.equal(row.attachments, undefined);
+    assert.match(row.text, /无法下载/);
+  }
 });

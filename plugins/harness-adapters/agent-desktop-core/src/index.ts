@@ -278,8 +278,9 @@ export class AgentDesktopAdapter implements HarnessAdapter {
     const nativeDir = expand(active.nativeDir);
     const envOverride = this.profile.configDirEnv ? process.env[this.profile.configDirEnv]?.trim() : undefined;
     const baseDir = envOverride ? expand(envOverride) : nativeDir;
-    if (options?.isolatedConfig && options.harnessDir && (this.profile.configDirEnv || this.profile.supportsUserDataDir)) {
-      const isolatedDir = resolve(options.harnessDir);
+    const profileDir = options?.identityProfileDir ?? (options?.isolatedConfig ? options.harnessDir : undefined);
+    if (profileDir && (this.profile.configDirEnv || this.profile.supportsUserDataDir)) {
+      const isolatedDir = resolve(profileDir);
       const env: Record<string, string> = { HOME: homedir() };
       if (this.profile.configDirEnv) {
         env[this.profile.configDirEnv] = isolatedDir;
@@ -294,7 +295,6 @@ export class AgentDesktopAdapter implements HarnessAdapter {
       nativeDir: baseDir,
       environment: {
         homeDir: homedir(),
-        configDir: baseDir,
         env: { HOME: homedir(), ...(this.profile.configDirEnv ? { [this.profile.configDirEnv]: baseDir } : {}) },
       },
     };
@@ -432,15 +432,15 @@ export class AgentDesktopAdapter implements HarnessAdapter {
     return { opened: true };
   }
 
-  async recover({ action, installation }: HarnessRecoverOptions): Promise<HarnessRecoverResult> {
+  async recover({ action, ...options }: HarnessRecoverOptions): Promise<HarnessRecoverResult> {
     await this.ensureProfile();
     if (!this.capabilities.recoveryActions?.includes(action))
       throw notSupported("Host recovery unavailable.");
     if (action === "reopen-desktop") {
-      const path = await this.appPath(installation.entryPath, []);
+      const path = await this.appPath(options.installation.entryPath, []);
       const quit = await quitDesktopApp(this.profile.bundleIds?.length ? path : this.profile.appNames[0] ?? this.displayName);
       if (!quit) return { recovered: false, action, reason: "DESKTOP_QUIT_TIMEOUT" };
-      await openDesktopApp(path);
+      await this.openDesktop(options);
       return { recovered: true, action };
     }
     return { recovered: false, action };

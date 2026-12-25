@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findDiscoverBrowseTarget, marketHashFocus, readBrowseFocus, readInstalledFocus, readMarketIntent } from "../src/market-intent.ts";
+import { i18n } from "@hikoo-core/ai-weaver-ui";
+import {
+  findDiscoverBrowseTarget,
+  formatMarketHarnessLabel,
+  marketHashFocus,
+  readBrowseFocus,
+  readInstalledFocus,
+  readMarketIntent,
+} from "../src/market-intent.ts";
 import { marketFilters, filterMarketItems, marketPin } from "../src/market-model.ts";
 
 const pin = { id: "group-templates/solo-assistant-studio", version: "1.0.0", commit: "fd254a04ec9ed90aac806a6300038544fb2b52ed" };
@@ -91,4 +99,31 @@ test("readBrowseFocus handles discover itemId deep-link without install-link err
   assert.equal(findDiscoverBrowseTarget(rows, "runtime:hikoo.channel-discord"), standaloneRow);
   assert.equal(findDiscoverBrowseTarget(rows, "runtime:"), undefined);
   assert.equal(findDiscoverBrowseTarget(rows, "missing"), undefined);
+});
+
+test("V18-57: readMarketIntent errors and MarketBrowsePanel harness labels localize cleanly in English", () => {
+  const prev = i18n.get();
+  try {
+    i18n.set("en");
+    const missing = readMarketIntent({ ...focus, intentVersion: "" });
+    assert.ok(missing && "error" in missing);
+    assert.match(missing.error, /Install link is missing version/i);
+    assert.doesNotMatch(missing.error, /[\u4e00-\u9fff、。]/);
+
+    const badCommit = readMarketIntent({ ...focus, intentCommit: "abcd" });
+    assert.ok(badCommit && "error" in badCommit);
+    assert.match(badCommit.error, /40-character Git commit/i);
+    assert.doesNotMatch(badCommit.error, /[\u4e00-\u9fff、。]/);
+
+    i18n.set("zh-CN");
+    const zhMissing = readMarketIntent({ ...focus, intentVersion: "" });
+    assert.ok(zhMissing && "error" in zhMissing);
+    assert.match(zhMissing.error, /安装链接缺少 version/);
+
+    assert.equal(formatMarketHarnessLabel("antigravity-desktop", true), "Antigravity Desktop");
+    assert.equal(formatMarketHarnessLabel("antigravity-desktop", false), "Antigravity 桌面端");
+    assert.equal(formatMarketHarnessLabel("codex-cli", true), "Codex CLI");
+  } finally {
+    i18n.set(prev);
+  }
 });

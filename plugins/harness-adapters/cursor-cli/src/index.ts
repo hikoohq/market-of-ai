@@ -202,9 +202,10 @@ export class CursorCliAdapter implements HarnessAdapter {
     });
   }
 
-  async resolveLocation({ harnessDir, identityProfileDir }: HarnessLocationOptions) {
-    const isolated = Boolean(identityProfileDir || harnessDir);
-    const homeDir = resolve(identityProfileDir ?? harnessDir ?? homedir());
+  async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
+    const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = profile !== undefined;
+    const homeDir = resolve(profile ?? homedir());
     const tempDir = isolated ? join(homeDir, "tmp") : undefined;
     return {
       nativeDir: nativeCursorDir(),

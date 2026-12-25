@@ -225,7 +225,16 @@ export class HttpWeChatTransport implements WeChatTransport {
   }
 
   private async upload(baseUrl: string, botToken: string, message: WeChatOutbound, attachment: ChannelAttachment, signal: AbortSignal) {
-    const data = decodeAttachmentData(attachment), filekey = randomBytes(16).toString("hex"), key = randomBytes(16);
+    let data: Buffer;
+    try {
+      data = decodeAttachmentData(attachment);
+    } catch (error) {
+      if (isVortexError(error) && error.code === "INVALID_ARGUMENT") {
+        throw invalidArgument(error.message, { ...error.details, deliveryUncertain: false });
+      }
+      throw error;
+    }
+    const filekey = randomBytes(16).toString("hex"), key = randomBytes(16);
     const image = rasterAttachment(attachment, data);
     const cipher = createCipheriv("aes-128-ecb", key, null);
     const encrypted = Buffer.concat([cipher.update(data), cipher.final()]);

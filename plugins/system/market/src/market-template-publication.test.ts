@@ -183,15 +183,39 @@ test('a failed local export stops selection and permits a retry', async t => {
   assert.equal(form.fields.avatar, photo);
 });
 
-test('selecting an adopted group with unmapped members preserves the existing draft', async t => {
+test('selecting an adopted group keeps its local members until preview validates them', async t => {
   const f = await fixture(t, 'group_template', groupRelease({ members: [seat('lead')] }));
-  f.state.native = { ...group, members: [{ ...seat('lead'), identity: 'unmapped-local' }] };
+  const members = [{ ...seat('lead'), identity: 'unmapped-local', instructions: 'Review locally.' }];
+  f.state.native = { ...group, members };
   await f.publication.edit({ ...groupForm({ members: [{ ...seat('lead'), overrideAvatar: photo }] }), name: 'Existing draft' });
   const before = await f.publication.view();
-  await assert.rejects(f.publication.select(localId), {
-    code: 'PUBLICATION_TEMPLATE_INVALID', message: /成员身份是否已映射到市场身份模板/,
-  });
+  f.state.exportError = new Error('Template storage unavailable');
+  await assert.rejects(f.publication.select(localId), /Template storage unavailable/);
   assert.deepEqual(await f.publication.view(), before);
+  delete f.state.exportError;
+  const { form } = await f.publication.select(localId);
+  assert.equal(form.type, 'group_template');
+  assert.deepEqual(form.fields.members, members);
+  assert.deepEqual((await f.publication.view()).form, form);
+  await assert.rejects(f.publication.preview({ ...form, license: 'MIT' }), {
+    code: 'PUBLICATION_TEMPLATE_INVALID', message: /身份/,
+  });
+  assert.deepEqual(f.previews, []);
+});
+
+test('secretary publication sources support both registry and single-secretary homes', async t => {
+  const f = await fixture(t, 'secretary_template');
+  const dir = join(f.home, 'secretary');
+  await mkdir(dir);
+  await writeJsonAtomic(join(dir, 'config.json'), { name: 'Legacy secretary' });
+  assert.deepEqual(await f.publication.sources(), [{ id: 'default', name: 'Legacy secretary' }]);
+  await writeJsonAtomic(join(dir, 'secretaries.json'), { items: [
+    { id: 'chief', name: 'Chief', userTags: ['coordination'] },
+    { id: 'reviewer', name: 'Reviewer' },
+  ] });
+  assert.deepEqual(await f.publication.sources(), [
+    { id: 'chief', name: 'Chief', userTags: ['coordination'] }, { id: 'reviewer', name: 'Reviewer' },
+  ]);
 });
 
 test('preview uploads a shared reference once and editAgain retains the original form and opt-outs', async t => {

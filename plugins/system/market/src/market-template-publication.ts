@@ -1,8 +1,8 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { PluginHostBridge } from '@hikoo-core/ai-law-contracts';
+import { isValidHikooId, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { isProviderGateway, type Document } from '@hikoo-core/ai-scroll-spec';
-import { z } from '@hikoo-core/ai-tide-core';
+import { readJsonFile, z } from '@hikoo-core/ai-tide-core';
 import { MarketInstallError, type GatewayChoiceSource, type MarketIdentityHintView, type McpValue } from '@hikoo-plugins/system-shared';
 import { MarketPublication, emptyPublicationMetadata, publicationMetadata, publicationSlug, type PublicationDraft } from './market-publication.js';
 import { identityMarketId, publicTemplateValue, validTemplateField } from '@hikoo-plugins/system-shared';
@@ -155,6 +155,17 @@ export class MarketTemplatePublication extends MarketPublication<TemplatePublica
         } catch {
           // Skip unreadable files.
         }
+      }
+    } else if (this.type === 'secretary_template') {
+      const dir = join(this.home, 'secretary');
+      const registry = await readJsonFile<{ items?: Document[] } | null>(join(dir, 'secretaries.json'), null).catch(() => ({ items: [] }));
+      const legacy = registry === null ? await readJsonFile<Document | null>(join(dir, 'config.json'), null).catch(() => null) : undefined;
+      const secretaries: Document[] = legacy ? [{ ...legacy, id: 'default' }] : Array.isArray(registry?.items) ? registry.items : [];
+      for (const row of secretaries) {
+        if (!isValidHikooId(row?.id)) continue;
+        const id = row.id, name = publicStr(row.name) ?? byId.get(id)?.name ?? id;
+        const userTags = safeStringList(row.userTags ?? row.tags);
+        byId.set(id, { id, name, ...(userTags.length ? { userTags } : {}) });
       }
     }
     return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
@@ -310,10 +321,10 @@ export class MarketTemplatePublication extends MarketPublication<TemplatePublica
     return this.change(async (draft, slot) => {
       if (draft.remote) throw invalid('请先返回草稿再更换本机副本。');
       const { source, native } = await this.templates.publicationSource({ resourceType: this.type, localId });
-      if (this.type === 'group_template' && source && !Array.isArray(source.members)) {
-        throw invalid('所选模板的成员无法公开，请检查成员身份是否已映射到市场身份模板。');
-      }
       const { name, description, categories, ...fields } = source ?? await this.localFallbackSource(localId, native);
+      if (this.type === 'group_template' && !Array.isArray(fields.members)) {
+        fields.members = (await this.localFallbackSource(localId, native)).members;
+      }
       const origin = slot.owner?.origin;
       if (this.type !== 'provider_preset') {
         const avatar = await resolvePublishableAvatar(this.home, fields.avatar, origin);
@@ -418,6 +429,9 @@ export class MarketTemplatePublication extends MarketPublication<TemplatePublica
       for (const [field, value] of Object.entries(publicFields)) {
         if (value === undefined) continue;
         if (!validTemplateField(type, field, value as McpValue, dependencies, origin)) {
+          if (type === 'group_template' && field === 'members') {
+            throw invalid('成员字段无效。请核对内容及主用、候补身份是否已映射到市场身份模板。');
+          }
           throw invalid(`公开字段 ${field} 无效。请核对内容和所选依赖。`);
         }
       }

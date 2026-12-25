@@ -257,9 +257,10 @@ export class PiCliAdapter implements HarnessAdapter {
 
   async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
     const nativeDir = nativeProfileDir();
-    const isolated = Boolean(identityProfileDir || harnessDir);
-    const base = resolve(identityProfileDir ?? harnessDir ?? nativeDir);
-    const configDir = isolatedConfig ? join(base, HIKOO_PROFILE) : base;
+    const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = profile !== undefined;
+    const base = resolve(profile ?? nativeDir);
+    const configDir = isolated && isolatedConfig ? join(base, HIKOO_PROFILE) : base;
     const tempDir = isolated ? join(base, "tmp") : undefined;
     return {
       nativeDir,

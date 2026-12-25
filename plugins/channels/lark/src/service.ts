@@ -1,7 +1,7 @@
 import { ChannelBindingRegistry, PERMANENT_BRIDGE_ERRORS, type ChannelAccount, type ProviderConfiguration } from "@hikoo-ext/channel-shared";
 import { randomInt } from "node:crypto";
 import {
-  CHANNEL_STATE_CHANGED_EVENT, failedPrecondition, invalidArgument, isVortexError, notFound,
+  CHANNEL_STATE_CHANGED_EVENT, failedPrecondition, invalidArgument, isVortexError, notFound, VortexError,
   type PluginContext,
 } from "@hikoo-core/ai-law-contracts";
 import { SerialQueue } from "@hikoo-core/ai-tide-core";
@@ -127,7 +127,7 @@ export class LarkService {
         throw failedPrecondition("启用 Lark 渠道需要 App ID 与 Vault 中的 App Secret。");
       }
       const rotate = endpointChanged(this.config, next) || secret !== undefined;
-      if (rotate || (this.config.enabled && !next.enabled)) await this.stop(rotate);
+      if (rotate || (this.config.enabled && (!next.enabled || this.state === "error"))) await this.stop(rotate);
       try {
         if (secret !== undefined) {
           await this.store.writeSecret(secret ?? undefined);
@@ -147,9 +147,14 @@ export class LarkService {
   }
 
   testConnection(): Promise<LarkTestResponse> {
-    const signal = this.activity.signal;
+    const requested = this.activity.signal;
     return this.outbound.run(async () => {
-      const auth = await this.withConfig(() => this.requireCredentials(signal));
+      const { auth, signal } = await this.withConfig(async () => {
+        requested.throwIfAborted();
+        if (this.config.enabled && this.state === "error") await this.stop();
+        const signal = this.activity.signal;
+        return { auth: this.requireCredentials(signal), signal };
+      });
       this.botInfoRetryAt = 0;
       return { ok: true, ...await this.identifyBot(auth, signal) };
     });
@@ -204,6 +209,9 @@ export class LarkService {
         const auth = this.requireCredentials(signal);
         const skip = !skipRouteCheck && !privateChat && this.config.groupPushMode === "reply-only" && !matchedReply;
         return { auth, skip };
+      }).catch((error: unknown) => {
+        const cause = isVortexError(error) ? error : failedPrecondition("Lark 发送前检查未通过。");
+        throw new VortexError(cause.code, cause.message, { ...cause.details, deliveryUncertain: false });
       });
       const { auth, skip } = await prepare();
       if (skip) return { delivered: true as const, externalMessageIds: [] };

@@ -188,10 +188,11 @@ export class GooseCliAdapter implements HarnessAdapter {
     return { ...base, mcps: [...base.mcps, ...mcps] };
   }
 
-  async resolveLocation({ harnessDir, identityProfileDir }: HarnessLocationOptions) {
+  async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
     const nativeDir = nativeGooseConfigDir();
-    const isolated = Boolean(identityProfileDir || harnessDir);
-    const base = resolve(identityProfileDir ?? harnessDir ?? nativeDir);
+    const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = profile !== undefined;
+    const base = resolve(profile ?? nativeDir);
     const configDir = isolated ? join(base, "goose") : nativeDir;
     const dataDir = isolated ? join(base, "data") : undefined;
     const tempDir = isolated ? join(base, "tmp") : undefined;

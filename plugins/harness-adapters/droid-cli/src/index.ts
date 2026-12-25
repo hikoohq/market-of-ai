@@ -215,9 +215,10 @@ export class DroidCliAdapter implements HarnessAdapter {
   }
 
   async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
-    const isolated = Boolean(identityProfileDir || harnessDir);
-    const base = resolve(identityProfileDir ?? harnessDir ?? homedir());
-    const homeDir = isolatedConfig ? join(base, HIKOO_PROFILE) : base;
+    const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = profile !== undefined;
+    const base = resolve(profile ?? homedir());
+    const homeDir = isolated && isolatedConfig ? join(base, HIKOO_PROFILE) : base;
     const tempDir = isolated ? join(base, "tmp") : undefined;
     return {
       nativeDir: nativeFactoryDir(),

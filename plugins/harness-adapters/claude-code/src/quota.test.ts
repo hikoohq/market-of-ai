@@ -17,6 +17,19 @@ const monthlyLimit = "API Error: Request rejected (429) · OpenCode Go usage lim
 const limit = (rateLimitType: string, status: string, utilization?: number, resetsAt?: number) =>
   ({ type: "rate_limit_event", rate_limit_info: { status, rateLimitType, utilization, resetsAt } });
 
+test("Claude blocks manual usage after switching a cached profile to a custom endpoint", async t => {
+  const root = await mkdtemp(join(tmpdir(), "claude-manual-endpoint-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const executable = join(root, "claude-fixture"), spawned = join(root, "spawned");
+  await writeFile(join(root, ".claude.json"), JSON.stringify({ cachedUsageUtilization: { five_hour: { utilization: 0.25 } } }));
+  await writeFile(executable, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(spawned)}, 'ran');\n`, { mode: 0o700 });
+  const result = await readClaudeOfflineQuota({ entryPath: executable, manual: true, environment: {
+    configDir: root, env: { ANTHROPIC_BASE_URL: "https://gateway.example.invalid/anthropic" },
+  } });
+  await assert.rejects(readFile(spawned), { code: "ENOENT" });
+  assert.match(result?.message ?? "", /gateway\.example\.invalid/);
+});
+
 test("Claude usage refresh reads cache without spawning until explicitly authorized", async t => {
   const root = await mkdtemp(join(process.cwd(), ".claude-quota-"));
   t.after(() => rm(root, { recursive: true, force: true }));

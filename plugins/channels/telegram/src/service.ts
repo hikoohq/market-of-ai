@@ -101,14 +101,17 @@ export class TelegramService {
     const signal = this.deliverController.signal;
     const chatId = input.externalChatId;
     const beforeSend = () => {
-      if (signal.aborted) throw failedPrecondition("Telegram delivery was cancelled.");
+      if (signal.aborted) throw failedPrecondition("Telegram delivery was cancelled.", { deliveryUncertain: false });
       if (!skipRouteCheck && (!this.config.enabled || !this.bindings.find(chatId) || !this.isAllowed(chatId))) {
-        throw failedPrecondition("Telegram delivery requires an enabled channel and an authorized binding.");
+        throw failedPrecondition("Telegram delivery requires an enabled channel and an authorized binding.", { deliveryUncertain: false });
       }
     };
     return this.outbound.run(async () => {
       beforeSend();
-      const token = await this.readToken();
+      const token = await this.readToken().catch((error: unknown) => {
+        const cause = isVortexError(error) ? error : failedPrecondition("Telegram credentials could not be read.");
+        throw new VortexError(cause.code, cause.message, { ...cause.details, deliveryUncertain: false });
+      });
       const externalMessageIds = await this.api.sendDelivery(token, input, signal, beforeSend);
       return { delivered: true, externalMessageIds };
     });
