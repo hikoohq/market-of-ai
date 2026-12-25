@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScenarioRef } from "@hikoo-core/ai-law-contracts";
-import { AvatarBadge, Button, marketPin, nextSelectionAfterCatalogRefresh, resolveAvatarSrc, usePaperToast, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
+import { AvatarBadge, Button, formatGroupTemplateModelSummary, marketPin, nextSelectionAfterCatalogRefresh, resolveAvatarSrc, usePaperToast, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketAdoptedCopy, MarketCatalogView, MarketPin, PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
 import { findDiscoverBrowseTarget } from "../market-intent.js";
@@ -75,11 +75,16 @@ export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: bool
       profile.tool_count > 0 ? (en ? `${profile.tool_count} tools` : `${profile.tool_count} 个工具`) : undefined,
     ];
   } else if (profile?.kind === "group_template") {
-    const leadFact = formatGroupLeadFact(profile.lead_name, en);
+    const modelSummary = formatGroupTemplateModelSummary(
+      (profile as { model_summary?: readonly string[] }).model_summary,
+      en,
+    );
+    const leadFact = !modelSummary ? formatGroupLeadFact(profile.lead_name, en) : undefined;
     facts = [
       en ? `${profile.member_count} roles` : `${profile.member_count} 个岗位`,
+      modelSummary,
       leadFact,
-      profile.patrol_enabled ? (en ? "Scheduled patrol" : "定时巡检") : undefined,
+      !modelSummary && profile.patrol_enabled ? (en ? "Scheduled patrol" : "定时巡检") : undefined,
     ];
   } else if (harness) {
     facts = [harnessLabels[harness] ?? harness];

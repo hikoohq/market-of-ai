@@ -16,7 +16,7 @@ import {
   packageId, type MarketManifest, type MarketPackageFile, type MarketResolved, type CatalogIndex, type CatalogRelease, type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
 import { sealedSkillEntry } from '@hikoo-plugins/system-shared';
-import { deriveCardProfile, sealedIdentityAvatar, sealedIdentityName, type MarketCardProfile } from '@hikoo-plugins/system-shared';
+import { deriveCardProfile, sealedIdentityAvatar, sealedIdentityName, sealedPurposeTemplate, type MarketCardProfile } from '@hikoo-plugins/system-shared';
 import { isPurposeTemplate } from '@hikoo-plugins/system-shared';
 import type { TemplateType } from '@hikoo-plugins/system-shared';
 import { marketGitUnavailable } from './error-registry.js';
@@ -346,19 +346,29 @@ export class MarketCatalog {
         const pkg = await packageAt(release);
         requireCatalog(pkg.manifest.type === item.type, '卡片资源类型与封存原件不一致');
         checkClosure(release, pkg.manifest, releases);
-        profile = deriveCardProfile(pkg);
-        if (profile?.kind === 'secretary_template') {
-          const identityId = profile.identity_id;
-          const pin = release.dependency_lock.find(dep => dep.id === identityId);
+        const lockedIdentity = async (id: string) => {
+          const pin = release.dependency_lock.find(dep => dep.id === id);
           const locked = pin && releases.get(releaseKey(pin));
-          if (locked && locked.commit_sha === pin.commit_sha && locked.content_sha256 === pin.content_sha256) {
-            const identityPkg = await packageAt(locked).catch(() => undefined);
-            if (identityPkg) {
-              profile.identity_name = sealedIdentityName(identityPkg);
-              if (!profile.avatar) {
-                const depAvatar = sealedIdentityAvatar(identityPkg);
-                if (depAvatar) profile.avatar = depAvatar;
-              }
+          if (locked && locked.commit_sha === pin.commit_sha && locked.content_sha256 === pin.content_sha256)
+            return packageAt(locked).catch(() => undefined);
+        };
+        let models: Map<string, string> | undefined;
+        if (pkg.manifest.type === 'group_template') {
+          const lockedModels = await Promise.all((pkg.manifest.dependencies.identity_templates ?? []).map(async id => {
+            const identity = await lockedIdentity(id);
+            const model = identity && sealedPurposeTemplate(identity, 'identity_template')?.model;
+            return typeof model === 'string' && model.trim() ? [id, model] as const : undefined;
+          }));
+          models = new Map(lockedModels.filter(row => row !== undefined));
+        }
+        profile = deriveCardProfile(pkg, models);
+        if (profile?.kind === 'secretary_template') {
+          const identity = await lockedIdentity(profile.identity_id);
+          if (identity) {
+            profile.identity_name = sealedIdentityName(identity);
+            if (!profile.avatar) {
+              const depAvatar = sealedIdentityAvatar(identity);
+              if (depAvatar) profile.avatar = depAvatar;
             }
           }
         }

@@ -344,6 +344,34 @@ test("Codex disables Desktop launch when an installed CLI fails version probing"
   assert.deepEqual([probe.available, probe.reason, probe.capabilities?.openDesktop], [false, "VERSION_NOT_RECOGNIZED", false]);
 });
 
+test("Codex probes each app-bundled CLI against its own bundle", { skip: process.platform !== "darwin" }, async t => {
+  const root = await realpath(await temporary(t));
+  const fakeHome = t.mock.method(createRequire(import.meta.url)("node:os"), "homedir", () => root);
+  syncBuiltinESMExports();
+  t.after(() => { fakeHome.mock.restore(); syncBuiltinESMExports(); });
+  const adapter = new CodexAdapter();
+  const app = async (name: string, bundleId: string) => {
+    const bundle = join(root, "Applications", name);
+    const cli = join(bundle, adapter.capabilities.appBundleEntries![0]);
+    const gui = join(bundle, "Contents", "MacOS", "desktop");
+    await Promise.all([mkdir(dirname(cli), { recursive: true }), mkdir(dirname(gui), { recursive: true })]);
+    await writeFile(cli, `#!${process.execPath}\nconsole.log("codex-cli 0.175.0");\n`, { mode: 0o755 });
+    await writeFile(gui, "", { mode: 0o755 });
+    await writeFile(join(bundle, "Contents", "Info.plist"), '<plist version="1.0"><dict><key>CFBundleIdentifier</key>' +
+      '<string>' + bundleId + '</string><key>CFBundleExecutable</key><string>desktop</string></dict></plist>');
+    return cli;
+  };
+  const codex = await adapter.probe(await app("Codex.app", "com.openai.codex"));
+  const chatgpt = await adapter.probe(await app("ChatGPT.app", "com.openai.chat"));
+  const standalone = join(root, "bin", "codex");
+  await mkdir(dirname(standalone));
+  await writeFile(standalone, `#!${process.execPath}\nconsole.log("codex-cli 0.175.0");\n`, { mode: 0o755 });
+  assert.deepEqual([codex.available, codex.kind, codex.capabilities?.openDesktop], [true, "cli", true]);
+  assert.equal((await adapter.probe(standalone)).capabilities?.openDesktop, true);
+  assert.deepEqual([chatgpt.available, chatgpt.kind, chatgpt.displayName, chatgpt.capabilities?.openDesktop],
+    [true, "cli", "Codex (ChatGPT.app)", false]);
+});
+
 test("Codex selects an executable bundled CLI and opens a custom app", {
   // Windows lacks macOS app bundles and ignores POSIX X_OK execute bits.
   skip: process.platform === "win32",
@@ -379,7 +407,7 @@ else console.log("codex-cli 0.175.0");\n`, { mode: 0o755 });
   const plist = (executable: string) => '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.openai.codex</string>' +
     `<key>CFBundleExecutable</key><string>${executable}</string></dict></plist>`;
   await writeFile(join(app, "Contents", "Info.plist"), plist("missing"));
-  // An unrelated install can be a valid fallback, but the selected incomplete bundle cannot be opened.
+  // Launching a bundled CLI uses the selected bundle's desktop capability.
   await codex.openDesktop({ ...options, openDirectory: false }).catch(error => assert.equal(error.details?.code, "DESKTOP_APP_NOT_INSTALLED"));
   assert.ok(!open.some(call => (call as { args: string[] }).args[1] === app));
   open.length = 0;

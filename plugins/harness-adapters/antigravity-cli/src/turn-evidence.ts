@@ -239,6 +239,7 @@ type ActiveTurn = {
   messageId: string;
   finished: Promise<void>;
   toolCallCount: number;
+  postToolText: string;
   rawDispatched?: true;
   preDispatchCancelled?: true;
   accepted?: true;
@@ -286,7 +287,12 @@ export function wrapAntigravityCliSession(
         return;
       }
       if ("messageId" in event && event.messageId === turn.messageId) {
-        if (event.type === "tool-update") turn.toolCallCount++;
+        if (event.type === "tool-update") {
+          turn.toolCallCount++;
+          turn.postToolText = "";
+        } else if (event.type === "text-delta") {
+          turn.postToolText += event.delta;
+        }
         if (event.type === "turn-started" || event.type === "text-delta" || event.type === "reasoning-delta" ||
             event.type === "tool-update" || event.type === "turn-failed") turn.accepted = true;
         if (event.type === "turn-failed") {
@@ -319,7 +325,7 @@ export function wrapAntigravityCliSession(
       const messageId = options.messageId ?? randomUUID();
       let finishTurn!: () => void;
       const turn: ActiveTurn = {
-        messageId, finished: new Promise<void>(resolve => { finishTurn = resolve; }), toolCallCount: 0,
+        messageId, finished: new Promise<void>(resolve => { finishTurn = resolve; }), toolCallCount: 0, postToolText: "",
       };
       inFlight = turn;
       try {
@@ -369,8 +375,8 @@ export function wrapAntigravityCliSession(
           return result;
         }
         const incomplete = !result.accepted || !result.complete || Boolean(result.error);
-        const quota = !incomplete && turn.toolCallCount === 0
-          ? thirdPartyQuotaWarning(result.text ?? "", result.servedModel) : undefined;
+        const candidateText = turn.toolCallCount > 0 ? turn.postToolText : (result.text ?? turn.postToolText);
+        const quota = !incomplete ? thirdPartyQuotaWarning(candidateText, result.servedModel) : undefined;
         const snapshot = result.accepted ? await readEvidence(incomplete || quota !== undefined, result.nativeSessionId) : undefined;
         const enriched = { ...result, ...snapshot?.evidence };
         if (quota || incomplete || snapshot?.failed) {

@@ -7,7 +7,8 @@ export type MarketCardProfile =
       gateway?: string; tool_count: number; has_system_prompt: boolean; avatar?: string }
   | { kind: 'secretary_template'; identity_id: string; identity_name?: string; has_soul: boolean; has_memory_template: boolean;
       soul_title?: string; soul_summary?: string; guidelines?: string[]; avatar?: string }
-  | { kind: 'group_template'; member_count: number; lead_name?: string; identity_count: number; patrol_enabled: boolean; avatar?: string };
+  | { kind: 'group_template'; member_count: number; lead_name?: string; identity_count: number; patrol_enabled: boolean;
+      avatar?: string; model_summary?: string[] };
 
 const entry = { identity_template: 'identity', secretary_template: 'secretary', group_template: 'group' } as const;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -43,7 +44,7 @@ export function sealedIdentityAvatar(pkg: VerifiedMarketPackage) {
   return text(sealedPurposeTemplate(pkg, 'identity_template')?.avatar);
 }
 
-export function deriveCardProfile(pkg: VerifiedMarketPackage): MarketCardProfile | undefined {
+export function deriveCardProfile(pkg: VerifiedMarketPackage, lockedModels?: ReadonlyMap<string, string>): MarketCardProfile | undefined {
   const { type, compat } = pkg.manifest;
   if (!isPurposeTemplate(type)) return;
   const doc = sealedPurposeTemplate(pkg, type);
@@ -73,7 +74,16 @@ export function deriveCardProfile(pkg: VerifiedMarketPackage): MarketCardProfile
   const members = doc.members.map(record);
   const leader = members.find(member => member.id === doc.leadMemberId);
   const identities = new Set(members.map(member => text(member.identity)?.replace(/^identity-templates\//, '')).filter(Boolean));
+  const models = [...new Set(members.flatMap(member => {
+    const identity = text(member.identity);
+    const model = text(record(member.identityHint).model) ??
+      (identity ? lockedModels?.get('identity-templates/' + identity.replace(/^identity-templates\//, '')) : undefined);
+    return model ? [model.trim()] : [];
+  }))];
+  const modelSummary = models.slice(0, 4);
+  if (models.length > modelSummary.length) modelSummary.push('+' + (models.length - modelSummary.length));
   const avatar = text(doc.avatar);
   return { kind: type, member_count: members.length, lead_name: text(leader?.name), identity_count: identities.size,
-    patrol_enabled: record(doc.patrol).enabled === true, ...(avatar ? { avatar } : {}) };
+    patrol_enabled: record(doc.patrol).enabled === true, ...(avatar ? { avatar } : {}),
+    ...(modelSummary.length && { model_summary: modelSummary }) };
 }

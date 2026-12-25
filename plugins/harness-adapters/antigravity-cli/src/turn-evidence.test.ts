@@ -181,16 +181,25 @@ peer.onRequest("session/prompt", async ({ prompt }) => {
   if (payload === "native failure") appendFileSync(file, JSON.stringify({ step_index: step++, type: "STEP_ERROR" }) + "\\n");
   const warning = ${JSON.stringify(quotaWarning)};
   const notify = update => peer.notify("session/update", { sessionId, update });
-  if (payload === "quota after tool") notify({ sessionUpdate: "tool_call", toolCallId: "fixture-tool", kind: "read", status: "completed" });
+  const say = text => notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+  if (payload.startsWith("quota after tool")) {
+    if (payload === "quota after tool with prior text") {
+      notify({ sessionUpdate: "tool_call", toolCallId: "previous-tool", kind: "read", status: "completed" });
+      say("I checked the first file. Now checking the second.");
+    }
+    notify({ sessionUpdate: "tool_call", toolCallId: "fixture-tool", kind: "read", status: "completed" });
+  }
   const replies = {
     "quota warning": [warning.slice(0, 22), warning.slice(22)],
     "quota without duration": [warning.split(" Resets in ")[0]],
     "quota after tool": [warning],
+    "quota after tool with prior text": [warning.slice(0, 22), warning.slice(22)],
+    "quota after tool discussion": [warning, "\\nThis is an example, not a provider error."],
     "quota discussion": [warning + "\\nThis is an example, not a provider error."],
     "quota prose": ["Third-party quota reached. Resets in the test are simulated."],
   };
   const chunks = replies[payload] ?? ["fixture reply"];
-  for (const text of chunks) notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+  for (const text of chunks) say(text);
   if (payload === "close active") await new Promise(resolve => { finishPrompt = resolve; });
   if (payload === "rpc error" || payload.endsWith("\\n\\nrpc error")) throw invalidArgument("fixture RPC failure");
   return { stopReason: response.status === "CANCELED" ? "cancelled" : "end_turn" };
@@ -237,13 +246,32 @@ test("ACP keeps normal replies and uses a one-minute reset when the warning omit
   const session = await createAntigravityCliAdapter().openSession({ ...await fakeAgy(t), action: "new" });
   try {
     const quotas: HarnessQuotaUpdate[] = [];
+    const events = captureEvents(session);
     session.onQuota?.(quota => quotas.push(quota));
     const discussion = await session.send("quota discussion");
     const prose = await session.send("quota prose");
-    const toolTurn = await session.send("quota after tool");
+    const toolTurn = await session.send("quota after tool", { messageId: "after-tool" });
     const noDuration = await session.send("quota without duration");
     assert.deepEqual([discussion.complete, prose.complete, toolTurn.complete, noDuration.complete,
-      quotas.map(quota => Date.parse(quota.resetsAt!) - Date.parse(quota.checkedAt))], [true, true, true, false, [60_000]]);
+      quotas.map(quota => Date.parse(quota.resetsAt!) - Date.parse(quota.checkedAt))], [true, true, false, false, [487_294_000, 60_000]]);
+    assert.deepEqual(quotas.map(quota => [quota.bucket, quota.state]), [["3p", "exhausted"], ["3p", "exhausted"]]);
+    assert.ok(events.some(event => event.type === "turn-failed" && event.messageId === "after-tool"));
+  } finally {
+    await session.close();
+  }
+});
+
+test("ACP uses exactly the text after the last tool update to diagnose third-party quota exhaustion", async t => {
+  const session = await createAntigravityCliAdapter().openSession({ ...await fakeAgy(t), action: "new" });
+  try {
+    const quotas: HarnessQuotaUpdate[] = [], events = captureEvents(session);
+    session.onQuota?.(quota => quotas.push(quota));
+    const failed = await session.send("quota after tool with prior text", { messageId: "failed" });
+    const discussion = await session.send("quota after tool discussion");
+    assert.deepEqual([failed.complete, discussion.complete], [false, true]);
+    assert.match(failed.error!, /^Quota exhausted \(rate_limit\):/);
+    assert.deepEqual(quotas.map(quota => [quota.bucket, quota.state]), [["3p", "exhausted"]]);
+    assert.deepEqual(terminalEvents(events).map(event => event.type), ["turn-failed", "turn-completed"]);
   } finally {
     await session.close();
   }

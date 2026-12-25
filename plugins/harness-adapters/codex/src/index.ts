@@ -134,9 +134,8 @@ const installNames = { appBaseName: "Codex", cliName: "Codex CLI" };
 
 async function findCodexDesktopApp(home: string, entryPath: string): Promise<string | undefined> {
   const selected = harnessAppBundlePath(resolve(entryPath));
-  const paths = ["/Applications", join(home, "Applications")]
+  const paths = selected ? [selected] : ["/Applications", join(home, "Applications")]
     .flatMap((dir) => [join(dir, "Codex.app"), join(dir, "ChatGPT.app")]);
-  if (selected) paths.unshift(selected);
   for (const appPath of new Set(paths)) {
     if (!(await stat(appPath).catch(() => undefined))?.isDirectory()) continue;
     const plistPath = join(appPath, "Contents", "Info.plist");

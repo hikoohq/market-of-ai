@@ -274,15 +274,18 @@ test('market catalog projects template avatars and only secretary templates inhe
     dependencies: { identity_templates: [identityId] }, entrypoints: { group: 'group.json' },
   }));
   await jsonFile(identityId + '/manifest.json', identityManifest);
-  await jsonFile(identityId + '/identity.json', { name: '猫猫', harness: 'codex-cli', avatar: avatarDataUri, tools: [] });
+  await jsonFile(identityId + '/identity.json', { name: '猫猫', harness: 'codex-cli', model: 'locked-model', avatar: avatarDataUri, tools: [] });
   await jsonFile(inheritedSecId + '/manifest.json', inheritedManifest);
   await jsonFile(inheritedSecId + '/secretary.json', { name: '秘书{identity}', identity: 'neko', soul: '严谨', memory: '' });
   await jsonFile(customSecId + '/manifest.json', customManifest);
   await jsonFile(customSecId + '/secretary.json', { name: '定制秘书', identity: 'neko', avatar: ownAvatarUri, soul: '严谨', memory: '' });
   for (const group of groupManifests) {
     await jsonFile(group.id + '/manifest.json', group);
-    await jsonFile(group.id + '/group.json', { name: group.name, leadMemberId: 'lead', members: [{ id: 'lead', name: 'Lead', identity: 'neko' }],
-      ...(group.id.endsWith('/with-cover') ? { avatar: cover } : {}) });
+    const covered = group.id.endsWith('/with-cover');
+    const members = [{ id: 'lead', name: 'Lead', identity: 'neko' }, ...(covered
+      ? [' hint-a ', 'hint-b', 'hint-a', 'hint-c', 'hint-d'].map((model, index) =>
+        ({ id: 'seat-' + index, name: 'Seat', identity: identityId, identityHint: { model } })) : [])];
+    await jsonFile(group.id + '/group.json', { name: group.name, leadMemberId: 'lead', members, ...(covered ? { avatar: cover } : {}) });
   }
   const first = commit(repo, 'Add avatar fixtures');
   const seal = async (item: { id: string; version: string }, entry: string, commit_sha: string, dependency_lock: TestPin[]) => {
@@ -304,6 +307,7 @@ test('market catalog projects template avatars and only secretary templates inhe
     releases: [idRel, inhRel, cusRel, ...groupReleases], rollbacks: [], items,
   });
   commit(repo, 'Write catalog');
+  await jsonFile(identityId + '/identity.json', { name: 'Edited', harness: 'codex-cli', model: 'unsealed-model', tools: [] });
   const catalog = new MarketCatalog(join(dir, 'home'), repo);
   await catalog.acceptedIndex();
   const trace = await traceGit(t, dir);
@@ -323,8 +327,10 @@ test('market catalog projects template avatars and only secretary templates inhe
   const bareGroup = view.items.find(row => row.id === 'group-templates/without-cover')?.card_profile;
   assert.equal(coveredGroup?.kind, 'group_template');
   assert.equal(coveredGroup.avatar, cover);
+  assert.deepEqual(coveredGroup.model_summary, ['locked-model', 'hint-a', 'hint-b', 'hint-c', '+1']);
   assert.equal(bareGroup?.kind, 'group_template');
   assert.equal(Object.hasOwn(bareGroup, 'avatar'), false);
+  assert.deepEqual(bareGroup.model_summary, ['locked-model']);
 
   const scoped = new MarketCatalog(join(dir, 'scoped-home'), repo);
   await scoped.acceptedIndex();
