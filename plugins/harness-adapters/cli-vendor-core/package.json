@@ -1,0 +1,40 @@
+{
+  "name": "@hikoo-ext/cli-vendor-core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./codebuddy": {
+      "types": "./dist/codebuddy/index.d.ts",
+      "import": "./dist/codebuddy/index.js"
+    },
+    "./trae": {
+      "types": "./dist/trae/index.d.ts",
+      "import": "./dist/trae/index.js"
+    },
+    "./qoder": {
+      "types": "./dist/qoder/index.d.ts",
+      "import": "./dist/qoder/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test dist/*/*.test.js",
+    "check:boundaries": "node ./node_modules/@hikoo-core/ai-tide-core/scripts/check-boundaries.mjs --allow-dep @hikoo-ext/cli-auth-core@src/codebuddy/auth.ts --allow-dep @hikoo-ext/cli-auth-core@src/trae/auth.ts --allow-dep @hikoo-ext/cli-auth-core@src/qoder/auth.ts --allow-dep @hikoo-ext/cli-tui-core@src/codebuddy/index.ts --allow-dep @hikoo-ext/cli-tui-core@src/trae/index.ts --allow-dep @hikoo-ext/cli-tui-core@src/qoder/index.ts"
+  },
+  "dependencies": {
+    "@hikoo-core/ai-law-contracts": "link:../../../../vortex-of-ai/packages/ai-law-contracts",
+    "@hikoo-core/ai-tide-core": "link:../../../../vortex-of-ai/packages/ai-tide-core",
+    "@hikoo-ext/cli-auth-core": "workspace:*",
+    "@hikoo-ext/cli-tui-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}

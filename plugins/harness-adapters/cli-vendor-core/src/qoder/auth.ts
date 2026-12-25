@@ -65,6 +65,7 @@ export class QoderAuthController {
 
   constructor(
     private readonly targetId: string,
+    private readonly displayName: string,
     private readonly configDirEnv: string,
     private readonly nativeDir: () => string,
     private readonly buildEnv: (environment?: HarnessAuthStartOptions["environment"]) => Record<string, string>,
@@ -84,7 +85,7 @@ export class QoderAuthController {
 
   async start({ installation, environment, browserLauncherPath }: HarnessAuthStartOptions): Promise<HarnessAuthStartResult> {
     if (!installation || installation.targetId !== this.targetId) {
-      throw invalidArgument("Expected a Qoder CLI installation.");
+      throw invalidArgument("Expected a " + this.displayName + " installation.");
     }
     const env = this.buildEnv(environment);
     const dir = await ensureIsolatedAuthDir(env[this.configDirEnv], this.nativeDir());
@@ -102,7 +103,7 @@ export class QoderAuthController {
 
   async logout({ installation, environment }: HarnessAuthLogoutOptions): Promise<{ loggedOut: boolean }> {
     if (installation && installation.targetId !== this.targetId) {
-      throw invalidArgument("Expected a Qoder CLI installation.");
+      throw invalidArgument("Expected a " + this.displayName + " installation.");
     }
     const env = this.buildEnv(environment);
     await clearIsolatedAuthArtifacts(env[this.configDirEnv], this.nativeDir(), QODER_AUTH_ARTIFACTS);

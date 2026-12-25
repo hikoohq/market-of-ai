@@ -69,6 +69,7 @@ const resumeArguments = {
   qoder: ["--resume", sessionId],
   "qoder-cn": ["--resume", sessionId],
   "qwen-code": ["--resume", sessionId],
+  trae: ["--resume=" + sessionId],
   "trae-cn": ["--resume=" + sessionId],
   "vibe-cli": ["--resume", sessionId],
 };
@@ -91,7 +92,7 @@ const mcpProfiles = {
   zcode: env => [join(env.ZCODE_STORAGE_DIR, "cli", "config.json"), ["mcp", "servers"]],
 };
 const mcpFlags = new Set(["auggie-cli", "claude-code", "codebuddy", "codebuddy-cn", "qoder", "qoder-cn"]);
-const noIsolatedMcp = new Set(["minimax-code", "pi-cli", "trae-cn"]);
+const noIsolatedMcp = new Set(["minimax-code", "pi-cli", "trae", "trae-cn"]);
 const stdioToken = "fixture-stdio-token", remoteToken = "fixture-remote-token", mcpUrl = "https://tools.test/mcp";
 const mcpServers = [
   { name: "fixture-stdio", transport: "stdio", command: "fixture-mcp", args: ["fixture-child"], cwd: "tools", env: { TOKEN: stdioToken } },
@@ -129,6 +130,32 @@ async function checkMcpPlan(name, prepared, cwd) {
   if (name === "kimi") assert.equal(local.cwd, join(cwd, "tools"));
   return file;
 }
+
+test("Trae international offers native skills and interactive launch without opening the distribution gate", async t => {
+  const f = await fixture(t, "trae");
+  const { capabilities } = await f.instance.methods["adapter.info"]({}, chase);
+  assert.equal(capabilities.detect, false);
+  assert.equal(capabilities.launch, false);
+  assert.deepEqual(await f.instance.methods["adapter.discover"]({}, chase), []);
+  const probe = await f.instance.methods["adapter.probe"]({ entryPath: f.options.entryPath }, chase);
+  assert.equal(probe.reason, "TRAE_INTERNATIONAL_DISTRIBUTION_UNVERIFIED");
+  assert.equal(capabilities.skills, true);
+  assert.equal(capabilities.skillInjection, "native-directory");
+  assert.deepEqual(capabilities.supportedModelProtocols, ["openai-chat", "openai-responses", "anthropic-messages"]);
+  assert.equal(capabilities.openTui, true);
+  assert.equal(capabilities.tuiResume, true);
+});
+
+test("both Qoder manifests declare the host-only handover query", async t => {
+  const method = "adapter.gateway.handoverActive";
+  for (const name of ["qoder", "qoder-cn"]) {
+    const f = await fixture(t, name);
+    assert.ok(f.manifest.capabilities[0].methods.includes(method), name);
+    assert.ok(f.plugin.manifest.capabilities[0].methods.includes(method), name);
+    assert.throws(() => f.instance.methods[method]({}, chase), { code: "FORBIDDEN" });
+    assert.equal(f.instance.methods[method]({}, { callerKind: "host", callerId: "host" }), false);
+  }
+});
 
 const dirs = await readdir(adapters, { withFileTypes: true });
 for (const { name } of dirs.filter(entry => entry.isDirectory())) {

@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, readlink, realpath, rm, stat, symlink,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { traeArchiveHomes, withTraeArchiveCopy } from "./archive.js";
+import { traeArchiveHomes, withTraeArchiveCopy } from "@hikoo-ext/cli-vendor-core/trae";
 import { createTraeAdapter, isSupportedTraeHelp, isSupportedTraeVersion, parseTraeVersion, TRAE_TARGET_ID } from "./index.js";
 
 const version = "0.218.0", versionOutput = "traecli 0.218.0\ninstallation: public";

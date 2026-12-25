@@ -7,6 +7,8 @@ import { ensureDir, isPathWithin } from "@hikoo-core/ai-tide-core";
 import { createTuiTempDir, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
 import { PLUGIN_ERROR_REGISTRY } from "./error-registry.js";
 
+export { PLUGIN_ERROR_REGISTRY };
+
 registerErrorRefs(PLUGIN_ERROR_REGISTRY);
 
 

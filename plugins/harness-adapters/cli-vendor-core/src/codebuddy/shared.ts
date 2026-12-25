@@ -4,7 +4,11 @@ import type { HarnessEnvironmentSpec } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv } from "@hikoo-core/ai-tide-core";
 import { commonCliExtraDirs } from "@hikoo-core/ai-tide-core/adapter";
 
-export const CODEBUDDY_TARGET_ID = "codebuddy-cn-cli" as const;
+export type CodebuddyProfile = {
+  targetId: "codebuddy-cli" | "codebuddy-cn-cli";
+  displayName: string;
+  internal: boolean;
+};
 export const DEFAULT_CODEBUDDY_AUTH_ID = "Tencent-Cloud.coding-copilot" as const;
 
 export function codebuddyExtraDirs(): string[] {
@@ -29,13 +33,13 @@ export function nativeCodebuddyAuthDir(): string {
   return join(dataHome, "CodeBuddyExtension", "Data", "Public", "auth");
 }
 
-export function codebuddyEnv(environment?: HarnessEnvironmentSpec): Record<string, string> {
+export function codebuddyEnv(profile: CodebuddyProfile, environment?: HarnessEnvironmentSpec): Record<string, string> {
   const configDir = environment?.env?.CODEBUDDY_CONFIG_DIR ?? environment?.configDir ?? environment?.dataDir;
   const authFilePath = environment?.env?.CODEBUDDY_AUTH_FILE_PATH;
   return buildIsolatedEnv(process.env, {
     ...environment?.env,
+    ...(profile.internal && { CODEBUDDY_INTERNET_ENVIRONMENT: environment?.env?.CODEBUDDY_INTERNET_ENVIRONMENT ?? "internal" }),
     HOME: environment?.homeDir ?? environment?.env?.HOME ?? homedir(),
-    CODEBUDDY_INTERNET_ENVIRONMENT: environment?.env?.CODEBUDDY_INTERNET_ENVIRONMENT ?? "internal",
     ...(configDir ? { CODEBUDDY_CONFIG_DIR: configDir } : {}),
     ...(authFilePath ? { CODEBUDDY_AUTH_FILE_PATH: authFilePath } : {}),
     TMPDIR: environment?.env?.TMPDIR ?? environment?.tempDir,

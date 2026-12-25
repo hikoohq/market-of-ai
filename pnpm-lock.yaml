@@ -449,6 +449,28 @@ importers:
         specifier: ^5.8.3
         version: 5.9.3
 
+  plugins/harness-adapters/cli-vendor-core:
+    dependencies:
+      '@hikoo-core/ai-law-contracts':
+        specifier: link:../../../../vortex-of-ai/packages/ai-law-contracts
+        version: link:../../../../vortex-of-ai/packages/ai-law-contracts
+      '@hikoo-core/ai-tide-core':
+        specifier: link:../../../../vortex-of-ai/packages/ai-tide-core
+        version: link:../../../../vortex-of-ai/packages/ai-tide-core
+      '@hikoo-ext/cli-auth-core':
+        specifier: workspace:*
+        version: link:../cli-auth-core
+      '@hikoo-ext/cli-tui-core':
+        specifier: workspace:*
+        version: link:../cli-tui-core
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
   plugins/harness-adapters/cline-cli:
     dependencies:
       '@hikoo-core/ai-law-contracts':
@@ -482,12 +504,9 @@ importers:
       '@hikoo-core/ai-tide-core':
         specifier: link:../../../../vortex-of-ai/packages/ai-tide-core
         version: link:../../../../vortex-of-ai/packages/ai-tide-core
-      '@hikoo-ext/cli-auth-core':
+      '@hikoo-ext/cli-vendor-core':
         specifier: workspace:*
-        version: link:../cli-auth-core
-      '@hikoo-ext/cli-tui-core':
-        specifier: workspace:*
-        version: link:../cli-tui-core
+        version: link:../cli-vendor-core
     devDependencies:
       '@types/node':
         specifier: ^22.15.0
@@ -507,12 +526,9 @@ importers:
       '@hikoo-core/ai-tide-core':
         specifier: link:../../../../vortex-of-ai/packages/ai-tide-core
         version: link:../../../../vortex-of-ai/packages/ai-tide-core
-      '@hikoo-ext/cli-auth-core':
+      '@hikoo-ext/cli-vendor-core':
         specifier: workspace:*
-        version: link:../cli-auth-core
-      '@hikoo-ext/cli-tui-core':
-        specifier: workspace:*
-        version: link:../cli-tui-core
+        version: link:../cli-vendor-core
     devDependencies:
       '@types/node':
         specifier: ^22.15.0
@@ -908,12 +924,9 @@ importers:
       '@hikoo-core/ai-tide-core':
         specifier: link:../../../../vortex-of-ai/packages/ai-tide-core
         version: link:../../../../vortex-of-ai/packages/ai-tide-core
-      '@hikoo-ext/cli-auth-core':
+      '@hikoo-ext/cli-vendor-core':
         specifier: workspace:*
-        version: link:../cli-auth-core
-      '@hikoo-ext/cli-tui-core':
-        specifier: workspace:*
-        version: link:../cli-tui-core
+        version: link:../cli-vendor-core
     devDependencies:
       '@types/node':
         specifier: ^22.15.0
@@ -933,12 +946,9 @@ importers:
       '@hikoo-core/ai-tide-core':
         specifier: link:../../../../vortex-of-ai/packages/ai-tide-core
         version: link:../../../../vortex-of-ai/packages/ai-tide-core
-      '@hikoo-ext/cli-auth-core':
+      '@hikoo-ext/cli-vendor-core':
         specifier: workspace:*
-        version: link:../cli-auth-core
-      '@hikoo-ext/cli-tui-core':
-        specifier: workspace:*
-        version: link:../cli-tui-core
+        version: link:../cli-vendor-core
     devDependencies:
       '@types/node':
         specifier: ^22.15.0
@@ -983,9 +993,9 @@ importers:
       '@hikoo-core/ai-tide-core':
         specifier: link:../../../../vortex-of-ai/packages/ai-tide-core
         version: link:../../../../vortex-of-ai/packages/ai-tide-core
-      '@hikoo-ext/cli-auth-core':
+      '@hikoo-ext/cli-vendor-core':
         specifier: workspace:*
-        version: link:../cli-auth-core
+        version: link:../cli-vendor-core
     devDependencies:
       '@types/node':
         specifier: ^22.15.0
@@ -1005,9 +1015,9 @@ importers:
       '@hikoo-core/ai-tide-core':
         specifier: link:../../../../vortex-of-ai/packages/ai-tide-core
         version: link:../../../../vortex-of-ai/packages/ai-tide-core
-      '@hikoo-ext/cli-auth-core':
+      '@hikoo-ext/cli-vendor-core':
         specifier: workspace:*
-        version: link:../cli-auth-core
+        version: link:../cli-vendor-core
     devDependencies:
       '@types/node':
         specifier: ^22.15.0

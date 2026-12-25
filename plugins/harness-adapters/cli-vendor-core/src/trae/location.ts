@@ -15,7 +15,7 @@ import {
 import { ensureDir, KeyedSerialQueue, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
 import { linkLoginFile } from "@hikoo-core/ai-tide-core/adapter";
 import { hasTraeRollouts } from "./archive.js";
-import { nativeTraeCliHome, nativeTraeHome, TRAE_TARGET_ID, traeEnv } from "./shared.js";
+import { nativeTraeCliHome, nativeTraeHome, traeEnv, type TraeProfile } from "./shared.js";
 
 const AUTH_RELATIVE_PATHS = [join("cli", "auth.json"), "auth.json"] as const;
 const CREDENTIAL_KEY_RE = /(?:token|api[_-]?key|secret|cookie|session[_-]?id|jwt|credential|password)/i;
@@ -48,13 +48,13 @@ async function hasValidAuthJson(path: string): Promise<boolean> {
   }
 }
 
-export async function traeLocation({
+export async function traeLocation(profile: TraeProfile, {
   installation,
   harnessDir,
   identityProfileDir,
 }: HarnessLocationOptions): Promise<HarnessLocation> {
-  if (!installation || installation.targetId !== TRAE_TARGET_ID) {
-    throw invalidArgument("Expected a Trae CLI installation.");
+  if (!installation || installation.targetId !== profile.targetId) {
+    throw invalidArgument("Expected a " + profile.displayName + " installation.");
   }
   const home = homedir();
   const nativeDir = nativeTraeHome();
@@ -96,7 +96,7 @@ export async function traeLocation({
   };
 }
 
-export async function shareTraeLogin({
+export async function shareTraeLogin(profile: TraeProfile, {
   nativeDir,
   harnessDir,
   identityProfileDir,
@@ -145,9 +145,9 @@ export async function shareTraeLogin({
   }
 
   if (!linked) {
-    throw failedPrecondition("Log in with Trae CLI (`traecli login`) before sharing credentials.", {
+    throw failedPrecondition("Log in with " + profile.displayName + " (`traecli login`) before sharing credentials.", {
       code: "LOGIN_REQUIRED",
-      engineName: "Trae CLI",
+      engineName: profile.displayName,
       shareLogin: true,
       ...(identityProfileDir ? { loginMode: "identity" } : {}),
     });

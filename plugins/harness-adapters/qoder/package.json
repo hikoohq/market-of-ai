@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-qoder",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "AI的密径 · AI Passage — Qoder CLI ACP harness adapter plugin.",
   "license": "Apache-2.0",
   "type": "module",
@@ -15,15 +15,14 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "clean": "node -e \"for (const path of ['dist', 'tsconfig.tsbuildinfo']) require('node:fs').rmSync(path, { recursive: true, force: true })\"",
     "test": "node --test dist/*.test.js",
-    "check:boundaries": "node ./node_modules/@hikoo-core/ai-tide-core/scripts/check-boundaries.mjs --allow-dep @hikoo-ext/cli-auth-core@src/auth.ts --allow-dep @hikoo-ext/cli-tui-core@src/index.ts",
+    "check:boundaries": "node ./node_modules/@hikoo-core/ai-tide-core/scripts/check-boundaries.mjs --allow-dep @hikoo-ext/cli-vendor-core@src/index.ts",
     "pack:release": "pnpm run build && node ./node_modules/@hikoo-core/ai-tide-core/scripts/pack-release.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "@hikoo-ext/cli-tui-core": "workspace:*",
-    "@hikoo-ext/cli-auth-core": "workspace:*",
+    "@hikoo-ext/cli-vendor-core": "workspace:*",
     "@hikoo-core/ai-law-contracts": "link:../../../../vortex-of-ai/packages/ai-law-contracts",
     "@hikoo-core/ai-tide-core": "link:../../../../vortex-of-ai/packages/ai-tide-core"
   },
