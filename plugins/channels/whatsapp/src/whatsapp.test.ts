@@ -1,4 +1,4 @@
-import { ChannelVault } from "@hikoo-ext/channel-shared";
+import { ChannelAccount, ChannelVault } from "@hikoo-ext/channel-shared";
 import { until } from "@hikoo-ext/channel-shared/testing";
 import { EventEmitter } from "node:events";
 import { createCipheriv, createHash, createHmac, hkdfSync } from "node:crypto";
@@ -73,7 +73,8 @@ async function fixture(t: TestContext, opened = (events: WhatsAppEvents) => even
       listCapabilities: () => [], onEvent: () => () => undefined, emitEvent: (topic) => emitted.push(topic),
     },
   };
-  const instance = await createWhatsAppPlugin({ transport: transportOverride ?? transport }).activate(context);
+  const activate = () => createWhatsAppPlugin({ transport: transportOverride ?? transport }).activate(context);
+  let instance = await activate();
   t.after(async () => { await instance.dispose?.(); await rm(home, { recursive: true, force: true }); });
   const call = async <T>(method: string, params: Record<string, unknown> = {}, caller = MAIN) => await instance.methods![method](params, caller) as T;
   await call("channel.accounts.create", { accountId: "default" });
@@ -88,6 +89,8 @@ async function fixture(t: TestContext, opened = (events: WhatsAppEvents) => even
     call, get, assertConnected, account, authDir, sent, inbound, inboundRows, warnings, emitted, configFile: join(home, "channels", "whatsapp.json"),
     link: () => call("channel.auth.action", { action: "startQr" }).then(assertConnected),
     connectAs: (jid: string) => hooks.onConnected(jid),
+    disconnect: (reason: DisconnectReason) => hooks.onDisconnected(reason),
+    reload: async () => { await instance.dispose?.(); instance = await activate(); },
     get vaultKey() { return vault.get(`plugins/${PLUGIN_ID}/default:${AUTH_KEY_SECRET_NAME}`); },
     receive: (jid: string, messageId: string, text: string, fromMe = false) => hooks.onMessage({ chatJid: jid, senderJid: jid, messageId, text, fromMe }),
     failInbound: (error: Error) => { inboundError = error; }, sendHook: (fn?: typeof onSend) => { onSend = fn; },
@@ -188,6 +191,36 @@ test("WhatsApp removes only self routes when self-chat closes, the number change
   assert.deepEqual(await routes(), [PEER]);
   assert.equal(f.emitted.slice(before).filter(topic => topic === PLUGIN_ID + ".bindings.changed").length, 4);
 });
+
+test("WhatsApp remote logout clears the old self route before authentication is lost", async t => {
+  for (const failSave of [false, true]) await t.test(failSave ? "binding write fails and can be retried" : "remote logout survives reload", async t => {
+    let jid = SELF;
+    const f = await fixture(t, events => events.onConnected(jid));
+    await f.link();
+    await f.call("channel.pairing.manage", { action: "addSender", senderId: PEER });
+    const before = f.emitted.length;
+    const routes = async () => (await f.get()).bindings.map(binding => binding.externalChatId);
+    if (failSave) {
+      t.mock.method(ChannelAccount.prototype, "saveConfig", async () => { throw new Error("Fixture binding save failed"); }, { times: 1 });
+    }
+    f.disconnect("loggedOut");
+    if (failSave) {
+      await until(async () => /无法清除/.test((await f.get()).lastError ?? ""));
+      assert.ok(f.vaultKey);
+      assert.deepEqual(await routes(), [SELF, PEER]);
+      await f.call("channel.auth.action", { action: "logout" });
+    } else await until(() => !f.vaultKey);
+
+    assert.deepEqual(await routes(), [PEER]);
+    assert.equal(f.emitted.slice(before).filter(topic => topic === PLUGIN_ID + ".bindings.changed").length, 1);
+    assert.equal(f.vaultKey, undefined);
+    await f.reload();
+    jid = OTHER;
+    await f.call("channel.auth.action", { action: "startQr" });
+    await until(async () => (await f.get()).state === "connected");
+    assert.deepEqual(await routes(), [PEER, OTHER]);
+  });
+});
 test("BaileysTransport caches WA Web version with fallback, and link(qr) awaits QR or surfaces 405/timeout", { timeout: 2_000 }, async (t) => {
   const f = await fixture(t), store = new WhatsAppAuthStore(f.account);
   const seen: unknown[] = [], disconnects: Array<[DisconnectReason, DisconnectDetail | undefined]> = [];
@@ -243,7 +276,10 @@ test("BaileysTransport caches WA Web version with fallback, and link(qr) awaits 
       if (stallConnect) await delay(120, undefined, { signal });
       const close = async () => { closed += 1; await new Promise<void>(() => {}); };
       return { requestPairingCode: async () => "", sendText: async () => "", sendMedia: async () => "", logout: async () => undefined, close };
-    } }, store, { enabled: () => false, changed() {}, connected: async () => undefined, message: async () => undefined }, 40);
+    } }, store, {
+      enabled: () => false, changed() {}, connected: async () => undefined,
+      loggedOut: async () => undefined, message: async () => undefined,
+    }, 40);
     t.after(() => conn.dispose());
     await Promise.all([assert.rejects(conn.link({ kind: "qr" }), /超时/), delay(60)]);
     assert.deepEqual([conn.state, closed, /超时/.test(conn.lastError ?? "")], ["error", stallConnect ? 0 : 1, true]);

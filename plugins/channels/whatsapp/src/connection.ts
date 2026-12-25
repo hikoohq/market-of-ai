@@ -9,6 +9,7 @@ interface ConnectionHooks {
   enabled(): boolean;
   changed(): void;
   connected(jid: string, linking: boolean, signal: AbortSignal): Promise<void>;
+  loggedOut(jid?: string): Promise<void>;
   message(message: WhatsAppMessage, signal: AbortSignal): Promise<void>;
 }
 
@@ -37,6 +38,7 @@ export class WhatsAppConnection {
   private retryMs = INITIAL_RETRY_MS;
   private deliveries = new AbortController();
   private disposed = false;
+  private loggedOutRemotely = false;
 
   constructor(
     private readonly transport: WhatsAppTransport,
@@ -54,10 +56,11 @@ export class WhatsAppConnection {
   restoreAccount(jid?: string) {
     this.linkedJid = jid;
     this.accountJid = jid ? normalizeWhatsAppJid(jid) ?? undefined : undefined;
+    this.loggedOutRemotely = false;
   }
 
   resume(): void {
-    if (this.hooks.enabled() && this.hasLinkedAccount && !this.attempt && !this.retryTimer && !this.disposed) {
+    if (this.hooks.enabled() && this.hasLinkedAccount && !this.loggedOutRemotely && !this.attempt && !this.retryTimer && !this.disposed) {
       this.open();
     }
   }
@@ -90,7 +93,7 @@ export class WhatsAppConnection {
     test: boolean, signal: AbortSignal, use: (session: WhatsAppSession, signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
     signal.throwIfAborted();
-    const attempt = this.attempt ?? (test && this.hasLinkedAccount && !this.hooks.enabled()
+    const attempt = this.attempt ?? (test && this.hasLinkedAccount && !this.loggedOutRemotely && !this.hooks.enabled()
       ? this.open({ temporary: true }) : undefined);
     if (!attempt || (!test && this.state !== "connected"))
       throw unavailable("WhatsApp 尚未连接。", { deliveryUncertain: false });
@@ -207,11 +210,16 @@ export class WhatsAppConnection {
     if (reason === "restricted") {
       this.restoreAccount();
       this.update("error", errorMessage);
-    } else if (reason === "loggedOut" || reason === "invalidAuth") {
+    } else if (reason === "loggedOut") {
+      this.loggedOutRemotely = true;
+      this.update("stopped", errorMessage);
+      const cleanup = this.hooks.loggedOut(this.accountJid).then(() => {
+        this.restoreAccount();
+        this.hooks.changed();
+      }, () => this.update("stopped", "无法清除本机认证状态，请重试登出。"));
+      return Promise.all([closing, cleanup]).then(() => undefined);
+    } else if (reason === "invalidAuth") {
       this.restoreAccount();
-      if (reason === "loggedOut") {
-        void this.auth.clear().catch(() => this.update("stopped", "无法清除本机认证状态，请重试登出。"));
-      }
       this.update("stopped", errorMessage);
     } else if (attempt.temporary) {
       this.update("stopped", "WhatsApp 连接中断，测试消息暂未送达。");

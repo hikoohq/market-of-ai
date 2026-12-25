@@ -3,7 +3,7 @@ import type { ScenarioRef } from "@hikoo-core/ai-law-contracts";
 import { AvatarBadge, Button, formatGroupTemplateModelSummary, marketPin, nextSelectionAfterCatalogRefresh, resolveAvatarSrc, usePaperToast, useUiBridge, useUiEvent, useUiLocale } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketAdoptedCopy, MarketCatalogView, MarketPin, PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
-import { findDiscoverBrowseTarget } from "../market-intent.js";
+import { findDiscoverBrowseTarget, formatMarketHarnessLabel } from "../market-intent.js";
 import { formatGroupLeadFact } from "../market-validation.js";
 import {
   mergeDiscoverCatalog,
@@ -33,20 +33,7 @@ const FOCUS_REFRESH_TTL_MS = 30_000;
 
 const templateDirectory = { identity_template: "identity-templates", secretary_template: "secretary-templates", group_template: "group-templates" } as const;
 
-export function formatMarketHarnessLabel(harnessId: string, en: boolean): string {
-  switch (harnessId) {
-    case "codex-cli":
-      return "Codex CLI";
-    case "claude-code-cli":
-      return "Claude Code CLI";
-    case "antigravity-desktop":
-      return en ? "Antigravity Desktop" : "Antigravity 桌面端";
-    case "opencode-cli":
-      return "OpenCode CLI";
-    default:
-      return harnessId;
-  }
-}
+export { formatMarketHarnessLabel };
 
 export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: boolean) {
   const profile = item.card_profile;

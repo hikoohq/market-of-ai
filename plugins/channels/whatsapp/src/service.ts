@@ -59,6 +59,7 @@ export class WhatsAppService {
       enabled: () => this.config.enabled && this.pendingStops === 0,
       changed: () => this.changed(),
       connected: (jid, linking, signal) => this.confirmConnection(jid, linking, signal),
+      loggedOut: jid => this.configChanges.run(() => this.clearLocalAuth(jid)),
       message: (message, signal) => this.inbound(message, signal),
     });
   }
@@ -161,25 +162,29 @@ export class WhatsAppService {
   logout(): Promise<void> {
     const restored = this.restored;
     this.restored = true;
+    const jid = this.connection.accountJid;
     const closing = this.connection.stop(true);
     return this.configChanges.run(async () => {
-      this.pairing = null;
-      this.receivedIds.clear();
-      this.sentMessageIds.clear();
-      const bindings = this.bindings.without(this.selfId ?? (!restored ? await this.auth.readLinkedAccount() : undefined));
-      let bindingsChanged = false;
       try {
-        if (bindings !== this.config.bindings) {
-          await this.saveConfig({ bindings });
-          bindingsChanged = true;
-        }
-        this.selfId = undefined;
-        await this.auth.clear();
+        await this.clearLocalAuth(jid ?? (!restored && !this.selfId ? await this.auth.readLinkedAccount() : undefined));
       } finally {
         await closing;
-        this.changed(bindingsChanged);
+        this.changed();
       }
     });
+  }
+
+  private async clearLocalAuth(jid?: string): Promise<void> {
+    this.pairing = null;
+    this.receivedIds.clear();
+    this.sentMessageIds.clear();
+    const bindings = this.bindings.without(this.selfId ?? jid);
+    if (bindings !== this.config.bindings) {
+      await this.saveConfig({ bindings });
+      this.changed(true);
+    }
+    this.selfId = undefined;
+    await this.auth.clear();
   }
 
   startPairing(): Promise<PairingSessionState> {

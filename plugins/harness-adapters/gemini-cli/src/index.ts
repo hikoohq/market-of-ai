@@ -228,6 +228,12 @@ export class GeminiCliAdapter implements HarnessAdapter {
     if (file && cached && file.mtimeMs === cached.mtimeMs && file.size === cached.size) return cached.flag;
   }
 
+  private async readCachedAcpFlag(entryPath: string): Promise<GeminiAcpFlag | undefined> {
+    if (this.acpFlags.has(entryPath)) {
+      return this.cachedAcpFlag(entryPath, await stat(entryPath).catch(() => undefined));
+    }
+  }
+
   private async probeAcpFlag(entryPath: string) {
     const file = await stat(entryPath).catch(() => undefined);
     const cached = this.cachedAcpFlag(entryPath, file);
@@ -281,8 +287,7 @@ export class GeminiCliAdapter implements HarnessAdapter {
     const env = geminiEnv(options.environment);
     await ensureDir(join(env.GEMINI_CLI_HOME, ".gemini"));
     const command = resolve(options.entryPath);
-    const file = this.acpFlags.has(command) ? await stat(command).catch(() => undefined) : undefined;
-    const args: string[] = [this.cachedAcpFlag(command, file) ?? "--acp"];
+    const args: string[] = [(await this.readCachedAcpFlag(command)) ?? "--acp"];
     const permission = effectiveSessionPermissionMode(options);
     const mode = { inherit: undefined, "read-only": "plan", edits: "auto_edit", "full-access": "yolo" }[permission];
     if (mode) args.push("--approval-mode", mode);
@@ -357,23 +362,25 @@ export class GeminiCliAdapter implements HarnessAdapter {
     }
   }
 
-  async readHistory(options: HarnessReadHistoryOptions): Promise<HarnessHistoryResult> {
-    const plan = await this.prepareLaunch({
-      entryPath: options.entryPath,
+  private async prepareHistoryLaunch(options: HarnessReadHistoryOptions | HarnessListNativeSessionsOptions,
+    action: "new" | "resume"): Promise<HarnessLaunchPlan> {
+    const entryPath = resolve(options.entryPath);
+    if (!await this.readCachedAcpFlag(entryPath)) await this.probeAcpFlag(entryPath);
+    return this.prepareLaunch({
+      entryPath,
       cwd: options.cwd ?? homedir(),
-      action: "resume",
+      action,
       environment: options.environment,
     });
+  }
+
+  async readHistory(options: HarnessReadHistoryOptions): Promise<HarnessHistoryResult> {
+    const plan = await this.prepareHistoryLaunch(options, "resume");
     return readAcpHistory(plan, { ...options, label: this.displayName });
   }
 
   async listNativeSessions(options: HarnessListNativeSessionsOptions): Promise<HarnessNativeSessionSummary[]> {
-    const plan = await this.prepareLaunch({
-      entryPath: options.entryPath,
-      cwd: options.cwd ?? homedir(),
-      action: "new",
-      environment: options.environment,
-    });
+    const plan = await this.prepareHistoryLaunch(options, "new");
     return listAcpNativeSessions(plan, {
       ...options,
       label: this.displayName,

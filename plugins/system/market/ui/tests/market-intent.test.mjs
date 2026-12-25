@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { i18n } from "@hikoo-core/ai-weaver-ui";
-import { findDiscoverBrowseTarget, marketHashFocus, readBrowseFocus, readInstalledFocus, readMarketIntent } from "../src/market-intent.ts";
+import {
+  findDiscoverBrowseTarget,
+  formatMarketHarnessLabel,
+  marketHashFocus,
+  readBrowseFocus,
+  readInstalledFocus,
+  readMarketIntent,
+} from "../src/market-intent.ts";
 import { marketFilters, filterMarketItems, marketPin } from "../src/market-model.ts";
 
 const pin = { id: "group-templates/solo-assistant-studio", version: "1.0.0", commit: "fd254a04ec9ed90aac806a6300038544fb2b52ed" };
@@ -114,8 +120,9 @@ test("V18-57: readMarketIntent errors and MarketBrowsePanel harness labels local
     assert.ok(zhMissing && "error" in zhMissing);
     assert.match(zhMissing.error, /安装链接缺少 version/);
 
-    const browseSrc = readFileSync(new URL("../src/components/MarketBrowsePanel.tsx", import.meta.url), "utf8");
-    assert.match(browseSrc, /en \? "Antigravity Desktop" : "Antigravity 桌面端"/);
+    assert.equal(formatMarketHarnessLabel("antigravity-desktop", true), "Antigravity Desktop");
+    assert.equal(formatMarketHarnessLabel("antigravity-desktop", false), "Antigravity 桌面端");
+    assert.equal(formatMarketHarnessLabel("codex-cli", true), "Codex CLI");
   } finally {
     i18n.set(prev);
   }

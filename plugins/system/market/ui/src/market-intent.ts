@@ -112,3 +112,18 @@ export function readMarketIntent(focus: MarketFocus | null, locale?: string): Ma
   }
   return { key, pin: { id: itemId, version: intentVersion, commit: intentCommit.toLowerCase() }, ...returnMeta };
 }
+
+export function formatMarketHarnessLabel(harnessId: string, en: boolean): string {
+  switch (harnessId) {
+    case "codex-cli":
+      return "Codex CLI";
+    case "claude-code-cli":
+      return "Claude Code CLI";
+    case "antigravity-desktop":
+      return en ? "Antigravity Desktop" : "Antigravity 桌面端";
+    case "opencode-cli":
+      return "OpenCode CLI";
+    default:
+      return harnessId;
+  }
+}

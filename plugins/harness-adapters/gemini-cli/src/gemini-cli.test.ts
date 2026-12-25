@@ -35,6 +35,42 @@ test("Gemini launches old and new executables with the flags they advertise and 
   assert.equal(await readFile(calls, "utf8"), "--version\n--help\n--version\n--help\n");
 });
 
+test("cold Gemini history and session listing use the installed binary's ACP flag", async t => {
+  for (const [version, flag] of [["0.21.0", "--experimental-acp"], ["0.72.1", "--acp"]]) {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "gemini-history-")));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const entryPath = join(root, "gemini.mjs"), log = join(root, "calls.jsonl");
+    const coreUrl = import.meta.resolve("@hikoo-core/ai-tide-core");
+    const acpHelperUrl = new URL("../../test/acp.mjs", import.meta.url).href;
+    const sessionId = "history-session";
+    await writeFile(entryPath, `#!${process.execPath}
+import { appendFileSync } from "node:fs";
+import { serveAcp } from ${JSON.stringify(acpHelperUrl)};
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
+const flag = ${JSON.stringify(flag)};
+if (!args.includes("--help") && !args.includes(flag)) {
+  console.error("Unexpected ACP flag");
+  process.exit(2);
+}
+const { on, replay } = await serveAcp(${JSON.stringify(coreUrl)}, {
+  version: ${JSON.stringify(version)}, help: "Usage: gemini [options] " + flag, capabilities: { list: {} },
+});
+on("list", () => ({ sessions: [{ sessionId: ${JSON.stringify(sessionId)}, cwd: ${JSON.stringify(root)} }] }));
+on("load", ({ sessionId }) => { replay(sessionId, "Restored reply"); return {}; });
+`, { mode: 0o700 });
+    const options = { entryPath, cwd: root, environment: { homeDir: root } };
+    const listing = createGeminiCliAdapter();
+    assert.deepEqual((await listing.listNativeSessions(options)).map(row => row.nativeSessionId), [sessionId]);
+    assert.deepEqual((await listing.listNativeSessions(options)).map(row => row.nativeSessionId), [sessionId]);
+    const history = await createGeminiCliAdapter().readHistory({ ...options, nativeSessionId: sessionId });
+    assert.deepEqual(history.messages.map(row => row.role), ["user", "assistant"]);
+    assert.deepEqual(history.messages.at(-1)?.parts, [{ type: "text", text: "Restored reply" }]);
+    assert.deepEqual((await readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line)),
+      [["--help"], [flag], [flag], ["--help"], [flag]]);
+  }
+});
+
 test("gemini-cli version/help parser excludes agy/antigravity and accepts @google/gemini-cli", () => {
   assert.equal(parseGeminiCliVersion("0.72.1\n"), "0.72.1");
   assert.equal(parseGeminiCliVersion("gemini 0.34.0-preview.1"), "0.34.0-preview.1");

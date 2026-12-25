@@ -184,6 +184,72 @@ test("WeChat prunes the old self binding on self-chat disable, rescan and logout
   assert.deepEqual(f.sent, []);
 });
 
+test("WeChat retries a number change after binding write failures and a cancelled scan", async t => {
+  const f = await fixture(t), nextOwner = "replacement@im.wechat";
+  const routes = async () => (await f.get()).bindings.map(binding => binding.externalChatId);
+  const scan = (action: "startQr" | "cancelQr") => f.rpc("channel.auth.action", { action });
+  const failConfirmation = async () => {
+    await scan("startQr");
+    await until(async () => (await f.get()).authFlow?.reason === "confirmation_failed");
+  };
+  await f.login();
+  await f.rpc("channel.pairing.manage", { action: "addSender", senderId: PEER });
+  f.updates.push({ sessionExpired: true });
+  await until(async () => (await f.get()).authFlow?.reason === "session_expired");
+  f.qr.ownerUserId = nextOwner;
+  t.mock.method(ChannelAccount.prototype, "saveConfig", async () => { throw new Error("Fixture old binding write failed"); }, { times: 1 });
+  await failConfirmation();
+  assert.deepEqual(await routes(), [OWNER, PEER]);
+  assert.equal(f.vault.size, 2);
+
+  f.qr.status = "wait";
+  await scan("startQr");
+  await until(async () => (await f.get()).actions?.includes("cancelQr"));
+  await scan("cancelQr");
+  assert.deepEqual(await routes(), [OWNER, PEER]);
+  f.qr.status = "confirmed";
+  const save = ChannelAccount.prototype.saveConfig;
+  let failedAdd = false;
+  const failAdd = t.mock.method(ChannelAccount.prototype, "saveConfig",
+    async function (this: ChannelAccount<WeChatConfig>, config: WeChatConfig, signal?: AbortSignal) {
+      if (config.bindings.some(binding => binding.externalChatId === nextOwner)) {
+        failedAdd = true;
+        throw new Error("Fixture new binding write failed");
+      }
+      return save.call(this, config, signal);
+    });
+  await failConfirmation();
+  assert.equal(failedAdd, true);
+  assert.deepEqual(await routes(), [PEER]);
+  assert.equal(f.vault.size, 0);
+  failAdd.mock.restore();
+
+  await f.reload();
+  await f.login();
+  assert.deepEqual(await routes(), [PEER, nextOwner]);
+});
+
+test("WeChat marks an attachment rejected before upload as definitely unsent", async t => {
+  const f = await fixture(t), requests: string[] = [];
+  const http = new HttpWeChatTransport(async url => {
+    const path = new URL(url).pathname;
+    requests.push(path);
+    if (path.endsWith("/sendmessage")) return Response.json({ ret: 0, message_id: "text-delivered" });
+    assert.fail("The rejected attachment must not start an upload");
+  });
+  t.mock.method(f.transport, "sendMessage", http.sendMessage.bind(http));
+  await f.login();
+  await f.feed({ getUpdatesBuf: "context", messages: [message("wake", "Context")] });
+  const attachments = [{ kind: "audio", mimeType: "audio/mpeg", transcript: "Transcript only" }];
+  const send = (text: string) => f.rpc("channel.deliver", { externalChatId: OWNER, text, attachments });
+  await assert.rejects(send(""), { code: "INVALID_ARGUMENT", details: { deliveryUncertain: false } });
+  assert.deepEqual(requests, []);
+  await assert.rejects(send("Text first"), {
+    code: "INVALID_ARGUMENT", details: { deliveryUncertain: false, deliveredExternalMessageIds: ["text-delivered"] },
+  });
+  assert.equal(requests.length, 1);
+});
+
 test("QR cancellation discards a pending login and reports an already saved login", { timeout: 6000 }, async (t) => {
   const f = await fixture(t);
   let saving!: () => void, releaseSave!: () => void;

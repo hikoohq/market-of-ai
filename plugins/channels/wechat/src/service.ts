@@ -269,11 +269,18 @@ export class WeChatService {
     return this.changes.run(async () => {
       signal.throwIfAborted();
       const oldSelf = this.sessions.current?.ownerUserId;
-      await this.sessions.saveLogin(login, signal);
       const { ownerUserId } = login;
       const selfChat = this.config.selfChatEnabled;
-      const retained = oldSelf !== ownerUserId || !selfChat ? this.bindings.without(oldSelf) : this.config.bindings;
-      const bindings = this.bindings.withDefault(selfChat ? ownerUserId : undefined, retained);
+      if (oldSelf !== ownerUserId || !selfChat) {
+        const retained = this.bindings.without(oldSelf);
+        if (retained !== this.config.bindings) {
+          await this.saveConfig({ bindings: retained }, signal);
+          this.changed(true);
+        }
+      }
+      signal.throwIfAborted();
+      await this.sessions.saveLogin(login, signal);
+      const bindings = this.bindings.withDefault(selfChat ? ownerUserId : undefined);
       const bindingsChanged = bindings !== this.config.bindings;
       try {
         signal.throwIfAborted();
