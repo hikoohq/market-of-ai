@@ -611,3 +611,26 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.market-card-composition--with-overflow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.market-card-composition-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.market-card-composition-overflow {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--sp-ink-2);
+  font-variant-numeric: tabular-nums;
+}

@@ -283,7 +283,7 @@ test('market catalog projects template avatars and only secretary templates inhe
     await jsonFile(group.id + '/manifest.json', group);
     const covered = group.id.endsWith('/with-cover');
     const members = [{ id: 'lead', name: 'Lead', identity: 'neko' }, ...(covered
-      ? [' hint-a ', 'hint-b', 'hint-a', 'hint-c', 'hint-d'].map((model, index) =>
+      ? [' Hint-A ', 'hint-b', 'hint-a', 'LOCKED-MODEL', 'hint-c', 'hint-d'].map((model, index) =>
         ({ id: 'seat-' + index, name: 'Seat', identity: identityId, identityHint: { model } })) : [])];
     await jsonFile(group.id + '/group.json', { name: group.name, leadMemberId: 'lead', members, ...(covered ? { avatar: cover } : {}) });
   }
@@ -327,7 +327,7 @@ test('market catalog projects template avatars and only secretary templates inhe
   const bareGroup = view.items.find(row => row.id === 'group-templates/without-cover')?.card_profile;
   assert.equal(coveredGroup?.kind, 'group_template');
   assert.equal(coveredGroup.avatar, cover);
-  assert.deepEqual(coveredGroup.model_summary, ['locked-model', 'hint-a', 'hint-b', 'hint-c', '+1']);
+  assert.deepEqual(coveredGroup.model_summary, ['locked-model', 'Hint-A', 'hint-b', '+2']);
   assert.equal(bareGroup?.kind, 'group_template');
   assert.equal(Object.hasOwn(bareGroup, 'avatar'), false);
   assert.deepEqual(bareGroup.model_summary, ['locked-model']);

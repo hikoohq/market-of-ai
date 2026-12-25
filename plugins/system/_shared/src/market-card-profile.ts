@@ -74,14 +74,17 @@ export function deriveCardProfile(pkg: VerifiedMarketPackage, lockedModels?: Rea
   const members = doc.members.map(record);
   const leader = members.find(member => member.id === doc.leadMemberId);
   const identities = new Set(members.map(member => text(member.identity)?.replace(/^identity-templates\//, '')).filter(Boolean));
-  const models = [...new Set(members.flatMap(member => {
+  const models = new Map<string, string>();
+  for (const member of members) {
     const identity = text(member.identity);
-    const model = text(record(member.identityHint).model) ??
-      (identity ? lockedModels?.get('identity-templates/' + identity.replace(/^identity-templates\//, '')) : undefined);
-    return model ? [model.trim()] : [];
-  }))];
-  const modelSummary = models.slice(0, 4);
-  if (models.length > modelSummary.length) modelSummary.push('+' + (models.length - modelSummary.length));
+    const model = (text(record(member.identityHint).model) ??
+      (identity ? lockedModels?.get('identity-templates/' + identity.replace(/^identity-templates\//, '')) : undefined))?.trim();
+    if (!model) continue;
+    const key = model.toLowerCase();
+    if (!models.has(key)) models.set(key, model);
+  }
+  const modelSummary = [...models.values()].slice(0, 3);
+  if (models.size > modelSummary.length) modelSummary.push('+' + (models.size - modelSummary.length));
   const avatar = text(doc.avatar);
   return { kind: type, member_count: members.length, lead_name: text(leader?.name), identity_count: identities.size,
     patrol_enabled: record(doc.patrol).enabled === true, ...(avatar ? { avatar } : {}),

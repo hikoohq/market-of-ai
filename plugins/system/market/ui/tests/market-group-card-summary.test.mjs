@@ -72,6 +72,19 @@ describe("MarketBrowsePanel group_template model_summary cards (#100)", () => {
     const enHtml = renderToStaticMarkup(renderDiscoverCardComposition(modernRow, true));
     assert.ok(enHtml.includes("9 roles · Models: Claude Opus / Gemini Pro / GPT-5"));
 
+    // Long model slugs + "+3" overflow keep the "+3" outside the truncated span with full title tooltip (BEAR-7)
+    const overflowRow = {
+      ...modernRow,
+      card_profile: {
+        ...modernRow.card_profile,
+        model_summary: ["deepseek-v4.1-flash", "claude-opus-5-6", "gemini-4-neon", "+3"],
+      },
+    };
+    const overflowZh = renderToStaticMarkup(renderDiscoverCardComposition(overflowRow, false));
+    assert.ok(overflowZh.includes('class="market-card-composition-overflow">+3</span>'));
+    assert.ok(overflowZh.includes('title="9 个岗位 · 模型：deepseek-v4.1-flash / claude-opus-5-6 / gemini-4-neon +3"'));
+    assert.equal(overflowZh.includes("/ +3"), false, "overflow token must not be joined with a trailing slash");
+
     const legacyRow = {
       ...modernRow,
       id: "group-templates/legacy-team",

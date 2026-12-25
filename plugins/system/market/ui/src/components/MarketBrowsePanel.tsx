@@ -67,6 +67,7 @@ export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: bool
   const harness = profile?.kind === "identity_template" ? profile.harness
     : item.type === "identity_template" && typeof item.compat?.target_id === "string" ? item.compat.target_id : undefined;
   let facts: Array<string | undefined> = [];
+  let overflowCount: string | undefined;
   if (profile?.kind === "identity_template") {
     facts = [
       harnessLabels[profile.harness] ?? profile.harness,
@@ -75,10 +76,14 @@ export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: bool
       profile.tool_count > 0 ? (en ? `${profile.tool_count} tools` : `${profile.tool_count} 个工具`) : undefined,
     ];
   } else if (profile?.kind === "group_template") {
-    const modelSummary = formatGroupTemplateModelSummary(
-      (profile as { model_summary?: readonly string[] }).model_summary,
-      en,
-    );
+    const rawModels = ((profile as { model_summary?: readonly string[] }).model_summary ?? [])
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    const last = rawModels[rawModels.length - 1];
+    const hasOverflow = Boolean(last && /^\+\d+$/.test(last));
+    const visibleModels = hasOverflow ? rawModels.slice(0, -1) : rawModels;
+    if (hasOverflow) overflowCount = last;
+    const modelSummary = formatGroupTemplateModelSummary(visibleModels, en);
     const leadFact = !modelSummary ? formatGroupLeadFact(profile.lead_name, en) : undefined;
     facts = [
       en ? `${profile.member_count} roles` : `${profile.member_count} 个岗位`,
@@ -92,6 +97,17 @@ export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: bool
     facts = [item.runtimePlugin.capabilities.slice(0, 3).join(" · ")];
   }
   const line = facts.filter(Boolean).join(" · ");
+  const fullTitle = overflowCount && line ? `${line} ${overflowCount}` : line;
+  const compositionNode = line ? (
+    overflowCount ? (
+      <p className="market-card-composition market-card-composition--with-overflow" title={fullTitle}>
+        <span className="market-card-composition-text">{line}</span>
+        <span className="market-card-composition-overflow">{overflowCount}</span>
+      </p>
+    ) : (
+      <p className="market-card-composition" title={fullTitle}>{line}</p>
+    )
+  ) : null;
   const groupAvatar = profile?.kind === "group_template" && profile.avatar && resolveAvatarSrc(profile.avatar)
     ? profile.avatar
     : undefined;
@@ -99,11 +115,11 @@ export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: bool
     return (
       <div className="market-group-avatar-row">
         <AvatarBadge src={groupAvatar} name={item.name} size="s" tone="gold" />
-        {line && <p className="market-card-composition" title={line}>{line}</p>}
+        {compositionNode}
       </div>
     );
   }
-  return line ? <p className="market-card-composition" title={line}>{line}</p> : null;
+  return compositionNode;
 }
 
 export interface PublishLaunchRequest {

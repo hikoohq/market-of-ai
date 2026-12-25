@@ -101,7 +101,7 @@ async function fixture(t: TestContext) {
     updates.push(update);
     await until(() => cursors.length >= nextPoll);
   };
-  return { rpc, get, login, reload, feed, qr, faults, qrRequests, qrChecks, account, vault, sent, calls, cursors, updates,
+  return { rpc, get, login, reload, feed, qr, faults, qrRequests, qrChecks, account, vault, sent, calls, cursors, updates, transport,
     configFile: join(home, "channels", "wechat.json"), sessionFile: join(account.dataDir, "state.enc.json") };
 }
 
@@ -260,6 +260,50 @@ test("credentials stay in Vault and ciphertext, empty updates do not write, and 
   await assert.rejects(readFile(f.sessionFile), { code: "ENOENT" });
   assert.deepEqual((await f.get()).bindings.map((row) => row.externalChatId), [OWNER]);
 });
+
+for (const origin of ["send", "poll"] as const) {
+  test("expired WeChat login from " + origin + " stays a definite preflight failure until rescanned", async (t) => {
+    const f = await fixture(t);
+    const input = { externalChatId: OWNER, text: "reply" };
+    const deliver = () => f.rpc<ChannelDeliverResponse>("channel.deliver", input);
+    const expired = { code: "FAILED_PRECONDITION", details: { code: "WECHAT_SESSION_EXPIRED", deliveryUncertain: false } };
+    await f.login();
+    await f.feed({ messages: [message("before-expiry", "hello")] });
+    assert.equal((await f.get()).state, "connected");
+    const polls = f.cursors.length;
+    const send = f.transport.sendMessage;
+    const expiredTransport = new HttpWeChatTransport(async () => Response.json({ ret: -14 }));
+    const mocked = t.mock.method(f.transport, "sendMessage", (...args: Parameters<WeChatTransport["sendMessage"]>) =>
+      expiredTransport.sendMessage(...args));
+    if (origin === "poll") {
+      f.updates.push({ sessionExpired: true });
+      await until(async () => (await f.get()).state === "error");
+    } else {
+      await assert.rejects(deliver(), error => {
+        assert.match(String(error), /重新扫码/);
+        const fault = error as { code: string; details: Record<string, unknown> };
+        assert.equal(fault.code, expired.code);
+        assert.deepEqual([fault.details.code, fault.details.deliveryUncertain],
+          [expired.details.code, expired.details.deliveryUncertain]);
+        return true;
+      });
+    }
+    assert.equal((await f.get()).authFlow?.reason, "session_expired");
+    for (let attempt = 0; attempt < 2; attempt++) await assert.rejects(deliver(), expired);
+    assert.equal(mocked.mock.callCount(), origin === "send" ? 1 : 0);
+    mocked.mock.restore();
+    assert.equal(f.transport.sendMessage, send);
+
+    await f.rpc("channel.auth.action", { action: "startQr" });
+    await until(() => f.cursors.length > polls);
+    await f.feed({ messages: [message("after-rescan", "hello again")] });
+    assert.equal((await f.get()).state, "connected");
+    assert.deepEqual(await deliver(), { delivered: true, externalMessageIds: ["out-1"] });
+    f.updates.push({ sessionExpired: true });
+    await until(async () => (await f.get()).state === "error");
+    await assert.rejects(deliver(), expired);
+  });
+}
 
 test("private pairing expires or is consumed once, with no feedback or context from rejected input", async (t) => {
   const f = await fixture(t);

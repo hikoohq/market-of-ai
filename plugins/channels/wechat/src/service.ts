@@ -7,7 +7,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { SerialQueue } from "@hikoo-core/ai-tide-core";
 import type { PluginEventBus } from "@hikoo-core/ai-tide-core/plugin";
-import { DEFAULT_ILINK_BASE_URL, MAIN_APP_PLUGIN_ID, PLUGIN_ID } from "./contract.js";
+import { DEFAULT_ILINK_BASE_URL, MAIN_APP_PLUGIN_ID, PLUGIN_ID, WECHAT_SESSION_EXPIRED_NOTICE } from "./contract.js";
 import { WeChatPolling, WeChatQrLogin } from "./polling.js";
 import { RESCAN_NOTICE, WeChatSessionStore, type WeChatLogin } from "./session-store.js";
 import { redactSecrets, splitText, type WeChatMessage, type WeChatTransport, type WeChatUpdates } from "./transport.js";
@@ -179,9 +179,12 @@ export class WeChatService {
       try {
         await this.withState(() => undefined);
         const beforeSend = () => {
+          if (this.polling.sessionExpired) throw failedPrecondition(WECHAT_SESSION_EXPIRED_NOTICE, {
+            code: "WECHAT_SESSION_EXPIRED", deliveryUncertain: false,
+          });
           signal.throwIfAborted();
           const login = this.sessions.current;
-          if (!login || this.polling.sessionExpired || this.pendingStops) throw failedPrecondition("请先扫码登录微信。");
+          if (!login || this.pendingStops) throw failedPrecondition("请先扫码登录微信。");
           const contextToken = this.sessions.contextToken(externalChatId);
           if (!contextToken) throw failedPrecondition("请先在微信私聊发一条消息激活回推上下文。", {
             code: "WECHAT_CONTEXT_MISSING", deliveryUncertain: false,
