@@ -46,11 +46,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "在项目目录中运行 Claude Code。",
+      "summaryEn": "Run Claude Code from your project directory.",
       "downloadUrl": "https://code.claude.com/docs/en/quickstart",
       "installCommand": "npm install -g @anthropic-ai/claude-code",
       "steps": [
         "使用官方安装方式安装 CLI。",
         "进入项目目录运行 claude，按提示登录。"
+      ],
+      "stepsEn": [
+        "Install the CLI using the official instructions.",
+        "Run claude in your project directory and follow the sign-in prompts."
       ]
     },
     "targetId": "claude-code-cli",

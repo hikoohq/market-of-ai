@@ -46,11 +46,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Antigravity 的官方终端客户端。",
+      "summaryEn": "The official Antigravity terminal client.",
       "downloadUrl": "https://antigravity.google/download/",
       "installCommand": "curl -fsSL https://antigravity.google/cli/install.sh | bash",
       "steps": [
         "按官网选择当前系统的 CLI 安装方式。",
         "运行 agy 并按提示完成账号授权。"
+      ],
+      "stepsEn": [
+        "Follow the official CLI installation instructions for your operating system.",
+        "Run agy and follow the prompts to authorize your account."
       ]
     },
     "targetId": "antigravity-cli",

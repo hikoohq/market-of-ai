@@ -36,10 +36,15 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "TRAE 国际站的桌面工作台。",
+      "summaryEn": "The desktop workspace for the international edition of TRAE.",
       "downloadUrl": "https://www.trae.ai/download",
       "steps": [
         "从下载中心选择 TraeWork 桌面客户端并安装。",
         "启动客户端并使用国际站账号登录，然后重新扫描。"
+      ],
+      "stepsEn": [
+        "Select the TraeWork desktop client in the download center and install it.",
+        "Open TraeWork, sign in with your international account, and scan again in Hikoo."
       ]
     },
     "targetId": "traework-desktop",

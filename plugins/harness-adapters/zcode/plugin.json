@@ -47,10 +47,15 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "ZCode 的官方桌面客户端。",
+      "summaryEn": "The official ZCode desktop client.",
       "downloadUrl": "https://zcode.z.ai/en/docs/install",
       "steps": [
         "在官方安装页按系统和架构下载并安装。",
         "首次打开时完成登录或配置受权模型连接，然后重新扫描。"
+      ],
+      "stepsEn": [
+        "Download the installer for your system and architecture from the official installation page.",
+        "On first launch, sign in or configure an authorized model connection, then scan again in Hikoo."
       ]
     },
     "targetId": "zcode-cli",

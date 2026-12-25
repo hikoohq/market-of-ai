@@ -35,10 +35,15 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Zed 原生桌面编辑器，支持一键唤起、settings.json context_servers MCP 发现与桌面派发。",
+      "summaryEn": "Zed’s native desktop editor supports launching from Hikoo, MCP discovery through context_servers, and receiving tasks.",
       "downloadUrl": "https://zed.dev/download",
       "steps": [
         "从 Zed 官网下载并安装 Zed.app（或 Zed Preview.app）到 /Applications。",
         "启动 Zed 并配置 AI / ACP 外部代理后返回 Hikoo 扫描确认。"
+      ],
+      "stepsEn": [
+        "Download and install Zed or Zed Preview from the official website.",
+        "Open Zed, configure an external AI agent through ACP, and scan again in Hikoo."
       ]
     },
     "targetId": "zed-desktop",

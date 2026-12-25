@@ -43,11 +43,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "开源极简终端编程代理 Pi（@mariozechner/pi-coding-agent），支持原生双向 RPC 与三协议直挂。",
+      "summaryEn": "Pi is a minimal open-source terminal coding agent with native bidirectional RPC and support for three gateway protocols.",
       "downloadUrl": "https://pi.dev/",
       "installCommand": "npm install -g @mariozechner/pi-coding-agent",
       "steps": [
         "先安装 Node.js 20+，然后执行 npm install -g @mariozechner/pi-coding-agent。",
-        "运行 pi 并执行 /login 认证提供商，或直接通过万径通接入三协议网关。"
+        "运行 pi 并执行 /login 认证提供商，或直接接入支持三种协议的网关。"
+      ],
+      "stepsEn": [
+        "Install Node.js 20 or later, then run npm install -g @mariozechner/pi-coding-agent.",
+        "Run pi and use /login to sign in to your provider, or connect to a compatible gateway."
       ]
     },
     "targetId": "pi-cli",

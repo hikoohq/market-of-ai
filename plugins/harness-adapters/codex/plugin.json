@@ -52,11 +52,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "通过 Codex CLI 在本地项目中工作。",
+      "summaryEn": "Use Codex CLI to work on local projects.",
       "downloadUrl": "https://github.com/openai/codex#quickstart",
       "installCommand": "npm install -g @openai/codex",
       "steps": [
         "用官方安装器或 npm 安装 Codex。",
         "运行 codex，按提示登录或配置受权连接。"
+      ],
+      "stepsEn": [
+        "Install Codex with the official installer or npm.",
+        "Run codex and follow the prompts to sign in or configure an authorized connection."
       ]
     },
     "targetId": "codex-cli",

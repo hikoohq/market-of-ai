@@ -45,11 +45,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "CodeBuddy Code 中国站命令行客户端。",
+      "summaryEn": "The command-line client for the China edition of CodeBuddy Code.",
       "downloadUrl": "https://www.codebuddy.cn/docs/cli/installation",
       "installCommand": "npm install -g @tencent-ai/codebuddy-code",
       "steps": [
         "按官网安装 CodeBuddy Code CLI。",
         "运行 codebuddy，选择中国站账号并完成登录。"
+      ],
+      "stepsEn": [
+        "Follow the official instructions to install the CodeBuddy Code CLI.",
+        "Run codebuddy, choose the China edition, and sign in."
       ]
     },
     "targetId": "codebuddy-cn-cli",

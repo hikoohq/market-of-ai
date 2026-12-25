@@ -43,11 +43,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Google 官方开源的 Gemini 终端编程代理。",
+      "summaryEn": "Google’s official open-source terminal coding agent for Gemini.",
       "downloadUrl": "https://github.com/google-gemini/gemini-cli",
       "installCommand": "npm install -g @google/gemini-cli",
       "steps": [
         "先安装 Node.js 20+，然后执行 npm install -g @google/gemini-cli。",
         "运行 gemini 使用 Google 账号登录或配置 GEMINI_API_KEY。"
+      ],
+      "stepsEn": [
+        "Install Node.js 20 or later, then run npm install -g @google/gemini-cli.",
+        "Run gemini and sign in with Google, or set GEMINI_API_KEY."
       ]
     },
     "targetId": "gemini-cli",

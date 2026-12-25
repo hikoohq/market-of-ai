@@ -233,7 +233,7 @@ test("ACP turns the exact third-party warning into a quota update and a failed f
     assert.deepEqual({ home: options.environment.env.HOME.endsWith("/Users/alex"), complete, error, terminal }, {
       home: true, complete: false, error: failed, terminal: [
         { source: "runtime-error", state: "exhausted", checkedAt: "2026-12-22T00:00:00.000Z", resetsAt, message: quotaWarning,
-          bucket: "3p", windows: [{ key: "3p-weekly", label: "3P 7d", bucket: "3p", status: "exhausted", usedPercent: 100, resetsAt }] },
+          bucket: "3p", updatedWindowBucket: "3p", windows: [{ key: "3p-weekly", label: "3P 7d", bucket: "3p", status: "exhausted", usedPercent: 100, resetsAt }] },
         { type: "turn-failed", messageId: "first", nativeSessionId: sessionId, error: failed, turnUsage: usage([1]) },
       ],
     });

@@ -42,11 +42,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "DeepSeek Harness 的 dsh 命令行入口。",
+      "summaryEn": "dsh is the command-line entry point for DeepSeek Harness.",
       "downloadUrl": "https://github.com/deepseek-ai/deepseek-harness#run",
       "installCommand": "npm install -g @deepseek-ai/dsh",
       "steps": [
         "安装 Node.js 和 DeepSeek Harness 的官方 npm 包。",
         "运行 dsh --help 核对安装，按官网配置模型连接。"
+      ],
+      "stepsEn": [
+        "Install Node.js and the official DeepSeek Harness npm package.",
+        "Run dsh --help to check the installation, then follow the official instructions to connect a model."
       ]
     },
     "targetId": "dsh-cli",

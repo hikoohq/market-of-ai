@@ -229,7 +229,7 @@ function thirdPartyQuotaWarning(text: string, servedModel?: string): (HarnessQuo
   const now = Date.now(), reset = new Date(now + durationMs);
   const resetsAt = (reset.getTime() > now ? reset : new Date(now + 60_000)).toISOString();
   return {
-    source: "runtime-error", state: "exhausted", checkedAt: new Date(now).toISOString(), message, bucket: "3p", resetsAt,
+    source: "runtime-error", state: "exhausted", checkedAt: new Date(now).toISOString(), message, bucket: "3p", updatedWindowBucket: "3p", resetsAt,
     ...(servedModel && { servedModel }),
     windows: [{ key: "3p-weekly", label: "3P 7d", bucket: "3p", status: "exhausted", usedPercent: 100, resetsAt }],
   };

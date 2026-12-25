@@ -35,10 +35,15 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Cursor 桌面 IDE，支持一键唤起、原生 MCP/Skills 共享与桌面派发。",
+      "summaryEn": "Cursor’s desktop IDE supports launching sessions from Hikoo, sharing native MCP servers and skills, and sending tasks to the desktop app.",
       "downloadUrl": "https://cursor.com/downloads",
       "steps": [
         "从 Cursor 官网下载并安装 Cursor.app 到 /Applications。",
         "启动 Cursor 并完成账号登录，再返回 Hikoo 扫描确认。"
+      ],
+      "stepsEn": [
+        "Download Cursor from its official website and install the desktop app.",
+        "Open Cursor and sign in, then scan again in Hikoo."
       ]
     },
     "targetId": "cursor-desktop",

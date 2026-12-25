@@ -42,11 +42,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "GitHub 官方 Copilot 终端编程代理，支持 ACP 与自定义 BYOK 网关。",
+      "summaryEn": "GitHub Copilot CLI is a terminal coding agent with ACP and support for gateways using your own API key.",
       "downloadUrl": "https://github.com/github/copilot-cli",
       "installCommand": "npm install -g @github/copilot",
       "steps": [
         "通过 npm install -g @github/copilot 或 brew install copilot-cli 安装。",
-        "运行 copilot login 登录 GitHub 账号，或直接通过万径通 BYOK 网关使用。"
+        "运行 copilot login 登录 GitHub 账号，或直接连接 BYOK 网关。"
+      ],
+      "stepsEn": [
+        "Install with npm install -g @github/copilot or brew install copilot-cli.",
+        "Run copilot login to sign in to GitHub, or connect to a gateway using your own API key."
       ]
     },
     "targetId": "copilot-cli",

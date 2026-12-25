@@ -46,11 +46,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "通过 Grok Build 在终端处理开发任务。",
+      "summaryEn": "Use Grok Build for development tasks from your terminal.",
       "downloadUrl": "https://x.ai/build",
       "installCommand": "curl -fsSL https://x.ai/cli/install.sh | bash",
       "steps": [
         "按官网选择与系统对应的安装方式。",
         "启动 Grok Build 并使用具备访问权限的账号完成登录。"
+      ],
+      "stepsEn": [
+        "Follow the official installation instructions for your operating system.",
+        "Start Grok Build and sign in with an account that has access."
       ]
     },
     "targetId": "grok-cli",
