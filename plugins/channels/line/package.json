@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/channel-line",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "description": "LINE 渠道 · LINE Channel",
   "license": "Apache-2.0",
   "type": "module",

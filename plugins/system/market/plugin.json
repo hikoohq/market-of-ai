@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "hikoo.market",
   "name": "插件与市场 · Plugins & Market",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "kind": "composite",
   "activation": "eager",
   "description": "Plugins & Market distribution, catalog management, local adoption upgrades, and community publication.",

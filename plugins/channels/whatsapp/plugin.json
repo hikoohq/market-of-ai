@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "hikoo.channel-whatsapp",
   "name": "WhatsApp 渠道（非官方）· WhatsApp Channel (Unofficial)",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "kind": "capability",
   "description": "Unofficial: connects through the WhatsApp Web protocol via Baileys, is not affiliated with WhatsApp or Meta, and may get the account banned. External WhatsApp multi-device channel plugin with Vault-wrapped encrypted auth state, private pairing allowlist, and async secretary routing.",
   "platforms": [

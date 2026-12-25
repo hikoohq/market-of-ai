@@ -3,7 +3,7 @@
   "protocolMajor": 1,
   "id": "vortex.adapter.auggie-cli",
   "name": "Auggie CLI Adapter",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Harness adapter plugin for Augment Code CLI (auggie) via ACP stdio.",
   "kind": "harness-adapter",
   "capabilities": [

@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-antigravity",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "description": "AI的密径 · AI Passage — Antigravity Desktop harness adapter plugin (Sidecar + ConversationService + MCP bridge).",
   "license": "Apache-2.0",
   "type": "module",

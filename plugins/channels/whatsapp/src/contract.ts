@@ -18,7 +18,7 @@ export const PLUGIN_MANIFEST = {
   protocolMajor: PLUGIN_PROTOCOL_MAJOR,
   id: PLUGIN_ID,
   name: PLUGIN_NAME,
-  version: "0.3.15",
+  version: "0.3.16",
   kind: "capability",
   description:
     "Unofficial: connects through the WhatsApp Web protocol via Baileys, is not affiliated with WhatsApp or Meta, and may get the account banned. " +

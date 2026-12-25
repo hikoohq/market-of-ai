@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-zcode",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "AI的密径 · AI Passage — ZCode (Desktop / CLI) harness adapter plugin (ZCode Protocol app-server).",
   "license": "Apache-2.0",
   "type": "module",
