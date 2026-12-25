@@ -167,7 +167,7 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
     serialize: work => kit.queue.run('__default__', work),
   });
   const hasTooling = () => Boolean(context.host.listCapabilityProviders?.('tooling').length);
-  if (hasTooling()) defaultSync.start();
+  if (hasTooling()) defaultSync.start(() => catalog.listLocal());
   const autoPoll = new MarketAutoPoll(catalog, context.logger);
   autoPoll.start();
   kit.onDispose(async () => {

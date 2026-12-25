@@ -214,6 +214,14 @@ export class MarketCatalog {
     if (loose && fullCommit.safeParse(loose.trim()).success) return loose.trim();
     return (await git(this.cache, 'for-each-ref', '--format=%(objectname)', accepted)).toString().trim();
   }
+  private async localTip() {
+    try { await access(path.join(this.cache, 'HEAD')); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+    return this.current();
+  }
   private async document(commit: string): Promise<CatalogIndex> {
     const known = this.documents.get(commit);
     if (known) return known;
@@ -300,7 +308,7 @@ export class MarketCatalog {
   async lastRefreshedAtMs(): Promise<number | undefined> {
     const saved = await readJsonFile<{ lastRefreshedAtMs?: number }>(this.refreshState).catch(() => undefined);
     const last = saved?.lastRefreshedAtMs;
-    return typeof last === 'number' && Number.isFinite(last) && last >= 0 ? last : undefined;
+    return typeof last === 'number' && Number.isFinite(last) && last >= 0 && await this.localTip() ? last : undefined;
   }
 
   async refreshRemote(): Promise<void> {
@@ -313,7 +321,15 @@ export class MarketCatalog {
   }
 
   async list(refresh = false, types?: readonly MarketPackageType[]) {
-    const index = await this.snapshot(refresh);
+    return this.listIndex(await this.snapshot(refresh), types);
+  }
+
+  async listLocal() {
+    const tip = await this.localTip();
+    if (tip) return this.listIndex(await this.document(tip));
+  }
+
+  private async listIndex(index: CatalogIndex, types?: readonly MarketPackageType[]) {
     const items = await this.projectItems(index, types);
     return structuredClone({ ...index, items, item_count: items.length,
       releases: index.releases.filter(row => packageId.safeParse(row.id).success),

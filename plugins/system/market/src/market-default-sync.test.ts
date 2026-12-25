@@ -5,6 +5,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { unavailable, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
+import { marketCatalogCacheDir, marketStateDir } from '@hikoo-core/ai-scroll-spec';
 import { verifyCommunityRevocations, writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import {
   currentMarketRepo, fingerprint, hash, localSlug, lockedPin, receiptPath, receiptState, resourceSnapshot,
@@ -502,12 +503,75 @@ async function rpcInstall(instance: Awaited<ReturnType<typeof activate>>, reques
   return await instance.methods['market.install']({ ...request, previewId: preview.previewId }, caller) as MarketInstallResult;
 }
 
+for (const mode of ['poll', 'manual', 'packed'] as const) {
+  const name = mode === 'packed' ? 'startup sync reads a packed accepted ref without a refresh timestamp'
+    : 'cold default sync defers catalog fetch to the ' + mode + ' refresh';
+  test(name, { timeout: 8000 }, async t => {
+    setTestDefaults(t, [browser]);
+    const home = await temporaryHome(t), repo = join(home, 'catalog-source');
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Market fixture', '-c', 'user.email=market@invalid.test',
+      '-c', 'commit.gpgSign=false', ...args], { cwd: repo, stdio: 'pipe' });
+    await mkdir(repo);
+    git('init', '-q');
+    await writeFile(join(repo, 'taxonomy.json'), JSON.stringify(taxonomy));
+    await writeJsonAtomic(join(repo, 'manifest.json'), catalogView([]));
+    git('add', '.');
+    git('commit', '-qm', 'First accepted catalog');
+    const source = process.env.HIKOO_MARKET_REPO;
+    process.env.HIKOO_MARKET_REPO = repo;
+    t.after(() => { if (source === undefined) delete process.env.HIKOO_MARKET_REPO; else process.env.HIKOO_MARKET_REPO = source; });
+
+    if (mode === 'packed') {
+      const initial = new MarketCatalog(home, repo);
+      await initial.refreshRemote();
+      await initial.dispose();
+      git('-C', marketCatalogCacheDir(home), 'pack-refs', '--all');
+      await rm(join(marketStateDir(home), 'catalog-refresh-state.json'));
+      await assert.rejects(readFile(join(marketCatalogCacheDir(home), 'refs/hikoo/market/accepted')), { code: 'ENOENT' });
+    }
+    const fetched = gate();
+    const catalog = MarketCatalog.prototype as unknown as { refresh(): Promise<unknown> };
+    const originalRefresh = catalog.refresh;
+    const fetch = t.mock.method(catalog, 'refresh', async function (this: typeof catalog) {
+      try { return await originalRefresh.call(this); }
+      finally { fetched.release(); }
+    });
+    const runs: Promise<void>[] = [];
+    const sync = MarketDefaultSync.prototype.sync;
+    t.mock.method(MarketDefaultSync.prototype, 'sync', function (this: MarketDefaultSync, options?: Parameters<typeof sync>[0]) {
+      const run = sync.call(this, options);
+      runs.push(run);
+      return run;
+    });
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+    const instance = await activate(t, home, toolingHost(home));
+    t.mock.timers.tick(0);
+    await runs[0];
+    assert.equal(fetch.mock.callCount(), 0);
+    if (mode === 'packed') {
+      assert.equal((await readState(home)).lastRunAt, new Date().toISOString());
+      return;
+    }
+    if (mode === 'manual') {
+      await instance.methods['market.list']({ refresh: true }, caller);
+    } else {
+      t.mock.timers.tick(14_999);
+      assert.equal(fetch.mock.callCount(), 0);
+      t.mock.timers.tick(1);
+    }
+    await fetched.ready;
+    await runs.at(-1);
+    assert.equal(fetch.mock.callCount(), 1);
+  });
+}
+
 test('the activated plugin starts asynchronously, syncs after refresh and clears a tombstone through market.install', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   setTestDefaults(t, [browser]);
   const pkg = release(browser);
   const { home, host, catalog } = await setup(t, [pkg]);
   const list = t.mock.method(MarketCatalog.prototype, 'list', catalog.list);
+  t.mock.method(MarketCatalog.prototype, 'listLocal', function (this: MarketCatalog) { return this.list(false); });
   t.mock.method(MarketCatalog.prototype, 'resolve', catalog.resolve);
   const runs: Promise<void>[] = [];
   const sync = MarketDefaultSync.prototype.sync;
@@ -538,6 +602,7 @@ test('plugin disposal drains an entered install and its seed before reactivation
   const first = release(browser), second = release(desktop);
   const { home, host, catalog } = await setup(t, [first, second]);
   t.mock.method(MarketCatalog.prototype, 'list', catalog.list);
+  t.mock.method(MarketCatalog.prototype, 'listLocal', function (this: MarketCatalog) { return this.list(false); });
   t.mock.method(MarketCatalog.prototype, 'resolve', catalog.resolve);
   const entered = gate(), resume = gate();
   const callCapability = host.callCapability.bind(host);

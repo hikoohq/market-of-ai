@@ -24,6 +24,7 @@ export interface MarketDefaultSyncOptions {
 }
 
 type Catalog = Awaited<ReturnType<MarketCatalog['list']>>;
+type LocalCatalog = () => Promise<Catalog | undefined>;
 
 const BASE_RETRY_DELAY_MS = 30_000;
 const MAX_RETRY_DELAY_MS = 15 * 60_000;
@@ -64,8 +65,8 @@ export class MarketDefaultSync {
     this.serialize = options.serialize ?? (work => work());
   }
 
-  start(): void {
-    if (!this.disposed && this.packages.length && !this.timer && !this.inFlight) this.schedule(0);
+  start(readLocal: LocalCatalog): void {
+    if (!this.disposed && this.packages.length && !this.timer && !this.inFlight) this.schedule(0, readLocal);
   }
 
   onCatalogRefreshed(): void {
@@ -89,11 +90,11 @@ export class MarketDefaultSync {
     }
   }
 
-  sync({ refresh = true }: { refresh?: boolean } = {}): Promise<void> {
+  sync({ refresh = true, readLocal }: { refresh?: boolean; readLocal?: LocalCatalog } = {}): Promise<void> {
     if (this.disposed || !this.packages.length) return Promise.resolve();
     if (this.inFlight) return this.inFlight;
     this.clearTimer();
-    this.inFlight = this.run(refresh).finally(() => {
+    this.inFlight = this.run(readLocal ?? (() => this.catalog.list(refresh))).finally(() => {
       this.inFlight = undefined;
       if (this.rerunAfterCurrent && !this.disposed) {
         this.rerunAfterCurrent = false;
@@ -115,10 +116,10 @@ export class MarketDefaultSync {
     this.timer = undefined;
   }
 
-  private schedule(delay: number) {
+  private schedule(delay: number, readLocal?: LocalCatalog) {
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.sync({ refresh: false });
+      void this.sync({ refresh: false, readLocal });
     }, delay).unref();
   }
 
@@ -160,10 +161,11 @@ export class MarketDefaultSync {
     if (!this.disposed) await this.trackWrite(() => writeJsonAtomic(this.statePath, state));
   }
 
-  private async run(refresh: boolean): Promise<void> {
+  private async run(readCatalog: LocalCatalog): Promise<void> {
     let hasRetryableFailure = false;
     try {
-      const catalog = await this.catalog.list(refresh);
+      const catalog = await readCatalog();
+      if (!catalog) return;
       for (const spec of this.packages) {
         if (this.disposed) break;
         const retry = await this.serialize(async () => {
