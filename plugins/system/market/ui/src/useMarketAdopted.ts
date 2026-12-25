@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MARKET_CATALOG_REFRESHED_EVENT } from "@hikoo-core/ai-law-contracts";
 import { usePaperToast, useUiBridge, useUiEvent } from "@hikoo-core/ai-weaver-ui/react";
 import type { MarketAdoptedView } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "./identity-model.js";
@@ -76,6 +77,14 @@ export function useMarketAdopted() {
   });
 
   useUiEvent("opendata.changed", () => {
+    if (!isVisible()) {
+      dirtyWhileHiddenRef.current = true;
+      return;
+    }
+    void reload(false);
+  });
+
+  useUiEvent(MARKET_CATALOG_REFRESHED_EVENT, () => {
     if (!isVisible()) {
       dirtyWhileHiddenRef.current = true;
       return;

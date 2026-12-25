@@ -20,6 +20,7 @@ export class ZcodeProtocolClient {
       throw unavailable("ZCode app-server did not open its stdio pipes.");
     }
     child.stderr?.resume();
+    child.stdin.on("error", error => this.handleClose(unavailable("Failed to write to ZCode app-server: " + error.message)));
     this.rl = createInterface({ input: child.stdout });
     this.rl.on("line", (line) => this.handleLine(line));
     child.once("error", (err) => this.handleClose(err));
@@ -44,7 +45,9 @@ export class ZcodeProtocolClient {
 
   call<T = unknown>(method: string, params?: Record<string, unknown>, timeoutMs = this.defaultTimeoutMs): Promise<T> {
     if (this.closed || !this.child.stdin?.writable) {
-      return Promise.reject(unavailable("ZCode app-server connection is closed."));
+      const error = unavailable("ZCode app-server connection is closed.");
+      this.handleClose(error);
+      return Promise.reject(error);
     }
     const id = String(++this.seq);
     return new Promise<T>((resolve, reject) => {
@@ -56,13 +59,7 @@ export class ZcodeProtocolClient {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
       const payload = JSON.stringify({ id, method, ...(params !== undefined ? { params } : {}) }) + "\n";
       this.child.stdin!.write(payload, (err) => {
-        if (!err) return;
-        const entry = this.pending.get(id);
-        if (entry) {
-          clearTimeout(entry.timer);
-          this.pending.delete(id);
-          entry.reject(unavailable(`Failed to write to ZCode app-server: ${err.message}`));
-        }
+        if (err) this.handleClose(unavailable("Failed to write to ZCode app-server: " + err.message));
       });
     });
   }
@@ -139,20 +136,26 @@ export class ZcodeProtocolClient {
   }
 }
 
-export async function connectZcodeAppServer(plan: HarnessLaunchPlan, timeoutMs: number): Promise<ZcodeProtocolClient> {
+export async function connectZcodeAppServer(plan: HarnessLaunchPlan, timeoutMs: number, signal?: AbortSignal): Promise<ZcodeProtocolClient> {
+  signal?.throwIfAborted();
   const child = await spawnOwned(plan.command, plan.args, {
     cwd: plan.cwd,
     env: plan.env,
     stdio: ["pipe", "pipe", "pipe"],
   });
   const client = new ZcodeProtocolClient(child, timeoutMs);
+  const abort = () => { void client.stop(); };
+  signal?.addEventListener("abort", abort, { once: true });
   try {
+    signal?.throwIfAborted();
     await client.call("runtime/capabilities", {}, timeoutMs);
   } catch (error) {
     if (!String(error).includes("Method not found")) {
       await client.stop();
       throw error;
     }
+  } finally {
+    signal?.removeEventListener("abort", abort);
   }
   return client;
 }

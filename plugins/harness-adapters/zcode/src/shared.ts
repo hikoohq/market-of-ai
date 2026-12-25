@@ -2,7 +2,7 @@ import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { HarnessEnvironmentSpec } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv } from "@hikoo-core/ai-tide-core";
+import { buildIsolatedEnv, resolveElectronNodeExecPath, resolveMacMainAppExecPath } from "@hikoo-core/ai-tide-core";
 import { commonCliExtraDirs } from "@hikoo-core/ai-tide-core/adapter";
 
 export const ZCODE_TARGET_ID = "zcode-cli" as const;
@@ -52,7 +52,7 @@ export function resolveZcodeBuiltinProviderConfig(entryPath: string): string | u
 export function zcodeCommandAndArgs(entryPath: string, extraArgs: string[]): { command: string; args: string[] } {
   const target = resolveZcodeEntryPath(entryPath);
   if (isZcodeScript(target)) {
-    return { command: process.execPath, args: [target, ...extraArgs] };
+    return { command: resolveElectronNodeExecPath(), args: [target, ...extraArgs] };
   }
   return { command: target, args: extraArgs };
 }
@@ -72,7 +72,8 @@ export function zcodeEnv(entryPath: string, environment?: HarnessEnvironmentSpec
     ZCODE_STORAGE_DIR: storageDir,
     ...(builtinConfig ? { ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: builtinConfig } : {}),
     ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: join(storageDir, "v2", "provider_config.json"),
-    ...(isZcodeScript(target) && process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
+    ...(isZcodeScript(target) && (process.versions.electron || resolveElectronNodeExecPath() !== resolveMacMainAppExecPath())
+      ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
     TMPDIR: environment?.env?.TMPDIR ?? environment?.tempDir,
   });
 }

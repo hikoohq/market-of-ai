@@ -62,6 +62,7 @@ export const PLUGIN_MANIFEST: PluginManifest = {
   name: PLUGIN_NAME,
   version: '0.1.13',
   kind: 'composite',
+  activation: 'eager',
   description: 'Plugins & Market distribution, catalog management, local adoption upgrades, and community publication.',
   privileges: ['market', 'harness', 'avatar'],
   capabilities: [

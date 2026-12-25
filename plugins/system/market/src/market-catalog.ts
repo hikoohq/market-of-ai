@@ -4,9 +4,9 @@ import { constants } from 'node:fs';
 import { access, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
-import { failedPrecondition, isVortexError, unavailable, type NetworkEgressEndpoint } from '@hikoo-core/ai-law-contracts';
-import { marketCatalogCacheDir, marketPackageCacheDir } from '@hikoo-core/ai-scroll-spec';
-import { communityBuildSchema, communityMaterialSchema, communityPublisherSchema, communityRevocationsSchema, communitySpkiSha256, z,
+import { failedPrecondition, isVortexError, unavailable, type NetworkEgressEndpoint, type PluginLogger } from '@hikoo-core/ai-law-contracts';
+import { marketCatalogCacheDir, marketPackageCacheDir, marketStateDir } from '@hikoo-core/ai-scroll-spec';
+import { communityBuildSchema, communityMaterialSchema, communityPublisherSchema, communityRevocationsSchema, communitySpkiSha256, readJsonFile, writeJsonAtomic, z,
   type SignedCommunityRevocations } from '@hikoo-core/ai-tide-core';
 import { systemProxyFor } from '@hikoo-core/ai-tide-core/net';
 import type { MarketCatalogItem, MarketPackageType, MarketPin } from '@hikoo-plugins/system-shared';
@@ -46,10 +46,10 @@ const frameHeader = z.object({ id: z.string(), version: z.string(), commit_sha: 
 const gitMissing = (error: unknown) => isVortexError(error) && error.details?.code === 'GIT_NOT_INSTALLED';
 const missingClt = /^\s*(?:xcrun:\s*error:\s*(?:(?:invalid\s+)?active developer path|missing\s+DEVELOPER_DIR\s+path)|xcode-select:\s*note:\s*no developer tools were found|xcode-select\s+--install\s*$)/im;
 
-async function runGit(dir: string, args: string[], env = process.env): Promise<Buffer> {
+async function runGit(dir: string, args: string[], env = process.env, signal?: AbortSignal): Promise<Buffer> {
   const maxBuffer = args[0] === 'cat-file' && args[1] === 'blob' ? maxPackageBytes : 64 * 1024 ** 2;
   const result = await exec('git', ['--no-replace-objects', '-C', dir, ...args], {
-    encoding: 'buffer', maxBuffer, timeout: 90_000, windowsHide: true,
+    encoding: 'buffer', maxBuffer, timeout: 90_000, windowsHide: true, signal,
     env: { ...env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
   }).catch((error: NodeJS.ErrnoException & { stderr?: Buffer }) => {
     if (error.code === 'ENOENT' || (process.platform === 'darwin' && missingClt.test(String(error.stderr ?? '')))) {
@@ -178,6 +178,8 @@ function verifyPackageFiles(row: CatalogRelease, files: MarketPackageFile[]): Ve
 export class MarketCatalog {
   private readonly cache: string;
   private readonly packageCache: string;
+  private readonly refreshState: string;
+  private readonly lifetime = new AbortController();
   private readonly source: string;
   private readonly documents = new Map<string, CatalogIndex>();
   private readonly projections = new WeakMap<CatalogIndex, Map<string, Promise<CatalogItemWithProfile>>>();
@@ -191,10 +193,12 @@ export class MarketCatalog {
 
   constructor(homeDir: string, source = process.env.HIKOO_MARKET_REPO || official,
     private readonly verifyRevocations?: (value: SignedCommunityRevocations) => Promise<unknown>,
-    private readonly egressEndpoint?: () => Promise<NetworkEgressEndpoint | undefined>) {
+    private readonly egressEndpoint?: () => Promise<NetworkEgressEndpoint | undefined>,
+    private readonly options: { now?: () => number; onRefreshed?: (tip: string) => void; logger?: Pick<PluginLogger, 'warn'> } = {}) {
     requireCatalog(source === official || path.isAbsolute(source), 'HIKOO_MARKET_REPO 必须为只读 Git 检出或 Market 官方地址');
     this.cache = marketCatalogCacheDir(homeDir);
     this.packageCache = marketPackageCacheDir(homeDir);
+    this.refreshState = path.join(marketStateDir(homeDir), 'catalog-refresh-state.json');
     this.source = source;
   }
 
@@ -233,12 +237,14 @@ export class MarketCatalog {
   private async refresh(): Promise<CatalogIndex> {
     const incoming = 'refs/hikoo/market/incoming/' + randomUUID();
     const sourceRef = this.source === official ? 'refs/heads/main' : 'HEAD';
+    const { signal } = this.lifetime;
     try {
       // Fetch into a private ref so simultaneous processes cannot change each other's candidate.
       const env = this.source === official ? await gitProxyEnv(this.source, this.egressEndpoint) : undefined;
       await runGit(this.cache, ['-c', 'gc.auto=0', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
-        '--', this.source, sourceRef + ':' + incoming], env);
+        '--', this.source, sourceRef + ':' + incoming], env, signal);
     } catch (error) {
+      if (signal.aborted) throw signal.reason;
       if (gitMissing(error)) throw error;
       throw unavailable('市场目录拉取失败，请检查网络连接或目录源后重试。', { code: 'MARKET_CATALOG_FETCH_FAILED', userFacing: true });
     }
@@ -246,29 +252,40 @@ export class MarketCatalog {
       const commit = await readGitObject(this.cache, '市场目录提交对象无效', 'rev-parse', '--verify', incoming + '^{commit}');
       const tip = parseCatalogSchema(fullCommit, commit.toString().trim(), '市场目录提交');
       const candidate = await this.document(tip);
+      let changed = false;
       // Compare-and-swap the ref. A competing sync may already have advanced the accepted revision.
       for (;;) {
         const prior = await this.current();
-        if (prior === tip) return candidate;
+        if (prior === tip) break;
         if (prior) checkSuccessor(await this.document(prior), candidate);
         const revocations = this.refs.get(candidate)?.revocations;
         if (revocations) await this.verifyRevocations?.(revocations);
+        signal.throwIfAborted();
         try {
           await git(this.cache, 'update-ref', accepted, tip, prior || emptySha);
           this.documents.clear();
           this.documents.set(tip, candidate);
-          return candidate;
+          changed = true;
+          break;
         } catch (error) {
           if (prior === await this.current()) throw error;
         }
       }
+      if (!signal.aborted) {
+        await writeJsonAtomic(this.refreshState, { lastRefreshedAtMs: (this.options.now ?? Date.now)(), tip })
+          .catch(error => this.options.logger?.warn('市场目录刷新时间未能保存。', { reason: String(error) }));
+        if (changed && !signal.aborted) this.options.onRefreshed?.(tip);
+      }
+      return candidate;
     } finally {
       await git(this.cache, 'update-ref', '-d', incoming);
     }
   }
   private async snapshot(refresh: boolean, useLocal?: (index: CatalogIndex) => boolean): Promise<CatalogIndex> {
+    this.lifetime.signal.throwIfAborted();
     this.initializing ??= this.initialize().finally(() => { this.initializing = undefined; });
     await this.initializing;
+    this.lifetime.signal.throwIfAborted();
     if (!refresh) {
       const tip = await this.current();
       if (tip) {
@@ -276,9 +293,25 @@ export class MarketCatalog {
         if (!useLocal || useLocal(index)) return index;
       }
     }
+    this.lifetime.signal.throwIfAborted();
     if (!this.refreshing) this.refreshing = this.refresh().finally(() => { this.refreshing = undefined; });
     return this.refreshing;
   }
+  async lastRefreshedAtMs(): Promise<number | undefined> {
+    const saved = await readJsonFile<{ lastRefreshedAtMs?: number }>(this.refreshState).catch(() => undefined);
+    const last = saved?.lastRefreshedAtMs;
+    return typeof last === 'number' && Number.isFinite(last) && last >= 0 ? last : undefined;
+  }
+
+  async refreshRemote(): Promise<void> {
+    await this.snapshot(true);
+  }
+
+  async dispose(): Promise<void> {
+    this.lifetime.abort();
+    await this.refreshing?.catch(() => {});
+  }
+
   async list(refresh = false, types?: readonly MarketPackageType[]) {
     const index = await this.snapshot(refresh);
     const items = await this.projectItems(index, types);

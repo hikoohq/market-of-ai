@@ -12,6 +12,7 @@ import {
   formatHarnessInstallName,
   harnessAppBundlePath,
   invalidArgument,
+  isVortexError,
   nameDiscoveredHarnessInstallations,
   notSupported,
   registerErrorRefs,
@@ -34,12 +35,12 @@ import {
   type HarnessTuiPrepareOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { ensureDir, findPathExecutables, isExecutableFile, isPathWithin, quitMacApp, runProcess } from "@hikoo-core/ai-tide-core";
+import { ensureDir, findPathExecutables, isExecutableFile, isPathWithin, quitMacApp, runProcess, SerialQueue } from "@hikoo-core/ai-tide-core";
 import { adapterMethods, checkNativeSessionId, composeTuiCleanups, discoverStandardNativeAssets, effectiveSessionPermissionMode,
   mountHarnessSkills, pageHistory, probeCliVersion, serveHarnessAdapter, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
 import { ZcodeAuthController } from "./auth.js";
 import { prepareZcodeProfile, shareZcodeLogin, zcodeLocation, zcodeLoginStatus } from "./location.js";
-import { connectZcodeAppServer } from "./protocol.js";
+import { connectZcodeAppServer, type ZcodeProtocolClient } from "./protocol.js";
 import { zcodeProtocolMcpServers } from "./mcp.js";
 import { listZcodeModels, prepareZcodeCliConfig, prepareZcodeGatewayConfig, prepareZcodeTuiModelFile, seedZcodeCliConfig } from "./provider.js";
 import { ZcodeSession, zcodeNativeCommands } from "./session.js";
@@ -146,6 +147,17 @@ function selectModel(result: Record<string, unknown> | null, { model, reasoningE
   return { providerId: picked.providerId, modelId: picked.modelId, ...(reasoningLevel && { options: { reasoningLevel } }) };
 }
 
+type HistoryConnection = {
+  key: string;
+  controller: AbortController;
+  connecting: Promise<ZcodeProtocolClient>;
+  client?: ZcodeProtocolClient;
+  inFlight: number;
+  drained?: () => void;
+  idleTimer?: ReturnType<typeof setTimeout>;
+  stopping?: Promise<void>;
+};
+
 export class ZcodeAdapter implements HarnessAdapter {
   readonly cliVersionRange = CLI_VERSION_RANGE;
   readonly targetId = ZCODE_TARGET_ID;
@@ -155,12 +167,15 @@ export class ZcodeAdapter implements HarnessAdapter {
   readonly loginSharing = "link" as const;
 
   private readonly auth = new ZcodeAuthController();
+  private readonly historyQueue = new SerialQueue();
+  private history?: HistoryConnection;
+  private disposed = false;
   resolveLocation = zcodeLocation;
   shareLogin = shareZcodeLogin;
   loginStatus = zcodeLoginStatus;
   readUsage = readZcodeUsage;
 
-  constructor(private readonly runDesktopProcess = runProcess) {}
+  constructor(private readonly runDesktopProcess = runProcess, private readonly historyIdleMs = 15_000) {}
   authStart = (options: Parameters<ZcodeAuthController["start"]>[0]) => this.auth.start(options);
   authCancel = (options: Parameters<ZcodeAuthController["cancel"]>[0]) => this.auth.cancel(options);
   authLogout = (options: Parameters<ZcodeAuthController["logout"]>[0]) => this.auth.logout(options);
@@ -396,11 +411,84 @@ export class ZcodeAdapter implements HarnessAdapter {
     }
   }
 
+  private stopHistory(connection: HistoryConnection): Promise<void> {
+    clearTimeout(connection.idleTimer);
+    connection.controller.abort();
+    return connection.stopping ??= connection.connecting.then(client => client.stop(), () => {});
+  }
+
+  private acquireHistory(plan: HarnessLaunchPlan) {
+    const key = JSON.stringify([
+      plan.command, plan.args, plan.env.HOME, plan.env.ZCODE_STORAGE_DIR, plan.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE,
+    ]);
+    return this.historyQueue.run(async () => {
+      let connection = this.history;
+      if (connection && (connection.key !== key || connection.stopping || connection.client?.isClosed)) {
+        if (connection.inFlight && !connection.stopping && !connection.client?.isClosed) {
+          const draining = connection;
+          await new Promise<void>(resolve => { draining.drained = resolve; });
+        }
+        await this.stopHistory(connection);
+        connection = this.history = undefined;
+      }
+      if (this.disposed) throw unavailable("ZCode history is closed.");
+      const reused = connection !== undefined;
+      if (!connection) {
+        const controller = new AbortController();
+        const opened: HistoryConnection = {
+          key, controller, connecting: connectZcodeAppServer(plan, 12_000, controller.signal), inFlight: 0,
+        };
+        void opened.connecting.then(client => { opened.client = client; }, () => {});
+        connection = this.history = opened;
+      }
+      clearTimeout(connection.idleTimer);
+      connection.idleTimer = undefined;
+      connection.inFlight++;
+      return { connection, reused };
+    });
+  }
+
+  private releaseHistory(connection: HistoryConnection) {
+    if (--connection.inFlight !== 0) return;
+    connection.drained?.();
+    connection.drained = undefined;
+    if (this.disposed || connection.stopping) return;
+    const idleTimer = setTimeout(() => {
+      void this.historyQueue.run(async () => {
+        if (this.history !== connection || connection.idleTimer !== idleTimer || connection.inFlight) return;
+        await this.stopHistory(connection);
+        this.history = undefined;
+      });
+    }, this.historyIdleMs).unref();
+    connection.idleTimer = idleTimer;
+  }
+
+  private async queryHistory<T>(plan: HarnessLaunchPlan, read: (client: ZcodeProtocolClient) => Promise<T>, retry = true): Promise<T> {
+    const { connection, reused } = await this.acquireHistory(plan);
+    let client: ZcodeProtocolClient | undefined;
+    try {
+      client = await connection.connecting;
+      return await read(client);
+    } catch (error) {
+      const disconnected = client?.isClosed || (isVortexError(error) && error.code === "TIMEOUT");
+      if (!client || disconnected) void this.stopHistory(connection);
+      if (!client || !disconnected || !reused || !retry || this.disposed) throw error;
+    } finally {
+      this.releaseHistory(connection);
+    }
+    return this.queryHistory(plan, read, false);
+  }
+
+  async dispose() {
+    this.disposed = true;
+    if (this.history) await this.stopHistory(this.history);
+    await this.historyQueue.run(async () => { this.history = undefined; });
+  }
+
   async listNativeSessions(options: HarnessListNativeSessionsOptions): Promise<HarnessNativeSessionSummary[]> {
     const cwd = resolve(options.cwd ?? homedir());
     const plan = await this.prepareLaunch({ ...options, cwd, action: "new" });
-    const client = await connectZcodeAppServer(plan, 12_000);
-    try {
+    return this.queryHistory(plan, async client => {
       const res = asRecord(await client.call("session/list", {
         ...(options.cwd ? { workspace: { workspacePath: cwd, workspaceKey: cwd } } : {}),
         ...(options.limit ? { limit: options.limit } : {}),
@@ -417,16 +505,13 @@ export class ZcodeAdapter implements HarnessAdapter {
           cwd: asString(asRecord(rec?.workspace)?.workspacePath) ?? asString(rec?.directory) ?? undefined,
         }];
       });
-    } finally {
-      await client.stop();
-    }
+    });
   }
 
   async readHistory(options: HarnessReadHistoryOptions) {
     const cwd = resolve(options.cwd ?? homedir());
     const plan = await this.prepareLaunch({ ...options, cwd, action: "resume" });
-    const client = await connectZcodeAppServer(plan, 12_000);
-    try {
+    return this.queryHistory(plan, async client => {
       await client.call("session/resume", {
         sessionId: options.nativeSessionId,
         workspace: { workspacePath: cwd, workspaceKey: cwd },
@@ -436,9 +521,7 @@ export class ZcodeAdapter implements HarnessAdapter {
         ...(options.limit ? { limit: options.limit } : {}),
       }));
       return pageHistory(mapZcodeMessages(Array.isArray(res?.messages) ? res.messages : []), options);
-    } finally {
-      await client.stop();
-    }
+    });
   }
 }
 
@@ -469,7 +552,12 @@ export const zcodeAdapterPlugin: PluginModule = {
     ],
   },
   activate(context) {
-    return serveHarnessAdapter(createZcodeAdapter(), context);
+    const adapter = createZcodeAdapter();
+    const instance = serveHarnessAdapter(adapter, context);
+    return { ...instance, async dispose() {
+      try { await adapter.dispose(); }
+      finally { await instance.dispose?.(); }
+    } };
   },
 };
 

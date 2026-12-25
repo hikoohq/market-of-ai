@@ -1,4 +1,4 @@
-import { isValidPluginId, registerErrorRefs, type NetworkEgressEndpoint, type PluginModule } from '@hikoo-core/ai-law-contracts';
+import { isValidPluginId, MARKET_CATALOG_REFRESHED_EVENT, registerErrorRefs, type NetworkEgressEndpoint, type PluginModule } from '@hikoo-core/ai-law-contracts';
 import { resolveHikooHome } from '@hikoo-core/ai-scroll-spec';
 import { communityPinSchema, nonEmptyStringSchema, hikooIdSchema, z } from '@hikoo-core/ai-tide-core';
 import { definePlugin, rpcMethod } from '@hikoo-core/ai-tide-core/plugin';
@@ -17,6 +17,7 @@ import {
 } from '@hikoo-plugins/system-shared';
 import { PLUGIN_ERROR_REGISTRY } from './error-registry.js';
 import { MarketAuthorRevision } from './market-author-revision.js';
+import { MarketAutoPoll } from './market-auto-poll.js';
 import { MarketCatalog } from './market-catalog.js';
 import { MarketDefaultSync } from './market-default-sync.js';
 import { MarketFieldContribution } from './market-field-contribution.js';
@@ -150,8 +151,16 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
     context.host.callCapability<T>('hikoo.core', method, params, { pluginId: 'vortex.core' });
   const templateOrigin = async () => (await core<PublicationAccount>('platform.account.status', {})).origin;
 
+  let announcedTip: string | undefined;
   const catalog = new MarketCatalog(home, undefined, revocations => marketHost(context.host, 'revocations.sync', revocations),
-    () => core<NetworkEgressEndpoint>('network.egress.endpoint', {}));
+    () => core<NetworkEgressEndpoint>('network.egress.endpoint', {}), {
+      logger: context.logger,
+      onRefreshed(tip) {
+        announcedTip = tip;
+        if (hasTooling()) defaultSync.onCatalogRefreshed();
+        context.host.emitEvent(MARKET_CATALOG_REFRESHED_EVENT, { tip });
+      },
+    });
   const market = new MarketInstaller(home, catalog, context.host);
   const defaultSync = new MarketDefaultSync(home, catalog, market, context.host, {
     logger: context.logger,
@@ -159,7 +168,12 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
   });
   const hasTooling = () => Boolean(context.host.listCapabilityProviders?.('tooling').length);
   if (hasTooling()) defaultSync.start();
-  kit.onDispose(() => defaultSync.dispose());
+  const autoPoll = new MarketAutoPoll(catalog, context.logger);
+  autoPoll.start();
+  kit.onDispose(async () => {
+    autoPoll.dispose();
+    await Promise.all([defaultSync.dispose(), catalog.dispose()]);
+  });
   const skills = new MarketSkills(home, catalog, context.host);
   const publication = new MarketSkillPublication(home, context.host);
   const openedSkill = new MarketPublication<PublicationDraft>(home, context.host, 'opened-skill-review.json', () => ({}));
@@ -212,8 +226,9 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
       'market.list': rpcMethod({
         access: marketReadAccess, input: z.strictObject({ refresh: z.boolean().optional(), types: z.array(z.enum(packageTypes)).optional() }).optional(),
         handler: async (params, caller) => {
+          const before = announcedTip;
           const result = await market.list(params?.refresh, caller?.marketCaller, params?.types);
-          if (params?.refresh && hasTooling()) defaultSync.onCatalogRefreshed();
+          if (params?.refresh && before === announcedTip && hasTooling()) defaultSync.onCatalogRefreshed();
           return result;
         },
       }),

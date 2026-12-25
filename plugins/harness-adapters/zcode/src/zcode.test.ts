@@ -4,8 +4,9 @@ import { createRequire, syncBuiltinESMExports } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import type { HarnessTurnEvent } from "@hikoo-core/ai-law-contracts";
-import type { runProcess } from "@hikoo-core/ai-tide-core";
+import { isProcessAlive, type runProcess } from "@hikoo-core/ai-tide-core";
 import { commonCliExtraDirs } from "@hikoo-core/ai-tide-core/adapter";
 import { createZcodeAdapter, isSupportedZcodeVersion, parseZcodeVersion, ZcodeAdapter, ZCODE_TARGET_ID } from "./index.js";
 import { zcodeProtocolMcpServers } from "./mcp.js";
@@ -22,6 +23,58 @@ test("ZCode uses the common CLI directories", () => {
   const dirs = zcodeExtraDirs();
   assert.deepEqual(dirs, commonCliExtraDirs());
   if (process.platform !== "win32") assert.ok(dirs.includes(join(homedir(), ".npm-global", "bin")));
+});
+
+test("ZCode reuses history workers, recovers from a hot exit and isolates storage", { timeout: 10_000 }, async t => {
+  const root = await realpath(await temporary(t));
+  const entryPath = join(root, "history-server.cjs"), attempts = join(root, "history-workers.jsonl");
+  const crash = join(root, "crashed");
+  await writeFile(entryPath, [
+    'const { appendFileSync, existsSync, writeFileSync } = require("node:fs");',
+    'const { createInterface } = require("node:readline");',
+    'const storage = process.env.ZCODE_STORAGE_DIR;',
+    'appendFileSync(' + JSON.stringify(attempts) + ', JSON.stringify({ pid: process.pid, storage }) + "\\n");',
+    'createInterface({ input: process.stdin }).on("line", line => {',
+    '  const { id, method, params } = JSON.parse(line);',
+    '  if (method === "session/messages" && params.sessionId === "crash-once" && !existsSync(' + JSON.stringify(crash) + ')) {',
+    '    writeFileSync(' + JSON.stringify(crash) + ', "1"); process.exit(1);',
+    '  }',
+    '  const result = method === "session/list" ? { sessions: [{ id: "existing", title: storage }] }',
+    '    : method === "session/messages" ? { messages: [] } : {};',
+    '  console.log(JSON.stringify({ id, result }));',
+    '});',
+  ].join("\n"));
+  const workers = async () => (await readFile(attempts, "utf8")).trim().split("\n")
+    .map(row => JSON.parse(row) as { pid: number; storage: string });
+  const options = (name: string) => ({
+    entryPath, cwd: root, environment: { homeDir: root, env: { ZCODE_STORAGE_DIR: join(root, name) } },
+  });
+  const adapter = new ZcodeAdapter();
+  t.after(() => adapter.dispose());
+  await Promise.all([
+    adapter.listNativeSessions(options("account-a")),
+    adapter.listNativeSessions(options("account-a")),
+    adapter.readHistory({ ...options("account-a"), nativeSessionId: "existing" }),
+  ]);
+  assert.equal((await workers()).length, 1);
+
+  await adapter.readHistory({ ...options("account-a"), nativeSessionId: "crash-once" });
+  const afterCrash = await workers();
+  assert.equal(afterCrash.length, 2);
+  assert.equal(isProcessAlive(afterCrash[0].pid), false);
+  assert.deepEqual((await adapter.listNativeSessions(options("account-b"))).map(session => session.title), [join(root, "account-b")]);
+  assert.deepEqual((await workers()).map(worker => worker.storage), ["account-a", "account-a", "account-b"].map(name => join(root, name)));
+  assert.equal(isProcessAlive(afterCrash[1].pid), false);
+  await adapter.dispose();
+  assert.equal((await workers()).filter(worker => isProcessAlive(worker.pid)).length, 0);
+  await assert.rejects(adapter.listNativeSessions(options("account-b")), { code: "UNAVAILABLE" });
+
+  const idle = new ZcodeAdapter(undefined, 35);
+  t.after(() => idle.dispose());
+  await idle.listNativeSessions(options("account-b"));
+  const idlePid = (await workers()).at(-1)!.pid;
+  for (let attempt = 0; attempt < 100 && isProcessAlive(idlePid); attempt++) await delay(20);
+  assert.equal(isProcessAlive(idlePid), false);
 });
 
 test("ZCode lists configured model variants without exposing gateway or provider credentials", async t => {

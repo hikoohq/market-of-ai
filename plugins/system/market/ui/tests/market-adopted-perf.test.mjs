@@ -153,6 +153,7 @@ async function loadMarketPerfHarness() {
     stdin: {
       contents:
         'export { __reset, __beginRender, __flushEffects } from "react";\n' +
+        'export { MARKET_CATALOG_REFRESHED_EVENT } from "@hikoo-core/ai-law-contracts";\n' +
         'export { __setBridge, __getBrowsePanelProps, __clearState, __emitEvent } from "@hikoo-core/ai-weaver-ui/react";\n' +
         'export { useMarketAdopted } from "./useMarketAdopted.ts";\n' +
         'export { MarketHubApp } from "./MarketHubApp.tsx";\n' +
@@ -307,6 +308,28 @@ describe("Items 7 & 8: market-of-ai MarketHubApp single initial adopted load and
       mod.__emitEvent("shell.visibility", { visible: true });
       await new Promise((r) => setTimeout(r, 0));
       assert.equal(calls.filter((c) => c.method === "market.adopted.list").length, 1);
+      calls.length = 0;
+
+      // 5. Item 6: MARKET_CATALOG_REFRESHED_EVENT reloads immediately (refresh:false) when visible,
+      //    and hibernates + coalesces into 1 reload(false) when hidden!
+      fakeDocument.hidden = false;
+      for (const fn of docListeners.get("visibilitychange") ?? []) fn();
+      mod.__emitEvent(mod.MARKET_CATALOG_REFRESHED_EVENT, { refreshedAt: "2026-12-25T10:00:00Z", itemCount: 42 });
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(calls.length, 1);
+      assert.deepEqual(calls[0], { method: "market.adopted.list", params: { refresh: false } });
+      calls.length = 0;
+
+      mod.__emitEvent("shell.visibility", { visible: false });
+      mod.__emitEvent(mod.MARKET_CATALOG_REFRESHED_EVENT, { refreshedAt: "2026-12-25T14:00:00Z", itemCount: 43 });
+      mod.__emitEvent(mod.MARKET_CATALOG_REFRESHED_EVENT, { refreshedAt: "2026-12-25T18:00:00Z", itemCount: 44 });
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(calls.length, 0);
+
+      mod.__emitEvent("shell.visibility", { visible: true });
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(calls.length, 1);
+      assert.deepEqual(calls[0], { method: "market.adopted.list", params: { refresh: false } });
     } finally {
       mod.__reset();
       mod.__clearState();
