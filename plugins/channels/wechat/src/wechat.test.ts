@@ -130,6 +130,60 @@ test("QR login starts polling and reload respects a manual stop", async (t) => {
   assert.equal(f.cursors.length, polls);
 });
 
+test("an empty reconnect keeps a missing chat context and rejects unauthorized routes first", async t => {
+  const f = await fixture(t), poll = f.transport.getUpdates;
+  let disconnect = false;
+  t.mock.method(f.transport, "getUpdates", async (...args: Parameters<WeChatTransport["getUpdates"]>) => {
+    if (disconnect) {
+      disconnect = false;
+      throw unavailable("Poll disconnected");
+    }
+    return poll(...args);
+  });
+  const send = (externalChatId: string) => f.rpc("channel.deliver", { externalChatId, text: "Reply" });
+  await assert.rejects(send(OWNER), { code: "FAILED_PRECONDITION", details: { deliveryUncertain: false } });
+  await f.login();
+  await assert.rejects(send(PEER), { message: /已授权/, details: { deliveryUncertain: false } });
+  const missing = { code: "FAILED_PRECONDITION", details: { code: "WECHAT_CONTEXT_MISSING", deliveryUncertain: false } };
+  await assert.rejects(send(OWNER), missing);
+  disconnect = true;
+  f.updates.push({ getUpdatesBuf: "before-drop" });
+  await until(async () => (await f.get()).state === "reconnecting");
+  f.updates.push({ getUpdatesBuf: "after-drop" });
+  await until(async () => (await f.get()).state === "connected");
+  assert.equal((await f.get()).state, "connected");
+  await assert.rejects(send(OWNER), missing);
+  await f.feed({ getUpdatesBuf: "fresh", messages: [message("wake", "Fresh context")] });
+  await send(OWNER);
+  assert.equal(f.sent[0].contextToken, TOKEN);
+});
+
+test("WeChat prunes the old self binding on self-chat disable, rescan and logout", async t => {
+  const f = await fixture(t);
+  const routes = async () => (await f.get()).bindings.map(binding => binding.externalChatId);
+  await f.login();
+  await f.rpc("channel.pairing.manage", { action: "addSender", senderId: PEER });
+  await f.rpc("channel.config.save", { fields: { selfChatEnabled: false } });
+  assert.deepEqual(await routes(), [PEER]);
+  await assert.rejects(f.rpc("channel.deliver", { externalChatId: OWNER, text: "Blocked" }),
+    { message: /已授权/, details: { deliveryUncertain: false } });
+  await f.rpc("channel.config.save", { fields: { selfChatEnabled: true } });
+  assert.deepEqual(await routes(), [PEER, OWNER]);
+  await f.rpc("channel.auth.action", { action: "logout" });
+  assert.deepEqual(await routes(), [PEER]);
+  await f.login();
+  assert.deepEqual(await routes(), [PEER, OWNER]);
+  f.updates.push({ sessionExpired: true });
+  await until(async () => (await f.get()).authFlow?.reason === "session_expired");
+  f.qr.ownerUserId = "replacement@im.wechat";
+  await f.login();
+  await until(async () => (await routes()).includes(f.qr.ownerUserId!));
+  assert.deepEqual(await routes(), [PEER, f.qr.ownerUserId]);
+  await f.rpc("channel.auth.action", { action: "logout" });
+  assert.deepEqual(await routes(), [PEER]);
+  assert.deepEqual(f.sent, []);
+});
+
 test("QR cancellation discards a pending login and reports an already saved login", { timeout: 6000 }, async (t) => {
   const f = await fixture(t);
   let saving!: () => void, releaseSave!: () => void;
@@ -258,7 +312,7 @@ test("credentials stay in Vault and ciphertext, empty updates do not write, and 
   await f.rpc("channel.auth.action", { action: "logout" });
   assert.equal(f.vault.size, 0);
   await assert.rejects(readFile(f.sessionFile), { code: "ENOENT" });
-  assert.deepEqual((await f.get()).bindings.map((row) => row.externalChatId), [OWNER]);
+  assert.deepEqual((await f.get()).bindings.map((row) => row.externalChatId), []);
 });
 
 for (const origin of ["send", "poll"] as const) {

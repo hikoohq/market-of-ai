@@ -449,9 +449,10 @@ export class AmpCliAdapter implements HarnessAdapter {
     });
   }
 
-  async resolveLocation({ harnessDir, identityProfileDir }: HarnessLocationOptions) {
-    const isolated = Boolean(identityProfileDir || harnessDir);
-    const base = resolve(identityProfileDir ?? harnessDir ?? nativeAmpConfigDir());
+  async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
+    const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = profile !== undefined;
+    const base = resolve(profile ?? nativeAmpConfigDir());
     const xdgConfig = isolated ? join(base, "config") : resolve(nativeAmpConfigDir(), "..");
     const xdgData = isolated ? join(base, "data") : nativeAmpDataRoot();
     const tempDir = isolated ? join(base, "tmp") : undefined;

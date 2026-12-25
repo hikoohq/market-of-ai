@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { parseJsonc } from "@hikoo-core/ai-tide-core";
 import { prepareDesktopMcpConfig } from "./mcp-config.js";
 
 async function fixture(t: TestContext) {
@@ -144,4 +145,28 @@ test("desktop MCP config supports custom top-level key such as Zed context_serve
     theme: "One Dark",
     context_servers: { existing: { command: "echo" } },
   });
+});
+
+test("Zed mounts and removes only its own MCP entry in commented settings.json", async t => {
+  const { root } = await fixture(t);
+  const dir = join(root, "Users", "alice", ".config", "zed"), config = join(dir, "settings.json");
+  await mkdir(dir, { recursive: true });
+  const original = '{\n  // Zed preferences\n  "theme": "One Dark",\n  "context_servers": {\n    // Native server\n    "local": { "command": "echo" },\n  },\n}\n';
+  await writeFile(config, original);
+  const prepared = await prepareDesktopMcpConfig({ targetId: "zed-desktop", mcpConfigKey: "context_servers", mcpConfigPaths: [config] }, [
+    { name: "team", transport: "stdio", command: "node", args: ["team.mjs"] },
+  ]);
+  try {
+    const text = await readFile(config, "utf8");
+    assert.match(text, /\/\/ Zed preferences/);
+    assert.match(text, /\/\/ Native server/);
+    assert.deepEqual(parseJsonc(text), { theme: "One Dark", context_servers: {
+      local: { command: "echo" }, team: { command: "node", args: ["team.mjs"] },
+    } });
+    await writeFile(config, text.replace("One Dark", "One Light"));
+  } finally { await prepared.cleanup(); }
+  const restored = await readFile(config, "utf8");
+  assert.match(restored, /\/\/ Zed preferences/);
+  assert.match(restored, /\/\/ Native server/);
+  assert.deepEqual(parseJsonc(restored), { theme: "One Light", context_servers: { local: { command: "echo" } } });
 });

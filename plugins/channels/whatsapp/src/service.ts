@@ -38,6 +38,7 @@ export class WhatsAppService {
   private get config() { return this.account.config; }
   private disposed = false;
   private restored = false;
+  private selfId?: string;
   private pendingStops = 0;
   private pairing: PairingSessionState | null = null;
   private pairingFailures = 0;
@@ -112,10 +113,11 @@ export class WhatsAppService {
     }
     return this.withConfig(async () => {
       const nextEnabled = enabled ?? this.config.enabled;
-      const bindings = this.selfChatBindings(nextEnabled && (fields?.selfChatEnabled ?? this.config.selfChatEnabled));
-      const bindingAdded = bindings !== this.config.bindings;
+      const selfChat = fields?.selfChatEnabled ?? this.config.selfChatEnabled;
+      const bindings = selfChat ? this.bindings.withDefault(nextEnabled ? this.selfId : undefined) : this.bindings.without(this.selfId);
+      const bindingsChanged = bindings !== this.config.bindings;
       await this.saveConfig({ ...fields, enabled: nextEnabled, bindings });
-      this.changed(bindingAdded);
+      this.changed(bindingsChanged);
     }).finally(() => {
       if (stopping) this.pendingStops -= 1;
       this.connection.resume();
@@ -143,31 +145,40 @@ export class WhatsAppService {
     await linking;
   }
 
-  private selfChatBindings(enabled: boolean, jid = this.connection.accountJid) {
-    return this.bindings.withDefault(enabled ? jid : undefined);
-  }
-
   private confirmConnection(jid: string, linking: boolean, signal: AbortSignal): Promise<void> {
     return this.configChanges.run(async () => {
       if (this.disposed || signal.aborted || this.pendingStops || (!linking && !this.config.enabled)) return;
-      const bindings = this.selfChatBindings(this.config.selfChatEnabled, jid);
-      const addBinding = bindings !== this.config.bindings;
-      if (this.config.enabled && !addBinding) return;
-      await this.saveConfig({ enabled: true, bindings });
-      if (this.disposed) return;
-      this.changed(addBinding);
+      const selfChat = this.config.selfChatEnabled;
+      const retained = this.selfId !== jid || !selfChat ? this.bindings.without(this.selfId) : this.config.bindings;
+      const bindings = selfChat ? this.bindings.withDefault(jid, retained) : retained;
+      const bindingsChanged = bindings !== this.config.bindings;
+      if (!this.config.enabled || bindingsChanged) await this.saveConfig({ enabled: true, bindings });
+      this.selfId = jid;
+      if (!this.disposed && bindingsChanged) this.changed(true);
     });
   }
 
   logout(): Promise<void> {
+    const restored = this.restored;
     this.restored = true;
     const closing = this.connection.stop(true);
     return this.configChanges.run(async () => {
       this.pairing = null;
       this.receivedIds.clear();
       this.sentMessageIds.clear();
-      await Promise.all([closing, this.auth.clear()]);
-      this.changed();
+      const bindings = this.bindings.without(this.selfId ?? (!restored ? await this.auth.readLinkedAccount() : undefined));
+      let bindingsChanged = false;
+      try {
+        if (bindings !== this.config.bindings) {
+          await this.saveConfig({ bindings });
+          bindingsChanged = true;
+        }
+        this.selfId = undefined;
+        await this.auth.clear();
+      } finally {
+        await closing;
+        this.changed(bindingsChanged);
+      }
     });
   }
 
@@ -209,7 +220,8 @@ export class WhatsAppService {
     const beforeSend = (active: AbortSignal) => {
       active.throwIfAborted();
       if (skipRouteCheck) return;
-      if (!this.config.enabled || this.pendingStops || (!this.isAllowed(jid) && !this.isSelf(jid))
+      const allowed = jid === this.connection.accountJid ? this.isSelf(jid) : this.isAllowed(jid);
+      if (!this.config.enabled || this.pendingStops || !allowed
         || (!notice && !this.bindings.find(jid))) {
         throw failedPrecondition("发送需要已启用的 WhatsApp 渠道及已授权的私聊路由。");
       }
@@ -257,6 +269,7 @@ export class WhatsAppService {
         const jid = await this.auth.readLinkedAccount();
         if (!signal.aborted) {
           this.connection.restoreAccount(jid);
+          this.selfId = this.connection.accountJid;
           this.restored = true;
           this.connection.resume();
         }

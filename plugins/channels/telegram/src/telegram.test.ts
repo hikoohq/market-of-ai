@@ -113,6 +113,16 @@ test("testing a Telegram connection restarts polling after a conflict", async (t
   assert.deepEqual([(await f.nextPoll()).offset, f.inbound], [3, ["2"]]);
 });
 
+test("Telegram marks a disabled or unauthorized route as definitely unsent", async t => {
+  const f = await fixture(t);
+  const send = () => f.call("channel.deliver", { externalChatId: "12345", text: "Blocked" });
+  const expected = { code: "FAILED_PRECONDITION", details: { deliveryUncertain: false } };
+  await assert.rejects(send(), expected);
+  await f.enable();
+  await assert.rejects(send(), expected);
+  assert.deepEqual(f.sent, []);
+});
+
 test("RPC permissions, Vault-only token and redacted feedback", async (t) => {
   const f = await fixture(t);
   for (const [callerKind, callerId] of [["ui", PLUGIN_ID], ["member", "m"], ["plugin", "other.plugin"]] as const)

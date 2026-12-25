@@ -1,6 +1,7 @@
 import { prepareTuiMcpProfile, geminiMcpServers } from "@hikoo-ext/cli-tui-core";
 import { createRequire } from "node:module";
-import { lstat } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { lstat, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -94,11 +95,14 @@ export function isSupportedGeminiCliVersion(version: string): boolean {
 }
 
 export function isSupportedGeminiCliHelp(helpOutput: string): boolean {
-  if (/\b(?:antigravity|agy)\b/i.test(helpOutput)) return false;
-  return (
-    /\bgemini\b/i.test(helpOutput) &&
-    /(?:^|\s)--(?:acp|experimental-acp)(?:\s|,|$)/m.test(helpOutput)
-  );
+  return geminiAcpFlag(helpOutput) !== undefined;
+}
+
+type GeminiAcpFlag = "--acp" | "--experimental-acp";
+function geminiAcpFlag(help: string): GeminiAcpFlag | undefined {
+  if (!/\bgemini\b/i.test(help) || /\b(?:antigravity|agy)\b/i.test(help)) return;
+  if (/(?:^|\s)--acp(?=\s|,|$)/m.test(help)) return "--acp";
+  if (/(?:^|\s)--experimental-acp(?=\s|,|$)/m.test(help)) return "--experimental-acp";
 }
 
 export function isConfiguredGeminiMcpPermission(
@@ -148,6 +152,7 @@ function geminiEnv(environment?: HarnessEnvironmentSpec): Record<string, string>
 }
 
 export class GeminiCliAdapter implements HarnessAdapter {
+  private readonly acpFlags = new Map<string, { mtimeMs: number; size: number; flag: GeminiAcpFlag }>();
   readonly cliVersionRange = CLI_VERSION_RANGE;
   readonly targetId = GEMINI_CLI_TARGET_ID;
   readonly displayName = DISPLAY_NAME;
@@ -218,6 +223,21 @@ export class GeminiCliAdapter implements HarnessAdapter {
     return Promise.all(executables.map((entryPath) => this.probe(entryPath)));
   }
 
+  private cachedAcpFlag(entryPath: string, file?: Stats): GeminiAcpFlag | undefined {
+    const cached = this.acpFlags.get(entryPath);
+    if (file && cached && file.mtimeMs === cached.mtimeMs && file.size === cached.size) return cached.flag;
+  }
+
+  private async probeAcpFlag(entryPath: string) {
+    const file = await stat(entryPath).catch(() => undefined);
+    const cached = this.cachedAcpFlag(entryPath, file);
+    if (cached) return { flag: cached, timedOut: false };
+    const help = await runProcess(entryPath, ["--help"], { timeoutMs: 5_000 });
+    const flag = !help.timedOut && help.code === 0 ? geminiAcpFlag(`${help.stdout}\n${help.stderr}`) : undefined;
+    if (flag && file) this.acpFlags.set(entryPath, { mtimeMs: file.mtimeMs, size: file.size, flag });
+    return { flag, timedOut: help.timedOut };
+  }
+
   async probe(entryPath: string): Promise<HarnessInstallation> {
     const target = resolve(entryPath);
     const base = { targetId: this.targetId, displayName: this.displayName, kind: this.kind, entryPath: target };
@@ -233,12 +253,11 @@ export class GeminiCliAdapter implements HarnessAdapter {
         reason: "Supported CLI versions: " + this.cliVersionRange,
       };
     }
-    const help = await runProcess(target, ["--help"], { timeoutMs: 5_000 });
-    const helpText = `${help.stdout}\n${help.stderr}`;
-    if (help.timedOut) {
+    const { flag, timedOut } = await this.probeAcpFlag(target);
+    if (timedOut) {
       return { ...base, configDir: nativeGeminiDotDir(), version, available: false, reason: "HELP_PROBE_TIMEOUT" };
     }
-    if (help.code !== 0 || !isSupportedGeminiCliHelp(helpText)) {
+    if (!flag) {
       return {
         ...base,
         configDir: nativeGeminiDotDir(),
@@ -261,7 +280,9 @@ export class GeminiCliAdapter implements HarnessAdapter {
     }
     const env = geminiEnv(options.environment);
     await ensureDir(join(env.GEMINI_CLI_HOME, ".gemini"));
-    const args = ["--acp"];
+    const command = resolve(options.entryPath);
+    const file = this.acpFlags.has(command) ? await stat(command).catch(() => undefined) : undefined;
+    const args: string[] = [this.cachedAcpFlag(command, file) ?? "--acp"];
     const permission = effectiveSessionPermissionMode(options);
     const mode = { inherit: undefined, "read-only": "plan", edits: "auto_edit", "full-access": "yolo" }[permission];
     if (mode) args.push("--approval-mode", mode);
@@ -273,7 +294,7 @@ export class GeminiCliAdapter implements HarnessAdapter {
         args.push("--include-directories", resolve(dir));
       }
     }
-    return { command: resolve(options.entryPath), args, cwd: resolve(options.cwd), env };
+    return { command, args, cwd: resolve(options.cwd), env };
   }
 
   async prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions) {

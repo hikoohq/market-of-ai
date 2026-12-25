@@ -20,6 +20,16 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+const memberTools = new Set(["manage_group_member", "start_member", "stop_member", "restart_member",
+  "add_member", "configure_member", "fallback_member"]);
+
+function toolTimeout(name: unknown): number {
+  if (name === "ask_user") return 0;
+  if (name === "manage_worktree") return 660_000;
+  if (typeof name === "string" && memberTools.has(name)) return 240_000;
+  return 120_000;
+}
+
 export class StdioMcpProxy {
   readonly serverName: HostMcpName;
   private readonly child: ChildProcess;
@@ -97,10 +107,11 @@ export class StdioMcpProxy {
     if (method === "ping") return id === undefined ? null : { jsonrpc: "2.0", id, result: {} };
     if (id === undefined) return null;
     await this.ensureInitialized();
-    const asksUser = method === "tools/call" && params.name === "ask_user";
+    const timeout = method === "tools/call" ? toolTimeout(params.name) : undefined;
+    const asksUser = timeout === 0;
     if (asksUser) this.pendingQuestions++;
     try {
-      const result = await this.peer.call(method, params, asksUser ? 0 : undefined);
+      const result = await this.peer.call(method, params, timeout);
       return { jsonrpc: "2.0", id, result };
     } finally {
       if (asksUser) this.pendingQuestions--;

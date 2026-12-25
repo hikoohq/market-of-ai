@@ -32,9 +32,21 @@ export type MarketSelection =
 const FOCUS_REFRESH_TTL_MS = 30_000;
 
 const templateDirectory = { identity_template: "identity-templates", secretary_template: "secretary-templates", group_template: "group-templates" } as const;
-const harnessLabels: Record<string, string> = {
-  "codex-cli": "Codex CLI", "claude-code-cli": "Claude Code CLI", "antigravity-desktop": "Antigravity 桌面端", "opencode-cli": "OpenCode CLI",
-};
+
+export function formatMarketHarnessLabel(harnessId: string, en: boolean): string {
+  switch (harnessId) {
+    case "codex-cli":
+      return "Codex CLI";
+    case "claude-code-cli":
+      return "Claude Code CLI";
+    case "antigravity-desktop":
+      return en ? "Antigravity Desktop" : "Antigravity 桌面端";
+    case "opencode-cli":
+      return "OpenCode CLI";
+    default:
+      return harnessId;
+  }
+}
 
 export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: boolean) {
   const profile = item.card_profile;
@@ -70,7 +82,7 @@ export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: bool
   let overflowCount: string | undefined;
   if (profile?.kind === "identity_template") {
     facts = [
-      harnessLabels[profile.harness] ?? profile.harness,
+      formatMarketHarnessLabel(profile.harness, en),
       profile.model,
       profile.reasoning_effort,
       profile.tool_count > 0 ? (en ? `${profile.tool_count} tools` : `${profile.tool_count} 个工具`) : undefined,
@@ -92,7 +104,7 @@ export function renderDiscoverCardComposition(item: DiscoverCatalogRow, en: bool
       !modelSummary && profile.patrol_enabled ? (en ? "Scheduled patrol" : "定时巡检") : undefined,
     ];
   } else if (harness) {
-    facts = [harnessLabels[harness] ?? harness];
+    facts = [formatMarketHarnessLabel(harness, en)];
   } else if (item.originKind === "runtime" && item.runtimePlugin?.capabilities?.length) {
     facts = [item.runtimePlugin.capabilities.slice(0, 3).join(" · ")];
   }

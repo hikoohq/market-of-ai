@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { createDecipheriv, createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Agent } from "node:https";
 import type { Readable } from "node:stream";
-import { channelEndpoint, decodeAttachmentData, rasterAttachment, sanitizeFilename, type ChannelMediaSource } from "@hikoo-ext/channel-shared";
+import { channelEndpoint, decodeAttachmentData, downloadChannelMedia, rasterAttachment, sanitizeFilename,
+  type ChannelFetch, type ChannelMediaSource } from "@hikoo-ext/channel-shared";
 import makeWASocket, {
-  DisconnectReason, downloadMediaMessage, generateMessageIDV2, initAuthCreds, isLidUser, isPnUser, jidNormalizedUser,
+  DisconnectReason, generateMessageIDV2, getMediaKeys, getUrlFromDirectPath, initAuthCreds, isLidUser, isPnUser, jidNormalizedUser,
   normalizeMessageContent, proto, WAMessageStatus,
   type AnyMessageContent, type AuthenticationState, type BinaryNode, type MediaDownloadOptions, type SignalDataTypeMap, type WAMessage, type WAVersion,
 } from "@whiskeysockets/baileys";
@@ -24,6 +25,8 @@ const silentLogger = {
 const ACK_TIMEOUT_MS = 10_000;
 const VERSION_FETCH_TIMEOUT_MS = 5_000;
 const VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const MEDIA_TIMEOUT_MS = 20_000;
+const MEDIA_TAG_BYTES = 10;
 const WA_WEB_SW_URL = "https://web.whatsapp.com/sw.js";
 const WA_WEB_SW_HEADERS = {
   "sec-fetch-site": "none",
@@ -35,14 +38,8 @@ const CONTROL_FIELDS = new Set([
   "reactionMessage", "encReactionMessage", "keepInChatMessage", "pollUpdateMessage", "pinInChatMessage", "call",
 ]);
 
-export type WaVersionFetch = (url: string, init?: {
-  method?: string;
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
-}) => Promise<Response>;
-
 export interface BaileysTransportOptions {
-  fetch?: WaVersionFetch;
+  fetch?: ChannelFetch;
   versionTimeoutMs?: number;
   versionCacheTtlMs?: number;
   createSocket?: typeof makeWASocket;
@@ -67,23 +64,70 @@ function phoneJid(jid: string | null | undefined): string | null {
   return normalizeWhatsAppJid(jidNormalizedUser(jid ?? undefined));
 }
 
+async function readMediaStream(download: (signal: AbortSignal) => Promise<Readable>, signal: AbortSignal, maxBytes: number) {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(MEDIA_TIMEOUT_MS)]);
+  let stream: Readable | undefined;
+  const destroy = () => stream?.destroy();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  deadline.addEventListener("abort", destroy, { once: true });
+  try {
+    deadline.throwIfAborted();
+    const pending = download(deadline).then(result => {
+      stream = result;
+      if (deadline.aborted) result.destroy();
+      return result;
+    });
+    for await (const chunk of await abortable(pending, deadline)) {
+      deadline.throwIfAborted();
+      size += chunk.length;
+      if (size > maxBytes) throw invalidArgument("WhatsApp 附件超过大小限额。");
+      chunks.push(chunk);
+    }
+    deadline.throwIfAborted();
+    return Buffer.concat(chunks, size);
+  } finally {
+    deadline.removeEventListener("abort", destroy);
+    destroy();
+  }
+}
+
 export class BaileysTransport implements WhatsAppTransport {
-  private readonly fetchVersion: WaVersionFetch;
+  private readonly fetch: ChannelFetch;
   private readonly versionTimeoutMs: number;
   private readonly versionCacheTtlMs: number;
   private readonly createSocket: typeof makeWASocket;
-  private readonly downloadMedia: NonNullable<BaileysTransportOptions["downloadMedia"]>;
+  private readonly downloadMedia: BaileysTransportOptions["downloadMedia"];
   private cachedVersion?: { version: WAVersion; expiresAt: number };
 
   constructor(
     private readonly proxyAgent: (signal: AbortSignal) => Agent | undefined,
     options: BaileysTransportOptions = {},
   ) {
-    this.fetchVersion = options.fetch ?? ((url, init) => globalThis.fetch(url, init));
+    this.fetch = options.fetch ?? ((url, init) => globalThis.fetch(url, init));
     this.versionTimeoutMs = options.versionTimeoutMs ?? VERSION_FETCH_TIMEOUT_MS;
     this.versionCacheTtlMs = options.versionCacheTtlMs ?? VERSION_CACHE_TTL_MS;
     this.createSocket = options.createSocket ?? makeWASocket;
-    this.downloadMedia = options.downloadMedia ?? ((message, options) => downloadMediaMessage(message, "stream", options));
+    this.downloadMedia = options.downloadMedia;
+  }
+
+  private async fetchMedia(file: { url?: string | null; directPath?: string | null; mediaKey?: Uint8Array | null },
+    type: "image" | "audio" | "document", signal: AbortSignal, maxBytes: number) {
+    const url = file.directPath ? getUrlFromDirectPath(file.directPath) : file.url;
+    if (!url || !file.mediaKey?.length) throw invalidArgument("WhatsApp 附件缺少地址或密钥。");
+    const { iv, cipherKey, macKey } = await getMediaKeys(file.mediaKey, type);
+    if (!macKey) throw invalidArgument("WhatsApp 附件缺少校验密钥。");
+    // AES-CBC adds up to one padding block. WhatsApp appends a ten-byte media MAC.
+    const { data } = await downloadChannelMedia(this.fetch, url, {
+      hosts: WHATSAPP_MEDIA_HOSTS, headers: { origin: "https://web.whatsapp.com" },
+      signal, maxBytes: maxBytes + 16 + MEDIA_TAG_BYTES, timeoutMs: MEDIA_TIMEOUT_MS,
+    });
+    if (data.length <= MEDIA_TAG_BYTES) throw invalidArgument("WhatsApp 附件内容不完整。");
+    const encrypted = data.subarray(0, -MEDIA_TAG_BYTES), tag = data.subarray(-MEDIA_TAG_BYTES);
+    const expected = createHmac("sha256", macKey).update(iv).update(encrypted).digest().subarray(0, MEDIA_TAG_BYTES);
+    if (!timingSafeEqual(tag, expected)) throw invalidArgument("WhatsApp 附件完整性校验失败。");
+    const decipher = createDecipheriv("aes-256-cbc", cipherKey, iv);
+    return Buffer.concat([decipher.update(encrypted), decipher.final()]);
   }
 
   private async resolveVersion(signal: AbortSignal): Promise<WAVersion | undefined> {
@@ -91,7 +135,7 @@ export class BaileysTransport implements WhatsAppTransport {
     if (this.cachedVersion && Date.now() < this.cachedVersion.expiresAt) return this.cachedVersion.version;
     const merged = AbortSignal.any([signal, AbortSignal.timeout(this.versionTimeoutMs)]);
     try {
-      const response = await abortable(this.fetchVersion(WA_WEB_SW_URL, {
+      const response = await abortable(this.fetch(WA_WEB_SW_URL, {
         method: "GET", headers: WA_WEB_SW_HEADERS, signal: merged,
       }), merged);
       if (!response.ok) return undefined;
@@ -249,36 +293,12 @@ export class BaileysTransport implements WhatsAppTransport {
             }
             if (file.url) channelEndpoint(file.url, "https:", WHATSAPP_MEDIA_HOSTS);
             if (file.directPath && !/^\/(?!\/)[^\x00-\x20\\]+$/.test(file.directPath)) throw invalidArgument("WhatsApp 附件路径无效。");
-            const finished = new AbortController();
-            const deadline = AbortSignal.any([signal, finished.signal, AbortSignal.timeout(20_000)]);
-            let stream: Readable | undefined;
-            const destroy = () => stream?.destroy();
-            const chunks: Buffer[] = [];
-            let size = 0;
-            deadline.addEventListener("abort", destroy, { once: true });
-            try {
-              deadline.throwIfAborted();
-              const download = this.downloadMedia({ ...wire, message: image ? { imageMessage: image }
-                : audio ? { audioMessage: audio } : { documentMessage: document } }, { options: { signal: deadline, redirect: "error" } })
-                .then(result => {
-                  stream = result;
-                  if (deadline.aborted) result.destroy();
-                  return result;
-                });
-              for await (const chunk of await abortable(download, deadline)) {
-                deadline.throwIfAborted();
-                size += chunk.length;
-                if (size > maxBytes) throw invalidArgument("WhatsApp 附件超过大小限额。");
-                chunks.push(chunk);
-              }
-              deadline.throwIfAborted();
-            } finally {
-              deadline.removeEventListener("abort", destroy);
-              destroy();
-              finished.abort();
-            }
-            const data = Buffer.concat(chunks, size);
-            if ((bytes !== undefined && data.length !== bytes)
+            const downloader = this.downloadMedia;
+            const data = downloader
+              ? await readMediaStream(deadline => downloader({ ...wire, message: image ? { imageMessage: image }
+                : audio ? { audioMessage: audio } : { documentMessage: document } }, { options: { signal: deadline, redirect: "error" } }), signal, maxBytes)
+              : await this.fetchMedia(file, image ? "image" : audio ? "audio" : "document", signal, maxBytes);
+            if (!data.length || data.length > maxBytes || (bytes !== undefined && data.length !== bytes)
               || (file.fileSha256?.length === 32 && !createHash("sha256").update(data).digest().equals(file.fileSha256))) {
               throw invalidArgument("WhatsApp 附件内容不完整。");
             }

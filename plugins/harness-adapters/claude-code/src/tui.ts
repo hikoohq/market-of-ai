@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import type { HarnessSessionOptions, HarnessTuiPrepareOptions, HarnessTuiPreparedLaunch } from "@hikoo-core/ai-law-contracts";
 import { ensureDir } from "@hikoo-core/ai-tide-core";
 import { createTuiTempDir, prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
-import { claudeLaunchContext } from "./artifacts.js";
+import { buildClaudeEnv, claudeLaunchContext } from "./artifacts.js";
 import { claudeSessionTarget, restoreClaudeHistory } from "./transcript.js";
 
 async function mountClaudeTools(args: string[], dir: string, options: HarnessSessionOptions) {
@@ -33,7 +33,9 @@ async function mountClaudeTools(args: string[], dir: string, options: HarnessSes
 export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions): Promise<HarnessTuiPreparedLaunch> {
   const { options, sandboxTempRoot } = prepareOptions;
   const spec = options.environment;
-  const prepared = await prepareStandardCliTuiLaunch({ prepareOptions });
+  const launchEnv = buildClaudeEnv(options);
+  launchEnv.HOME = spec?.env?.HOME ?? spec?.homeDir ?? launchEnv.HOME;
+  const prepared = await prepareStandardCliTuiLaunch({ prepareOptions, env: launchEnv });
   const { env, args } = prepared;
   const configDir = resolve(spec?.configDir ?? spec?.homeDir ?? env.CLAUDE_CONFIG_DIR ?? join(env.HOME, ".claude"));
   env.CLAUDE_CONFIG_DIR = configDir;
@@ -50,17 +52,20 @@ export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions)
   }
   const context = claudeLaunchContext(options);
   if (context.model) args.push("--model", context.model);
-  Object.assign(env, context.env);
   if (options.reasoningEffort) args.push("--effort", options.reasoningEffort);
-  if (options.modelEndpoint) {
-    env.ANTHROPIC_BASE_URL = options.modelEndpoint.baseUrl;
-    env.ANTHROPIC_API_KEY = options.modelEndpoint.apiKey;
-  }
   let cleanup: (() => Promise<void>) | undefined;
-  if (options.mcpServers?.length || options.systemPrompt?.trim() || options.skills?.length) {
+  if (options.modelEndpoint || options.mcpServers?.length || options.systemPrompt?.trim() || options.skills?.length) {
     const material = await createTuiTempDir(sandboxTempRoot ?? spec?.tempDir);
     cleanup = material.cleanup;
     try {
+      if (options.modelEndpoint) {
+        const settingsPath = join(material.dir, "settings.json");
+        await writeFile(settingsPath, JSON.stringify({ env: {
+          ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL,
+          ...(options.modelEndpoint.apiKey && { ANTHROPIC_AUTH_TOKEN: "" }),
+        } }), { mode: 0o600 });
+        args.push("--settings", settingsPath);
+      }
       await mountClaudeTools(args, material.dir, options);
     } catch (error) {
       await cleanup().catch(() => {});

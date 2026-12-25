@@ -100,21 +100,25 @@ export class WeChatService {
     const nextBaseUrl = apiBaseUrl === DEFAULT_ILINK_BASE_URL ? undefined : apiBaseUrl || undefined;
     const work = () => this.withState(async () => {
       const baseChanged = apiBaseUrl !== undefined && (nextBaseUrl ?? DEFAULT_ILINK_BASE_URL) !== this.configuredBaseUrl();
-      if (baseChanged) {
-        this.polling.reset();
-        this.qr.cancel();
-        if (this.sessions.current || this.sessions.damaged) await this.sessions.clear();
-      }
       const owner = this.sessions.current?.ownerUserId;
-      const bindings = this.bindings.withDefault(patch.selfChatEnabled === true ? owner : undefined);
-      const addBinding = bindings !== this.config.bindings;
+      const bindings = baseChanged || patch.selfChatEnabled === false
+        ? this.bindings.without(owner)
+        : this.bindings.withDefault(patch.selfChatEnabled === true ? owner : undefined);
+      const bindingsChanged = bindings !== this.config.bindings;
       await this.saveConfig({
         ...patch, enabled: enabled ?? this.config.enabled, ...(apiBaseUrl !== undefined ? { apiBaseUrl: nextBaseUrl } : {}),
         bindings,
       });
-      if (owner && !this.isAllowed(owner)) await this.forgetToken(owner);
-      this.resume();
-      this.changed(addBinding);
+      try {
+        if (baseChanged) {
+          this.polling.reset();
+          this.qr.cancel();
+          if (this.sessions.current || this.sessions.damaged) await this.sessions.clear();
+        } else if (owner && !this.isAllowed(owner)) await this.forgetToken(owner);
+      } finally {
+        this.resume();
+        this.changed(bindingsChanged);
+      }
     });
     return enabled === false ? this.interrupt(work) : work();
   }
@@ -138,10 +142,14 @@ export class WeChatService {
   }
 
   logout(): Promise<void> {
-    return this.interrupt(() => this.changes.run(async () => {
+    return this.interrupt(() => this.withState(async () => {
       this.polling.reset();
       this.pairing = null;
-      await this.sessions.clear();
+      const bindings = this.bindings.without(this.sessions.current?.ownerUserId);
+      const bindingsChanged = bindings !== this.config.bindings;
+      if (bindingsChanged) await this.saveConfig({ bindings });
+      try { await this.sessions.clear(); }
+      finally { if (bindingsChanged) this.changed(true); }
     }));
   }
 
@@ -176,26 +184,28 @@ export class WeChatService {
     const signal = this.polling.signal;
     return this.outbound.run(async () => {
       const externalMessageIds: string[] = [];
+      let submitted = false;
       try {
         await this.withState(() => undefined);
         const beforeSend = () => {
           if (this.polling.sessionExpired) throw failedPrecondition(WECHAT_SESSION_EXPIRED_NOTICE, {
             code: "WECHAT_SESSION_EXPIRED", deliveryUncertain: false,
           });
-          signal.throwIfAborted();
+          if (signal.aborted) throw failedPrecondition("微信发送已取消。", { deliveryUncertain: false });
           const login = this.sessions.current;
-          if (!login || this.pendingStops) throw failedPrecondition("请先扫码登录微信。");
+          if (!login || this.pendingStops) throw failedPrecondition("请先扫码登录微信。", { deliveryUncertain: false });
+          if (!this.isAllowed(externalChatId) || (!skipRouteCheck && (!this.config.enabled || !this.bindings.find(externalChatId)))) {
+            throw failedPrecondition("发送需要已授权的微信私聊路由。", { deliveryUncertain: false });
+          }
           const contextToken = this.sessions.contextToken(externalChatId);
           if (!contextToken) throw failedPrecondition("请先在微信私聊发一条消息激活回推上下文。", {
             code: "WECHAT_CONTEXT_MISSING", deliveryUncertain: false,
           });
-          if (!this.isAllowed(externalChatId) || (!skipRouteCheck && (!this.config.enabled || !this.bindings.find(externalChatId)))) {
-            throw failedPrecondition("发送需要已授权的微信私聊路由。");
-          }
           return { login, contextToken };
         };
         const send = async (segment: string, attachment?: ChannelAttachment) => {
           const { login, contextToken } = beforeSend();
+          submitted = true;
           const id = await this.transport.sendMessage(login.baseUrl ?? this.configuredBaseUrl(), login.botToken, {
             toUserId: externalChatId, text: segment, contextToken, clientId: randomUUID(), ...(attachment && { attachment, beforeSend }),
           }, signal).catch(async (error: unknown) => {
@@ -214,11 +224,12 @@ export class WeChatService {
         for (const attachment of attachments ?? []) await send('', attachment);
         return { delivered: true, externalMessageIds };
       } catch (error) {
-        const cause = isVortexError(error) ? error : unavailable("微信发送已中断。", { deliveryUncertain: true });
+        const cause = isVortexError(error) ? error : unavailable("微信发送已中断。", { deliveryUncertain: submitted });
         if (externalMessageIds.length) {
           throw new VortexError(cause.code, cause.message, { ...cause.details, deliveredExternalMessageIds: externalMessageIds });
         }
-        throw cause;
+        if (submitted) throw cause;
+        throw new VortexError(cause.code, cause.message, { ...cause.details, deliveryUncertain: false });
       }
     });
   }
@@ -257,15 +268,18 @@ export class WeChatService {
   private confirmLogin(login: WeChatLogin, signal: AbortSignal): Promise<void> {
     return this.changes.run(async () => {
       signal.throwIfAborted();
+      const oldSelf = this.sessions.current?.ownerUserId;
       await this.sessions.saveLogin(login, signal);
       const { ownerUserId } = login;
-      const bindings = this.bindings.withDefault(this.config.selfChatEnabled ? ownerUserId : undefined);
-      const addBinding = bindings !== this.config.bindings;
+      const selfChat = this.config.selfChatEnabled;
+      const retained = oldSelf !== ownerUserId || !selfChat ? this.bindings.without(oldSelf) : this.config.bindings;
+      const bindings = this.bindings.withDefault(selfChat ? ownerUserId : undefined, retained);
+      const bindingsChanged = bindings !== this.config.bindings;
       try {
         signal.throwIfAborted();
-        if (!this.config.enabled || addBinding) {
+        if (!this.config.enabled || bindingsChanged) {
           await this.saveConfig({ enabled: true, bindings }, signal);
-          this.changed(addBinding);
+          this.changed(bindingsChanged);
         }
       } catch (error) {
         await this.sessions.clear().catch(() => undefined);
@@ -295,7 +309,7 @@ export class WeChatService {
       if (signal.aborted) return;
       if (/^\/pair(?:\s|$)/.test(text)) {
         const code = text.slice(5).trim();
-        if (this.isAllowed(userId) || !code || !this.activePairing() || !this.pairing) return;
+        if (userId === this.sessions.current?.ownerUserId || this.isAllowed(userId) || !code || !this.activePairing() || !this.pairing) return;
         if (this.pairing.code !== code) {
           this.pairing.failures.add(`${userId}\0${externalMessageId}`);
           if (this.pairing.failures.size === 3) { this.pairing = null; this.changed(); }
@@ -387,7 +401,7 @@ export class WeChatService {
   }
 
   private isAllowed(id: string): boolean {
-    return this.isSelf(id) || this.config.allowedSenders.some((sender) => sender.userId === id);
+    return id === this.sessions.current?.ownerUserId ? this.isSelf(id) : this.config.allowedSenders.some((sender) => sender.userId === id);
   }
 
   private changed(bindings = false): void {

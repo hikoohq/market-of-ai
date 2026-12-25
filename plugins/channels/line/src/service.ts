@@ -2,7 +2,7 @@ import { ChannelBindingRegistry, collectInboundMedia, attachmentFailureNotice, p
 import { randomInt } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  CHANNEL_STATE_CHANGED_EVENT, failedPrecondition, isVortexError, notFound, unavailable,
+  CHANNEL_STATE_CHANGED_EVENT, failedPrecondition, isVortexError, notFound, unavailable, VortexError,
   type PluginContext,
 } from "@hikoo-core/ai-law-contracts";
 import { SerialQueue } from "@hikoo-core/ai-tide-core";
@@ -280,6 +280,9 @@ export class LineService {
         throw failedPrecondition("发送需要已启用的 LINE 渠道及已授权的路由绑定。");
       }
       return this.authorize(signal);
+    }).catch((error: unknown) => {
+      const cause = isVortexError(error) ? error : failedPrecondition("LINE 发送前检查未通过。");
+      throw new VortexError(cause.code, cause.message, { ...cause.details, deliveryUncertain: false });
     });
     return this.outbound.run(async () => {
       const auth = await prepare();

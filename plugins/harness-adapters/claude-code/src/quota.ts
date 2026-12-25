@@ -366,12 +366,13 @@ export async function readClaudeOfflineQuota(options: HarnessReadQuotaOptions = 
   const profile = environment ? defaultDir : roots.size === 1 ? [...roots][0] : undefined;
   if (!profile) return snapshot;
   const automatic = options.allowOnline === true && options.manual !== true;
+  const online = automatic || options.manual === true;
   const runtimeEnv = environment ? environment.env : process.env;
   const quotaEnv = {
     ANTHROPIC_BASE_URL: runtimeEnv?.ANTHROPIC_BASE_URL?.trim(),
     ANTHROPIC_API_KEY: runtimeEnv?.ANTHROPIC_API_KEY?.trim(),
   };
-  if (automatic || (options.manual === true && !snapshot)) {
+  if (online) {
     const customNotice = await detectCustomEndpointQuotaNotice(profile, quotaEnv);
     if (customNotice) {
       if (automatic) return snapshot;
@@ -384,6 +385,6 @@ export async function readClaudeOfflineQuota(options: HarnessReadQuotaOptions = 
     }
   }
   const home = environment?.env?.HOME ?? environment?.homeDir ?? homedir();
-  const env = buildIsolatedEnv(process.env, { HOME: home, CLAUDE_CONFIG_DIR: profile, ...(automatic && quotaEnv) });
+  const env = buildIsolatedEnv(process.env, { HOME: home, CLAUDE_CONFIG_DIR: profile, ...(online && quotaEnv) });
   return readClaudeOnlineQuota(options, profile, env, snapshot);
 }

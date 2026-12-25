@@ -233,9 +233,10 @@ export class MiniMaxCodeAdapter implements HarnessAdapter {
 
   async resolveLocation({ harnessDir, identityProfileDir, isolatedConfig }: HarnessLocationOptions) {
     const nativeDir = nativeProfileDir();
-    const base = identityProfileDir ?? harnessDir ?? nativeDir;
-    const configDir = isolatedConfig ? join(base, HIKOO_PROFILE) : base;
-    const isolated = Boolean(identityProfileDir || harnessDir);
+    const profile = identityProfileDir ?? (isolatedConfig ? harnessDir : undefined);
+    const isolated = profile !== undefined;
+    const base = profile ?? nativeDir;
+    const configDir = isolated && isolatedConfig ? join(base, HIKOO_PROFILE) : base;
     const tempDir = isolated ? join(base, "tmp") : undefined;
     return {
       nativeDir,

@@ -7,7 +7,8 @@ import {
   failedPrecondition, isSecretRef,
   type HarnessMcpServer, type HarnessSessionOptions,
 } from "@hikoo-core/ai-law-contracts";
-import { ensureDir, SerialQueue, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
+import { editConfig, ensureDir, parseJsonc, readConfigFile, SerialQueue, writeConfigFile, writeJsonAtomic,
+  type ConfigFileSnapshot } from "@hikoo-core/ai-tide-core";
 
 interface PreparedFile {
   path: string;
@@ -45,17 +46,33 @@ async function exists(path: string) {
   return Boolean(await lstat(path).catch(() => undefined));
 }
 
-async function readConfig(file: string) {
+type Config = Record<string, unknown>;
+type DesktopConfig = { value: Config; snapshot?: ConfigFileSnapshot };
+const asConfig = (value: unknown): Config | undefined =>
+  value && typeof value === "object" && !Array.isArray(value) ? value as Config : undefined;
+
+async function readConfig(file: string, key: string): Promise<DesktopConfig> {
   try {
-    const parsed: unknown = JSON.parse(await readFile(file, "utf8"));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-      throw failedPrecondition("Desktop app MCP config must be a JSON object.");
-    return parsed as Record<string, unknown>;
+    const snapshot = key === "context_servers" ? await readConfigFile(file) : undefined;
+    const value = asConfig(snapshot ? parseJsonc(snapshot.text ?? "{}\n") : JSON.parse(await readFile(file, "utf8")));
+    if (!value) throw failedPrecondition("Desktop app MCP config must be a JSON object.");
+    return { value, snapshot };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { value: {} };
     if (error instanceof SyntaxError) throw failedPrecondition(`Desktop app MCP config is not valid JSON: ${file}`);
     throw error;
   }
+}
+
+async function writeConfig(file: PreparedFile, previous: DesktopConfig, config: Config) {
+  if (!previous.snapshot) return writeJsonAtomic(file.path, config);
+  const before = asConfig(previous.value[file.key]), after = asConfig(config[file.key]);
+  const edits = before && after ? [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter(name => !isDeepStrictEqual(before[name], after[name]))
+    .map(name => ({ path: [file.key, name], value: after[name] }))
+    : [{ path: [file.key], value: config[file.key] }];
+  const { text } = editConfig(previous.snapshot.text ?? "{}\n", "jsonc", edits);
+  await writeConfigFile(previous.snapshot, text);
 }
 
 function stringEntries(value: Record<string, unknown> | undefined, server: string, kind: "env" | "headers") {
@@ -87,13 +104,13 @@ async function wrapperFor(server: Extract<HarnessMcpServer, { transport: "stdio"
   return file;
 }
 
-async function configEntry(server: HarnessMcpServer, wrapperRoot: string) {
+async function configEntry(server: HarnessMcpServer, wrapperRoot: string, includeType: boolean) {
   if (server.transport === "stdio") {
     const wrap = isAbsolute(server.command) && (server.name.startsWith("hikoo-") || /\s/.test(server.command));
     const wrapper = wrap ? await wrapperFor(server, wrapperRoot) : undefined;
     const env = stringEntries(server.env, server.name, "env");
     return {
-      type: "stdio",
+      ...(includeType && { type: "stdio" }),
       command: wrapper ? "/bin/sh" : server.command,
       args: wrapper ? [wrapper] : server.args ?? [],
       ...(server.cwd && !wrapper ? { cwd: server.cwd } : {}),
@@ -102,7 +119,7 @@ async function configEntry(server: HarnessMcpServer, wrapperRoot: string) {
   }
   const headers = stringEntries(server.headers, server.name, "headers");
   return {
-    type: server.transport,
+    ...(includeType && { type: server.transport }),
     url: server.url,
     ...(Object.keys(headers).length ? { headers } : {}),
   };
@@ -119,7 +136,8 @@ async function mergeServers(
   servers: NonNullable<HarnessSessionOptions["mcpServers"]>,
   wrapperRoot: string,
 ) {
-  const config = await readConfig(file.path);
+  const snapshot = await readConfig(file.path, file.key);
+  const config = { ...snapshot.value };
   const existing = config[file.key];
   const table = existing && typeof existing === "object" && !Array.isArray(existing)
     ? { ...(existing as Record<string, unknown>) } : {};
@@ -131,12 +149,12 @@ async function mergeServers(
     if (occupied && !name.startsWith("hikoo-"))
       throw failedPrecondition(`Desktop app already defines an MCP server named "${name}".`,
         { code: "MCP_NAME_CONFLICT", server: name });
-    const entry = await configEntry(server, wrapperRoot);
+    const entry = await configEntry(server, wrapperRoot, file.key !== "context_servers");
     table[name] = entry;
     file.written.set(name, entry);
   }
   config[file.key] = table;
-  await writeJsonAtomic(file.path, config);
+  await writeConfig(file, snapshot, config);
 }
 
 export function prepareDesktopMcpConfig(
@@ -174,7 +192,7 @@ async function prepareQueued(
   for (const path of servers.length ? await targetFiles(paths) : []) {
     await ensureDir(dirname(path));
     const created = !(await exists(path));
-    const config = created ? {} : await readConfig(path);
+    const config = created ? {} : (await readConfig(path, mcpKey)).value;
     files.push({ path, key: mcpKey, created, hadMcpServers: Object.hasOwn(config, mcpKey),
       previous: new Map(), written: new Map() });
   }
@@ -210,7 +228,8 @@ async function release(key: string) {
 
 async function restore(file: PreparedFile) {
   if (!(await exists(file.path))) return;
-  const config = await readConfig(file.path);
+  const snapshot = await readConfig(file.path, file.key);
+  const config = { ...snapshot.value };
   const existing = config[file.key];
   const table = existing && typeof existing === "object" && !Array.isArray(existing)
     ? { ...(existing as Record<string, unknown>) } : {};
@@ -226,5 +245,5 @@ async function restore(file: PreparedFile) {
     await rm(file.path, { force: true });
     return;
   }
-  await writeJsonAtomic(file.path, config);
+  await writeConfig(file, snapshot, config);
 }

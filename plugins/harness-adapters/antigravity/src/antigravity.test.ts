@@ -297,13 +297,18 @@ peer.onRequest("tools/call", async ({ name }) => {
   t.after(() => relaySession.close());
   const relayPeer = client(relay);
   const call = JsonRpcPeer.prototype.call;
-  // Scale down the proxy's default tool deadline while exercising the real RPC timer.
+  const clients = new Set([groupPeer, secretaryPeer, relayPeer]);
+  const toolDeadlines: Array<[unknown, number | undefined]> = [];
+  // Scale only the proxy's positive deadlines so the callers still exercise the forwarded result.
   t.mock.method(JsonRpcPeer.prototype, "call", function (this: JsonRpcPeer, method: string, input?: Record<string, unknown>, timeout?: number) {
-    return call.call(this, method, input, method === "tools/call" ? timeout ?? 5 : timeout);
+    if (method !== "tools/call" || clients.has(this)) return call.call(this, method, input, timeout);
+    toolDeadlines.push([input?.name, timeout]);
+    return call.call(this, method, input, timeout !== undefined && timeout > 0 ? 5 : timeout);
   });
   await assert.rejects(relayPeer.call("tools/call", { ...params(relayId), name: "slow_tool" }, 1_000), /timed out/);
   assert.deepEqual(await relayPeer.call("tools/call", { ...params(relayId), name: "ask_user" }, 1_000), { content: [{ type: "text", text: relay }] });
   await assert.rejects(groupPeer.call("tools/call", { ...params(relayId), name: "ask_user" }, 1_000), /No active Hikoo session/);
+  assert.deepEqual(toolDeadlines, [["slow_tool", 120_000], ["ask_user", 0]]);
   const installation = { targetId: adapter.targetId, displayName: adapter.displayName, kind: adapter.kind, entryPath: root, version: null, available: true };
   const reload = { action: "reload-mcp", installation, cwd: root } as const;
   const notified = Promise.all([groupPeer, secretaryPeer].map(peer => new Promise<void>(done => peer.onNotification("notifications/tools/list_changed", () => done()))));

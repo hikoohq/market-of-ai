@@ -224,6 +224,13 @@ test("push degrades an expired quote, preserves UTF-16 pairs and returns partial
   assert.deepEqual(requests.map(({ text, quoteToken }) => [text, quoteToken]), [[first, "expired"], [first, undefined], [rest, undefined]]);
 });
 
+test("LINE rejects an unbound private route before pushing messages", async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.call("channel.deliver", { externalChatId: "U" + "1".repeat(32), text: "Blocked" }),
+    { code: "FAILED_PRECONDITION", details: { deliveryUncertain: false } });
+  assert.deepEqual(f.pushes, []);
+});
+
 test("LINE routes signed private image, voice and file content and names the local-upload boundary", async t => {
   const f = await fixture(t);
   await until(f.listening);

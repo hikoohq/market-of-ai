@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { AgentDesktopAdapter, createAgentDesktopAdapter } from "./index.js";
@@ -60,4 +60,30 @@ test("desktop launch passes a workspace only when the app supports the explicit 
     ["/usr/bin/open", ["-n", "-a", app, cwd, "--args", "--user-data-dir=" + profileDir]],
     ["/usr/bin/open", ["-a", app]],
   ]);
+});
+
+test("desktop project entry uses the native profile unless isolation is explicit", async t => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-native-profile-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const app = join(root, "Applications", "Fixture.app"), cwd = join(root, "Team Workspace");
+  const harnessDir = join(cwd, ".hikoo", "harness", "fixture");
+  await Promise.all([mkdir(app, { recursive: true }), mkdir(harnessDir, { recursive: true })]);
+  const nativeDir = join(root, "Users", "alice", "Library", "Application Support", "Fixture");
+  const spec = { targetId: "fixture-native", displayName: "Fixture", appPaths: [app],
+    processNames: ["Fixture"], appNames: ["Fixture"], nativeDir, supportsUserDataDir: true };
+  const adapter = createAgentDesktopAdapter(spec);
+  const installation = { ...spec, kind: "desktop" as const, entryPath: app, available: true, version: "1.0.0" };
+  const launch = { cwd, entryPath: app, action: "new" as const };
+  const native = await adapter.resolveLocation({ installation, harnessDir });
+  assert.equal(native.nativeDir, nativeDir);
+  assert.equal(native.environment?.homeDir, homedir());
+  assert.equal(native.environment?.configDir, undefined);
+  assert.deepEqual((await adapter.prepareLaunch({ ...launch, environment: native.environment })).args, ["-a", app]);
+  for (const location of [{ isolatedConfig: true }, { identityProfileDir: join(harnessDir, "identity profile") }]) {
+    const isolated = await adapter.resolveLocation({ installation, harnessDir, ...location });
+    const dir = location.identityProfileDir ?? harnessDir;
+    assert.equal(isolated.environment?.configDir, dir);
+    assert.deepEqual((await adapter.prepareLaunch({ ...launch, environment: isolated.environment })).args,
+      ["-n", "-a", app, "--args", "--user-data-dir=" + dir]);
+  }
 });

@@ -29,15 +29,17 @@ export class ChannelBindingRegistry<C extends AccountConfig> {
       && current?.kind === target.kind && current.secretaryId === target.secretaryId;
   }
 
-  withDefault(externalChatId?: string): ChannelBinding[] {
-    const { bindings } = this.account.config;
-    return externalChatId && !this.find(externalChatId)
+  withDefault(externalChatId?: string, bindings = this.account.config.bindings): ChannelBinding[] {
+    return externalChatId && !bindings.some(binding => binding.externalChatId === externalChatId)
       ? [...bindings, { externalChatId, target: { kind: "secretary" } }]
       : bindings;
   }
 
   without(externalChatId?: string): ChannelBinding[] {
-    return this.account.config.bindings.filter(binding => binding.externalChatId !== externalChatId);
+    const { bindings } = this.account.config;
+    return externalChatId && this.find(externalChatId)
+      ? bindings.filter(binding => binding.externalChatId !== externalChatId)
+      : bindings;
   }
 
   emitChanged(): void {

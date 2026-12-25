@@ -12,6 +12,29 @@ import {
 } from "./index.js";
 import { findGeminiSessionFile } from "./usage.js";
 
+test("Gemini launches old and new executables with the flags they advertise and leaves ACP off the TUI", async t => {
+  const root = await mkdtemp(join(tmpdir(), "gemini-acp-flags-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const entryPath = join(root, "gemini"), adapter = createGeminiCliAdapter();
+  const calls = join(root, "calls.log");
+  const options = { entryPath, cwd: root, action: "new" as const, environment: { homeDir: root }, model: "fixture-model" };
+  const binary = (version: string, flag: string) => writeFile(entryPath, `#!${process.execPath}\n` +
+    `require("node:fs").appendFileSync(${JSON.stringify(calls)}, process.argv[2] + "\\n");\n` +
+    `console.log(process.argv[2] === '--version' ? '${version}' : 'Usage: gemini [options] ${flag}');\n`, { mode: 0o700 });
+  await binary("0.21.0", "--experimental-acp");
+  assert.equal((await adapter.prepareLaunch(options)).args[0], "--acp");
+  await assert.rejects(readFile(calls, "utf8"), { code: "ENOENT" });
+  assert.equal((await adapter.probe(entryPath)).available, true);
+  assert.equal((await adapter.prepareLaunch(options)).args[0], "--experimental-acp");
+  assert.deepEqual((await adapter.prepareTuiLaunch({ options })).args, ["--model", "fixture-model"]);
+  await binary("0.72.1", "--acp");
+  assert.equal((await adapter.prepareLaunch(options)).args[0], "--acp");
+  assert.equal(await readFile(calls, "utf8"), "--version\n--help\n");
+  assert.equal((await adapter.probe(entryPath)).available, true);
+  assert.equal((await adapter.prepareLaunch(options)).args[0], "--acp");
+  assert.equal(await readFile(calls, "utf8"), "--version\n--help\n--version\n--help\n");
+});
+
 test("gemini-cli version/help parser excludes agy/antigravity and accepts @google/gemini-cli", () => {
   assert.equal(parseGeminiCliVersion("0.72.1\n"), "0.72.1");
   assert.equal(parseGeminiCliVersion("gemini 0.34.0-preview.1"), "0.34.0-preview.1");

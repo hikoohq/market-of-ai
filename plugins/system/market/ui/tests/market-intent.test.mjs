@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { i18n } from "@hikoo-core/ai-weaver-ui";
 import { findDiscoverBrowseTarget, marketHashFocus, readBrowseFocus, readInstalledFocus, readMarketIntent } from "../src/market-intent.ts";
 import { marketFilters, filterMarketItems, marketPin } from "../src/market-model.ts";
 
@@ -91,4 +93,30 @@ test("readBrowseFocus handles discover itemId deep-link without install-link err
   assert.equal(findDiscoverBrowseTarget(rows, "runtime:hikoo.channel-discord"), standaloneRow);
   assert.equal(findDiscoverBrowseTarget(rows, "runtime:"), undefined);
   assert.equal(findDiscoverBrowseTarget(rows, "missing"), undefined);
+});
+
+test("V18-57: readMarketIntent errors and MarketBrowsePanel harness labels localize cleanly in English", () => {
+  const prev = i18n.get();
+  try {
+    i18n.set("en");
+    const missing = readMarketIntent({ ...focus, intentVersion: "" });
+    assert.ok(missing && "error" in missing);
+    assert.match(missing.error, /Install link is missing version/i);
+    assert.doesNotMatch(missing.error, /[\u4e00-\u9fff、。]/);
+
+    const badCommit = readMarketIntent({ ...focus, intentCommit: "abcd" });
+    assert.ok(badCommit && "error" in badCommit);
+    assert.match(badCommit.error, /40-character Git commit/i);
+    assert.doesNotMatch(badCommit.error, /[\u4e00-\u9fff、。]/);
+
+    i18n.set("zh-CN");
+    const zhMissing = readMarketIntent({ ...focus, intentVersion: "" });
+    assert.ok(zhMissing && "error" in zhMissing);
+    assert.match(zhMissing.error, /安装链接缺少 version/);
+
+    const browseSrc = readFileSync(new URL("../src/components/MarketBrowsePanel.tsx", import.meta.url), "utf8");
+    assert.match(browseSrc, /en \? "Antigravity Desktop" : "Antigravity 桌面端"/);
+  } finally {
+    i18n.set(prev);
+  }
 });

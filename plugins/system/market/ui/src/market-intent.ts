@@ -1,5 +1,6 @@
 import type { MarketPin } from "@hikoo-plugins/system-shared/browser";
 import { normalizeScenarioRef, type ShellNavigatePayload } from "@hikoo-core/ai-law-contracts";
+import { i18n } from "@hikoo-core/ai-weaver-ui";
 
 export type MarketFocus = Pick<ShellNavigatePayload, "pageId" | "tab" | "itemId" | "intentVersion" | "intentCommit" | "intentId" | "action" | "returnPageId" | "workspaceId" | "secretaryId" | "companionScenarioRef">;
 
@@ -82,17 +83,32 @@ export function findDiscoverBrowseTarget<T extends DiscoverBrowseCandidate>(
   );
 }
 
-export function readMarketIntent(focus: MarketFocus | null): MarketIntent | null {
+export function readMarketIntent(focus: MarketFocus | null, locale?: string): MarketIntent | null {
   if (focus?.tab !== "market" || (focus.pageId && !MARKET_INTENT_PAGES.has(focus.pageId))) return null;
   const { itemId, intentVersion, intentCommit, intentId, returnPageId } = focus;
   if (!intentId && !itemId && !intentVersion && !intentCommit) return { key: null };
   if (readBrowseFocus(focus)) return { key: null };
   const returnMeta = returnPageId ? { returnPageId } : {};
   const key = intentId || JSON.stringify([itemId, intentVersion, intentCommit]);
+  const isEn = !(locale ?? i18n.get() ?? "zh-CN").toLowerCase().startsWith("zh");
   if (!itemId || !intentVersion || !intentCommit) {
     const missing = [!itemId && "id", !intentVersion && "version", !intentCommit && "commit"].filter(Boolean);
-    return { key, error: "安装链接缺少 " + missing.join("、") + "。", ...returnMeta };
+    return {
+      key,
+      error: isEn
+        ? `Install link is missing ${missing.join(", ")}.`
+        : "安装链接缺少 " + missing.join("、") + "。",
+      ...returnMeta,
+    };
   }
-  if (!/^[0-9a-f]{40}$/i.test(intentCommit)) return { key, error: "安装链接的 commit 必须是 40 位 Git 提交。", ...returnMeta };
+  if (!/^[0-9a-f]{40}$/i.test(intentCommit)) {
+    return {
+      key,
+      error: isEn
+        ? "Install link commit must be a 40-character Git commit SHA."
+        : "安装链接的 commit 必须是 40 位 Git 提交。",
+      ...returnMeta,
+    };
+  }
   return { key, pin: { id: itemId, version: intentVersion, commit: intentCommit.toLowerCase() }, ...returnMeta };
 }
