@@ -3,17 +3,17 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { HarnessAuthEvent, HarnessInstallation } from "@hikoo-core/ai-law-contracts";
-import { createQoderVariantAdapter } from "./index.js";
+import { createQoderAdapter } from "../qoder/dist/index.js";
+import { createQoderCnAdapter } from "../qoder-cn/dist/index.js";
 
 const cases = [
-  { region: "global", url: "https://qoder.com/device/selectAccounts?sourceType=CLI&code=q1",
+  { createAdapter: createQoderAdapter, region: "global", url: "https://qoder.com/device/selectAccounts?sourceType=CLI&code=q1",
     configEnv: "QODER_CONFIG_DIR", account: { email: "dev@qoder.com" }, accountLabel: "dev@qoder.com" },
-  { region: "cn", url: "https://qoder.cn/device/selectAccounts?sourceType=CLI&code=cn1",
+  { createAdapter: createQoderCnAdapter, region: "cn", url: "https://qoder.cn/device/selectAccounts?sourceType=CLI&code=cn1",
     configEnv: "QODERCN_CONFIG_DIR", account: { username: "cn_dev" }, accountLabel: "cn_dev" },
-] as const;
+];
 
-for (const { region, url, configEnv, account, accountLabel } of cases) {
+for (const { createAdapter, region, url, configEnv, account, accountLabel } of cases) {
   test("Qoder " + region + " isolated auth hardens .auth, queries status -o json and logs out", async (t) => {
     const root = await mkdtemp(join(tmpdir(), "qoder-auth-test-"));
     t.after(() => rm(root, { recursive: true, force: true }));
@@ -62,10 +62,12 @@ for (const { region, url, configEnv, account, accountLabel } of cases) {
     );
     await chmod(fakeCli, 0o755);
 
-    const adapter = createQoderVariantAdapter(region);
+    const adapter = createAdapter();
+    const targetId = region === "cn" ? "qoder-cn-cli" : "qoder-cli";
+    assert.equal(adapter.targetId, targetId);
     assert.equal(adapter.capabilities.identityLogin, true);
-    const installation: HarnessInstallation = {
-      targetId: region === "cn" ? "qoder-cn-cli" : "qoder-cli",
+    const installation = {
+      targetId,
       displayName: adapter.displayName,
       kind: "cli",
       entryPath: fakeCli,
@@ -78,7 +80,7 @@ for (const { region, url, configEnv, account, accountLabel } of cases) {
     const loc = await adapter.resolveLocation({ installation, identityProfileDir: accountDir });
     assert.deepEqual(await adapter.loginStatus({ installation, environment: loc.environment }), { state: "logged-out" });
 
-    const events: HarnessAuthEvent[] = [];
+    const events = [];
     const off = adapter.onAuthEvent((ev) => events.push(ev));
     t.after(off);
 

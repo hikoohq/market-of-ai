@@ -3,15 +3,15 @@ import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { HarnessAuthEvent, HarnessInstallation } from "@hikoo-core/ai-law-contracts";
-import { createTraeVariantAdapter } from "./index.js";
+import { createTraeAdapter } from "../trae/dist/index.js";
+import { createTraeAdapter as createTraeCnAdapter } from "../trae-cn/dist/index.js";
 
 const profiles = [
-  { targetId: "trae-cli", displayName: "Trae CLI", verifiedDistribution: false,
+  { createAdapter: createTraeAdapter, targetId: "trae-cli", displayName: "Trae CLI", verifiedDistribution: false,
     prompt: "Authorize in browser:", url: "https://trae.ai/authorization?state=intl", token: "trae-intl-tok" },
-  { targetId: "trae-cn-cli", displayName: "Trae CN", verifiedDistribution: true,
+  { createAdapter: createTraeCnAdapter, targetId: "trae-cn-cli", displayName: "Trae CN", verifiedDistribution: true,
     prompt: "Open your browser to authorize:", url: "https://console.enterprise.trae.cn/authorization?state=traecn", token: "trae-cn-tok" },
-] as const;
+];
 
 for (const profile of profiles) {
   test(profile.targetId + " isolated browser auth uses file store, hardens 0600 and logs out", async (t) => {
@@ -44,11 +44,13 @@ for (const profile of profiles) {
     );
     await chmod(fakeCli, 0o755);
 
-    const adapter = createTraeVariantAdapter(profile);
+    const adapter = profile.createAdapter();
+    assert.equal(adapter.targetId, profile.targetId);
+    assert.equal(adapter.displayName, profile.displayName);
     assert.equal(adapter.capabilities.detect, profile.verifiedDistribution);
     assert.equal(adapter.capabilities.launch, profile.verifiedDistribution);
     assert.equal(adapter.capabilities.identityLogin, true);
-    const installation: HarnessInstallation = {
+    const installation = {
       targetId: profile.targetId,
       displayName: adapter.displayName,
       kind: "cli",
@@ -60,7 +62,7 @@ for (const profile of profiles) {
     const accountDir = join(root, "account-a");
     await mkdir(accountDir, { recursive: true });
     const loc = await adapter.resolveLocation({ installation, identityProfileDir: accountDir });
-    const events: HarnessAuthEvent[] = [];
+    const events = [];
     const off = adapter.onAuthEvent((ev) => events.push(ev));
     t.after(off);
 

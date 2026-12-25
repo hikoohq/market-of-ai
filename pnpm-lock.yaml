@@ -993,9 +993,6 @@ importers:
       '@hikoo-core/ai-tide-core':
         specifier: link:../../../../vortex-of-ai/packages/ai-tide-core
         version: link:../../../../vortex-of-ai/packages/ai-tide-core
-      '@hikoo-ext/cli-tui-core':
-        specifier: workspace:*
-        version: link:../cli-tui-core
       '@hikoo-ext/cli-vendor-core':
         specifier: workspace:*
         version: link:../cli-vendor-core
@@ -1018,9 +1015,6 @@ importers:
       '@hikoo-core/ai-tide-core':
         specifier: link:../../../../vortex-of-ai/packages/ai-tide-core
         version: link:../../../../vortex-of-ai/packages/ai-tide-core
-      '@hikoo-ext/cli-tui-core':
-        specifier: workspace:*
-        version: link:../cli-tui-core
       '@hikoo-ext/cli-vendor-core':
         specifier: workspace:*
         version: link:../cli-vendor-core

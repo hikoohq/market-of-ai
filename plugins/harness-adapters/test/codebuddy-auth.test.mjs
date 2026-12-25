@@ -3,20 +3,25 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { HarnessAuthEvent, HarnessInstallation } from "@hikoo-core/ai-law-contracts";
-import { createCodebuddyVariantAdapter } from "./index.js";
+import { createCodebuddyAdapter } from "../codebuddy/dist/index.js";
+import { createCodebuddyAdapter as createCodebuddyCnAdapter } from "../codebuddy-cn/dist/index.js";
 
 const cases = [
-  { targetId: "codebuddy-cli", displayName: "CodeBuddy Code", internal: false,
+  { createAdapter: createCodebuddyAdapter, targetId: "codebuddy-cli", displayName: "CodeBuddy Code", internal: false,
     methodId: "external", url: "https://www.codebuddy.ai/login?state=global", token: "cb-global-tok" },
-  { targetId: "codebuddy-cn-cli", displayName: "CodeBuddy Code CN", internal: true,
+  { createAdapter: createCodebuddyCnAdapter, targetId: "codebuddy-cn-cli", displayName: "CodeBuddy Code CN", internal: true,
     methodId: "internal", url: "https://www.codebuddy.cn/login?state=cn", token: "cb-cn-tok" },
-] as const;
+];
 
 for (const profile of cases) {
   test(profile.targetId + " isolated ACP auth applies the regional environment, hardens credentials and logs out", async (t) => {
     const root = await mkdtemp(join(tmpdir(), "codebuddy-auth-test-"));
     t.after(() => rm(root, { recursive: true, force: true }));
+    const previousRegion = process.env.CODEBUDDY_INTERNET_ENVIRONMENT;
+    delete process.env.CODEBUDDY_INTERNET_ENVIRONMENT;
+    t.after(() => {
+      if (previousRegion !== undefined) process.env.CODEBUDDY_INTERNET_ENVIRONMENT = previousRegion;
+    });
 
     const browserLog = join(root, "browser.txt");
     const fakeBrowser = join(root, "fake-browser");
@@ -36,7 +41,7 @@ for (const profile of cases) {
   const fs = require("node:fs");
   const rl = require("node:readline");
   const authFile = process.env.CODEBUDDY_AUTH_FILE_PATH;
-  if (${profile.internal} && process.env.CODEBUDDY_INTERNET_ENVIRONMENT !== "internal") process.exit(3);
+  if ((process.env.CODEBUDDY_INTERNET_ENVIRONMENT === "internal") !== ${profile.internal}) process.exit(3);
   rl.createInterface({ input: process.stdin }).on("line", (line) => {
     const msg = JSON.parse(line);
     if (msg.method === "initialize") {
@@ -55,9 +60,11 @@ for (const profile of cases) {
     );
     await chmod(fakeCli, 0o755);
 
-    const adapter = createCodebuddyVariantAdapter(profile);
+    const adapter = profile.createAdapter();
+    assert.equal(adapter.targetId, profile.targetId);
+    assert.equal(adapter.displayName, profile.displayName);
     assert.equal(adapter.capabilities.identityLogin, true);
-    const installation: HarnessInstallation = {
+    const installation = {
       targetId: profile.targetId,
       displayName: adapter.displayName,
       kind: "cli",
@@ -71,7 +78,7 @@ for (const profile of cases) {
     const loc = await adapter.resolveLocation({ installation, identityProfileDir: accountDir });
     assert.deepEqual(await adapter.loginStatus({ installation, environment: loc.environment }), { state: "logged-out" });
 
-    const events: HarnessAuthEvent[] = [];
+    const events = [];
     const off = adapter.onAuthEvent((ev) => events.push(ev));
     t.after(off);
 

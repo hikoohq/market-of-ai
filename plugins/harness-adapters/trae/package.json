@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/adapter-trae",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "AI的密径 · AI Passage — ByteDance Trae CLI harness adapter plugin (ACP stdio).",
   "license": "Apache-2.0",
   "type": "module",
@@ -19,12 +19,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "clean": "node -e \"for (const path of ['dist', 'tsconfig.tsbuildinfo']) require('node:fs').rmSync(path, { recursive: true, force: true })\"",
     "test": "node --test dist/*.test.js",
-    "check:boundaries": "node ./node_modules/@hikoo-core/ai-tide-core/scripts/check-boundaries.mjs --allow-dep @hikoo-ext/cli-vendor-core@src/index.ts --allow-dep @hikoo-ext/cli-vendor-core@src/trae.test.ts --allow-dep @hikoo-ext/cli-tui-core@src/error-registry.ts",
+    "check:boundaries": "node ./node_modules/@hikoo-core/ai-tide-core/scripts/check-boundaries.mjs --allow-dep @hikoo-ext/cli-vendor-core@src/index.ts --allow-dep @hikoo-ext/cli-vendor-core@src/trae.test.ts --allow-dep @hikoo-ext/cli-vendor-core@src/error-registry.ts",
     "pack:release": "pnpm run build && node ./node_modules/@hikoo-core/ai-tide-core/scripts/pack-release.mjs"
   },
   "dependencies": {
     "@hikoo-ext/cli-vendor-core": "workspace:*",
-    "@hikoo-ext/cli-tui-core": "workspace:*",
     "@hikoo-core/ai-law-contracts": "link:../../../../vortex-of-ai/packages/ai-law-contracts",
     "@hikoo-core/ai-tide-core": "link:../../../../vortex-of-ai/packages/ai-tide-core"
   },

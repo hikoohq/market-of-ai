@@ -25,7 +25,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test dist/*/*.test.js",
-    "check:boundaries": "node ./node_modules/@hikoo-core/ai-tide-core/scripts/check-boundaries.mjs --allow-dep @hikoo-ext/cli-auth-core@src/codebuddy/auth.ts --allow-dep @hikoo-ext/cli-auth-core@src/trae/auth.ts --allow-dep @hikoo-ext/cli-auth-core@src/qoder/auth.ts --allow-dep @hikoo-ext/cli-tui-core@src/codebuddy/index.ts --allow-dep @hikoo-ext/cli-tui-core@src/qoder/index.ts"
+    "check:boundaries": "node ./node_modules/@hikoo-core/ai-tide-core/scripts/check-boundaries.mjs --allow-dep @hikoo-ext/cli-auth-core@src/codebuddy/auth.ts --allow-dep @hikoo-ext/cli-auth-core@src/trae/auth.ts --allow-dep @hikoo-ext/cli-auth-core@src/qoder/auth.ts --allow-dep @hikoo-ext/cli-tui-core@src/codebuddy/index.ts --allow-dep @hikoo-ext/cli-tui-core@src/trae/index.ts --allow-dep @hikoo-ext/cli-tui-core@src/qoder/index.ts"
   },
   "dependencies": {
     "@hikoo-core/ai-law-contracts": "link:../../../../vortex-of-ai/packages/ai-law-contracts",

@@ -34,6 +34,7 @@ import { TraeAuthController } from "./auth.js";
 import { findTraeRolloutFile, isDirectory, locateTraeArchive, traeArchiveHomes, validTraeRollout, withTraeArchiveCopy } from "./archive.js";
 import { shareTraeLogin, traeLocation, traeLoginStatus } from "./location.js";
 import { nativeTraeCliHome, nativeTraeHome, TRAE_MODEL_KEY_ENV, traeEnv, traeExtraDirs, type TraeProfile } from "./shared.js";
+export { PLUGIN_ERROR_REGISTRY } from "@hikoo-ext/cli-tui-core";
 export { traeArchiveHomes, withTraeArchiveCopy } from "./archive.js";
 
 const CLI_VERSION_RANGE = ">=0.218.0";
