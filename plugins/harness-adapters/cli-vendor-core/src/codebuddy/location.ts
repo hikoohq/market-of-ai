@@ -14,7 +14,7 @@ import {
 import { writeJsonAtomic } from "@hikoo-core/ai-tide-core";
 import { linkLoginFile } from "@hikoo-core/ai-tide-core/adapter";
 import {
-  CODEBUDDY_TARGET_ID,
+  type CodebuddyProfile,
   codebuddyEnv,
   DEFAULT_CODEBUDDY_AUTH_ID,
   nativeCodebuddyAuthDir,
@@ -97,8 +97,8 @@ async function readJsonSafe<T>(filePath: string): Promise<T | null> {
   }
 }
 
-export async function listCodebuddyModels({ environment }: HarnessListModelsOptions): Promise<HarnessListModelsResult> {
-  const env = codebuddyEnv(environment);
+export async function listCodebuddyModels(profile: CodebuddyProfile, { environment }: HarnessListModelsOptions): Promise<HarnessListModelsResult> {
+  const env = codebuddyEnv(profile, environment);
   const dir = env.CODEBUDDY_CONFIG_DIR ??
     (environment?.homeDir || environment?.env?.HOME ? join(env.HOME, ".codebuddy") : nativeCodebuddyConfigDir());
   const config = await readJsonSafe<{ models?: Array<{ id?: unknown; name?: unknown }>; availableModels?: unknown[] }>(join(dir, "models.json"));
@@ -250,13 +250,13 @@ async function resolveNativeAuthSource(installation?: HarnessInstallation): Prom
   };
 }
 
-export async function codebuddyLocation({
+export async function codebuddyLocation(profile: CodebuddyProfile, {
   installation,
   harnessDir,
   identityProfileDir,
 }: HarnessLocationOptions): Promise<HarnessLocation> {
-  if (!installation || installation.targetId !== CODEBUDDY_TARGET_ID) {
-    throw invalidArgument("Expected a CodeBuddy Code installation.");
+  if (!installation || installation.targetId !== profile.targetId) {
+    throw invalidArgument("Expected a " + profile.displayName + " installation.");
   }
   const home = homedir();
   const nativeDir = nativeCodebuddyConfigDir();
@@ -269,6 +269,7 @@ export async function codebuddyLocation({
         env: {
           HOME: home,
           CODEBUDDY_CONFIG_DIR: nativeDir,
+          ...(profile.internal && { CODEBUDDY_INTERNET_ENVIRONMENT: "internal" }),
           ...(nativeAuthPath ? { CODEBUDDY_AUTH_FILE_PATH: nativeAuthPath } : {}),
         },
       },
@@ -292,6 +293,7 @@ export async function codebuddyLocation({
       env: {
         HOME: home,
         CODEBUDDY_CONFIG_DIR: harnessDir,
+        ...(profile.internal && { CODEBUDDY_INTERNET_ENVIRONMENT: "internal" }),
         CODEBUDDY_AUTH_FILE_PATH: authFile,
         TMPDIR: tempDir,
       },
@@ -299,7 +301,7 @@ export async function codebuddyLocation({
   };
 }
 
-export async function shareCodebuddyLogin({
+export async function shareCodebuddyLogin(profile: CodebuddyProfile, {
   nativeDir,
   harnessDir,
   identityProfileDir,
@@ -320,7 +322,7 @@ export async function shareCodebuddyLogin({
     const resolved = await resolveNativeAuthSource(installation);
     if (resolved.unresolvedPackage) {
       throw failedPrecondition(
-        "Could not resolve CodeBuddy Code package metadata for this executable; set CODEBUDDY_AUTH_FILE_PATH explicitly.",
+        "Could not resolve " + profile.displayName + " package metadata for this executable; set CODEBUDDY_AUTH_FILE_PATH explicitly.",
         { code: "ACCOUNT_SOURCE_UNRESOLVED" },
       );
     }
@@ -328,9 +330,9 @@ export async function shareCodebuddyLogin({
   }
 
   if (!source) {
-    throw failedPrecondition("Log in with CodeBuddy Code (`codebuddy`) before sharing credentials.", {
+    throw failedPrecondition("Log in with " + profile.displayName + " (`codebuddy`) before sharing credentials.", {
       code: "LOGIN_REQUIRED",
-      engineName: "CodeBuddy Code",
+      engineName: profile.displayName,
       shareLogin: true,
       ...(identityProfileDir ? { loginMode: "identity" } : {}),
     });
@@ -463,14 +465,14 @@ async function syncCodebuddyPermissions(nativeDir: string, harnessDir: string): 
   }
 }
 
-export async function codebuddyLoginStatus({
+export async function codebuddyLoginStatus(profile: CodebuddyProfile, {
   installation,
   environment,
 }: HarnessLoginStatusOptions): Promise<HarnessLoginStatus> {
   if (!environment || typeof environment !== "object") {
     throw invalidArgument("Expected a login environment.");
   }
-  const env = codebuddyEnv(environment);
+  const env = codebuddyEnv(profile, environment);
   if (env.CODEBUDDY_AUTH_TOKEN?.trim() || env.CODEBUDDY_API_KEY?.trim()) {
     return { state: "logged-in" };
   }

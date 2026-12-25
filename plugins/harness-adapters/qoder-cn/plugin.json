@@ -13,6 +13,7 @@
       "methods": [
         "adapter.info",
         "adapter.gateway.configure",
+        "adapter.gateway.handoverActive",
         "adapter.discover",
         "adapter.probe",
         "adapter.location.resolve",

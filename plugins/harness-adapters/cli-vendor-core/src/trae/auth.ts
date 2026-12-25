@@ -16,13 +16,15 @@ import {
   type HarnessAuthStartResult,
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, runProcess } from "@hikoo-core/ai-tide-core";
-import { nativeTraeHome, TRAE_TARGET_ID, traeEnv } from "./shared.js";
+import { nativeTraeHome, traeEnv, type TraeProfile } from "./shared.js";
 
 const TRAE_FILE_STORE_FLAG = 'cli_auth_credentials_store="file"';
 const TRAE_AUTH_ARTIFACTS = ["cli/auth.json", "cli/auth.lock", "auth.json", "auth.lock"] as const;
 
 export class TraeAuthController {
   private readonly manager = new CliAuthManager();
+
+  constructor(private readonly profile: TraeProfile) {}
 
   onEvent(listener: (event: HarnessAuthEvent) => void): () => void {
     return this.manager.onEvent(listener);
@@ -37,8 +39,8 @@ export class TraeAuthController {
   }
 
   async start({ installation, environment, browserLauncherPath }: HarnessAuthStartOptions): Promise<HarnessAuthStartResult> {
-    if (!installation || installation.targetId !== TRAE_TARGET_ID) {
-      throw invalidArgument("Expected a Trae CLI installation.");
+    if (!installation || installation.targetId !== this.profile.targetId) {
+      throw invalidArgument("Expected a " + this.profile.displayName + " installation.");
     }
     const env = traeEnv(environment);
     const dir = await ensureIsolatedAuthDir(env.TRAE_HOME, nativeTraeHome());
@@ -57,8 +59,8 @@ export class TraeAuthController {
   }
 
   async logout({ installation, environment }: HarnessAuthLogoutOptions): Promise<{ loggedOut: boolean }> {
-    if (installation && installation.targetId !== TRAE_TARGET_ID) {
-      throw invalidArgument("Expected a Trae CLI installation.");
+    if (installation && installation.targetId !== this.profile.targetId) {
+      throw invalidArgument("Expected a " + this.profile.displayName + " installation.");
     }
     const env = traeEnv(environment);
     const dir = await ensureIsolatedAuthDir(env.TRAE_HOME, nativeTraeHome());

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { CODEBUDDY_TARGET_ID, createCodebuddyAdapter, isSupportedCodebuddyHelp, isSupportedCodebuddyVersion, parseCodebuddyVersion } from "./index.js";
-import { resolveCodebuddyAuthId } from "./location.js";
+import { resolveCodebuddyAuthId } from "@hikoo-ext/cli-vendor-core/codebuddy";
 
 const version = "2.188.1", help = "Usage: codebuddy|cbc [options]\n  --acp\n  --append-system-prompt\n  --add-dir";
 const productId = "Tencent-Cloud.coding-copilot";

@@ -4,7 +4,11 @@ import type { HarnessEnvironmentSpec } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv } from "@hikoo-core/ai-tide-core";
 import { commonCliExtraDirs } from "@hikoo-core/ai-tide-core/adapter";
 
-export const TRAE_TARGET_ID = "trae-cli" as const;
+export type TraeProfile = {
+  targetId: "trae-cli" | "trae-cn-cli";
+  displayName: string;
+  verifiedDistribution: boolean;
+};
 export const TRAE_MODEL_KEY_ENV = "VORTEX_TRAE_MODEL_KEY" as const;
 
 export function traeExtraDirs(): string[] {
