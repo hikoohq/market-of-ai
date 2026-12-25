@@ -35,10 +35,15 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "AWS Kiro 桌面 IDE，支持一键唤起、原生 ~/.kiro MCP/Skills 共享与桌面派发。",
+      "summaryEn": "AWS Kiro’s desktop IDE supports launching from Hikoo, sharing native MCP servers and skills, and receiving tasks.",
       "downloadUrl": "https://kiro.dev/downloads/",
       "steps": [
         "从 Kiro 官网下载并安装 Kiro.app 到 /Applications。",
         "启动 Kiro 并登录 AWS Builder ID 或账号，再返回 Hikoo 扫描确认。"
+      ],
+      "stepsEn": [
+        "Download and install the Kiro desktop app from the official website.",
+        "Open Kiro and sign in with your AWS Builder ID or account, then scan again in Hikoo."
       ]
     },
     "targetId": "kiro-desktop",

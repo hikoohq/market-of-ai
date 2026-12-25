@@ -45,12 +45,17 @@
   },
   "adapterInfo": {
     "installGuide": {
-      "summary": "OpenCode 的官方 CLI。直连万径通 OpenCode Go 网关自动显示剩余额度。",
+      "summary": "OpenCode 的官方 CLI。直连 OpenCode Go 网关时自动显示剩余额度。",
+      "summaryEn": "The official OpenCode CLI shows your remaining quota when connected directly to an OpenCode Go gateway.",
       "downloadUrl": "https://opencode.ai/docs/",
       "installCommand": "npm install -g @opencode/cli",
       "steps": [
         "按官网为当前系统安装 OpenCode CLI。",
         "运行 opencode，并在会话中用 /connect 配置模型连接。"
+      ],
+      "stepsEn": [
+        "Follow the official OpenCode CLI installation instructions for your operating system.",
+        "Run opencode and use /connect to set up a model connection."
       ]
     },
     "targetId": "opencode-cli",

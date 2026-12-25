@@ -46,11 +46,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Kimi Code 的终端客户端。",
+      "summaryEn": "The command-line client for Kimi Code.",
       "downloadUrl": "https://www.kimi.com/coding/en",
       "installCommand": "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
       "steps": [
         "通过官方脚本安装 Kimi Code CLI。",
         "运行 kimi 并按提示绑定账号。"
+      ],
+      "stepsEn": [
+        "Install Kimi Code CLI with the official install script.",
+        "Run kimi and follow the prompts to link your account."
       ]
     },
     "targetId": "kimi-cli",

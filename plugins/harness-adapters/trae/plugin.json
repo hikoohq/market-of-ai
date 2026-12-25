@@ -42,10 +42,15 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "TRAE 国际站的命令行客户端。",
+      "summaryEn": "The command-line client for the international edition of TRAE.",
       "downloadUrl": "https://www.trae.ai/download",
       "steps": [
         "在 TRAE 国际站查看账号是否已开放 CLI 安装。公开下载页以桌面版为主。",
         "已从官方渠道取得 CLI 时，运行 traecli login 并完成登录，再回到 Hikoo 重新扫描。"
+      ],
+      "stepsEn": [
+        "Check the international TRAE site to see whether your account has CLI access. The public download page primarily lists the desktop app.",
+        "If you obtained the CLI from TRAE, run traecli login, sign in, and scan again in Hikoo."
       ]
     },
     "targetId": "trae-cli",

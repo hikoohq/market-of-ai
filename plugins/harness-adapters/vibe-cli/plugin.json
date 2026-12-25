@@ -42,11 +42,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Mistral AI 开源终端编程代理 Vibe CLI（含 vibe-acp 协议入口）。",
+      "summaryEn": "Vibe is Mistral AI’s open-source terminal coding agent and includes the vibe-acp entry point.",
       "downloadUrl": "https://docs.mistral.ai/vibe/code/overview",
       "installCommand": "curl -LsSf https://mistral.ai/vibe/install.sh | bash",
       "steps": [
         "运行官方安装脚本或执行 uv tool install --python 3.14 mistral-vibe。",
-        "运行 vibe 登录 Mistral 账号/设置 MISTRAL_API_KEY，或直挂万径通网关。"
+        "运行 vibe 登录 Mistral 账号、设置 MISTRAL_API_KEY，或直接接入网关。"
+      ],
+      "stepsEn": [
+        "Run the official install script or use uv tool install --python 3.14 mistral-vibe.",
+        "Run vibe and sign in to Mistral, set MISTRAL_API_KEY, or connect directly to a gateway."
       ]
     },
     "targetId": "vibe-cli",

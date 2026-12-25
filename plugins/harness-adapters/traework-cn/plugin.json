@@ -36,10 +36,15 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "TRAE 中国站的桌面工作台。",
+      "summaryEn": "The desktop workspace for the China edition of TRAE.",
       "downloadUrl": "https://docs.trae.cn/work_trae-work-web-and-desktop-quickstart",
       "steps": [
         "按官方桌面版指南下载与安装 TRAE。",
         "启动桌面应用并使用中国站账号登录，然后重新扫描。"
+      ],
+      "stepsEn": [
+        "Follow the official guide to download and install the TRAE desktop app.",
+        "Open TRAE, sign in with your China account, and scan again in Hikoo."
       ]
     },
     "targetId": "traework-cn-desktop",

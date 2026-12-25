@@ -44,11 +44,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "MiniMax Code 的终端客户端。",
+      "summaryEn": "The command-line client for MiniMax Code.",
       "downloadUrl": "https://agent.minimax.io/about",
       "installCommand": "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash",
       "steps": [
         "在官网选择 Get CLI 并按系统提示安装。",
         "进入项目目录启动客户端，按提示完成登录。"
+      ],
+      "stepsEn": [
+        "Choose Get CLI on the official site and follow the installation prompts for your system.",
+        "Start the client in your project directory and follow the prompts to sign in."
       ]
     },
     "targetId": "minimax-code-cli",

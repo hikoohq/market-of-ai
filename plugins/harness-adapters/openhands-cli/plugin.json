@@ -42,11 +42,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "OpenHands 开源终端软件工程代理，支持 ACP 与自定义 LLM 网关直挂。",
+      "summaryEn": "OpenHands is an open-source software engineering agent for the terminal, with ACP and support for custom LLM gateways.",
       "downloadUrl": "https://docs.openhands.dev/",
       "installCommand": "uv tool install openhands --python 3.12",
       "steps": [
         "通过 uv tool install openhands --python 3.12 或官方脚本安装 openhands。",
-        "运行 openhands login 登录 OpenHands Cloud，或直接绑定万径通网关。"
+        "运行 openhands login 登录 OpenHands Cloud，或直接绑定网关。"
+      ],
+      "stepsEn": [
+        "Install OpenHands with uv tool install openhands --python 3.12 or the official install script.",
+        "Run openhands login to sign in to OpenHands Cloud, or connect directly to a gateway."
       ]
     },
     "targetId": "openhands-cli",

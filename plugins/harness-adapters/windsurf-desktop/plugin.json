@@ -35,10 +35,15 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Windsurf 桌面 IDE，支持一键唤起、Cascade MCP/Skills 共享与桌面派发。",
+      "summaryEn": "Windsurf’s desktop IDE supports launching from Hikoo, sharing Cascade MCP servers and skills, and receiving tasks.",
       "downloadUrl": "https://windsurf.com/download",
       "steps": [
         "从 Windsurf 官网下载并安装 Windsurf.app 到 /Applications。",
         "启动 Windsurf 并完成账号登录，再返回 Hikoo 扫描确认。"
+      ],
+      "stepsEn": [
+        "Download and install the Windsurf desktop app from the official website.",
+        "Open Windsurf and sign in, then scan again in Hikoo."
       ]
     },
     "targetId": "windsurf-desktop",

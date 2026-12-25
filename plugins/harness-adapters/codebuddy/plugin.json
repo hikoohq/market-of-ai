@@ -45,11 +45,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "CodeBuddy Code 国际站命令行客户端。",
+      "summaryEn": "The command-line client for the international edition of CodeBuddy Code.",
       "downloadUrl": "https://www.workbuddy.ai/docs/cli/README",
       "installCommand": "npm install -g @tencent-ai/codebuddy-code",
       "steps": [
         "按官网安装 WorkBuddy Code CLI。",
         "运行 codebuddy，选择国际站账号并完成登录。"
+      ],
+      "stepsEn": [
+        "Follow the official instructions to install the CodeBuddy Code CLI.",
+        "Run codebuddy, choose the international edition, and sign in."
       ]
     },
     "targetId": "codebuddy-cli",

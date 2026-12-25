@@ -44,11 +44,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Qoder 的终端客户端。",
+      "summaryEn": "The command-line client for Qoder.",
       "downloadUrl": "https://docs.qoder.com/cli/installation",
       "installCommand": "curl -fsSL https://qoder.com/install | bash",
       "steps": [
         "按官网选择对应系统的安装方式。",
         "进入项目目录运行 qoder 并完成登录。"
+      ],
+      "stepsEn": [
+        "Follow the official Qoder CLI installation instructions for your operating system.",
+        "Run qoder in your project directory and sign in."
       ]
     },
     "targetId": "qoder-cli",

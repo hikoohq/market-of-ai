@@ -39,11 +39,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Block 开源的模型无关终端代理 Goose CLI，支持 ACP 与 OpenAI/Anthropic 网关直挂。",
+      "summaryEn": "Goose is Block’s open-source, model-agnostic terminal agent. It supports ACP and OpenAI- and Anthropic-compatible gateways.",
       "downloadUrl": "https://block.github.io/goose/",
       "installCommand": "curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash",
       "steps": [
         "运行官方安装脚本或执行 brew install block-goose-cli 安装 goose。",
-        "直接绑定万径通网关，或运行 goose configure 配置模型提供商。"
+        "直接绑定网关，或运行 goose configure 配置模型提供商。"
+      ],
+      "stepsEn": [
+        "Run the official install script or use brew install block-goose-cli.",
+        "Connect a gateway directly or run goose configure to set up your model provider."
       ]
     },
     "targetId": "goose-cli",

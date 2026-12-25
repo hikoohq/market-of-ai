@@ -39,11 +39,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Sourcegraph Amp 终端编程代理（@ampcode/cli），支持流式执行与多线程续接。",
+      "summaryEn": "Sourcegraph Amp is a terminal coding agent with streaming output and support for resuming multiple threads.",
       "downloadUrl": "https://ampcode.com/",
       "installCommand": "npm install -g @ampcode/cli",
       "steps": [
         "通过 npm install -g @ampcode/cli 或官方脚本安装 amp。",
         "运行 amp login 登录 Amp 账号，或配置 AMP_API_KEY。"
+      ],
+      "stepsEn": [
+        "Install Amp with npm install -g @ampcode/cli or the official install script.",
+        "Run amp login to sign in, or set AMP_API_KEY."
       ]
     },
     "targetId": "amp-cli",

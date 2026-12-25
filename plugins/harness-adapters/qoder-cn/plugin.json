@@ -44,11 +44,16 @@
   "adapterInfo": {
     "installGuide": {
       "summary": "Qoder CLI 中国版。",
+      "summaryEn": "The command-line client for the China edition of Qoder.",
       "downloadUrl": "https://docs.qoder.cn/cli/installation",
       "installCommand": "curl -fsSL https://static.qoder.com.cn/qoder-cli-cn/install.sh | bash",
       "steps": [
         "按官网选择对应系统的 Qoder CLI CN 安装方式。",
         "启动 CLI 后按提示使用中国站账号登录。"
+      ],
+      "stepsEn": [
+        "Follow the official installation instructions for Qoder CLI CN on your operating system.",
+        "Start the CLI and sign in with a Qoder China account when prompted."
       ]
     },
     "targetId": "qoder-cn-cli",
