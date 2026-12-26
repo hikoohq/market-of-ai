@@ -4,7 +4,7 @@
   "type": "secretary_template",
   "market_group": "people",
   "name": "Hikoo-研发总控秘书（猫猫 · 大圣女）",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "owner_github": "official",
   "summary": "Hikoo 研发总控与项目组调度秘书：主用猫猫，跨厂商候补大圣女（零 DeepSeek 候补）；内置模板完整继承红线、任务书分层、不代劳写代码、过程监督纠偏与基于事实的独立终验规范。",
   "categories": [
