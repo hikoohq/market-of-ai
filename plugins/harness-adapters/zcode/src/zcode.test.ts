@@ -77,6 +77,94 @@ test("ZCode reuses history workers, recovers from a hot exit and isolates storag
   assert.equal(isProcessAlive(idlePid), false);
 });
 
+test("ZCode history binds a real macOS socket through a short temporary directory", { skip: process.platform !== "darwin", timeout: 10_000 }, async t => {
+  const root = await temporary(t);
+  const longTmp = join(root, "history-app-server-socket-path");
+  const entryPath = join(root, "socket-worker.cjs"), attempts = join(root, "socket-workers.jsonl");
+  await mkdir(longTmp);
+  const socketName = "znr-14f16f6d-07dd-48ee-90d1-65fad924aab7.sock";
+  assert.ok(Buffer.byteLength(join(longTmp, socketName)) > 104);
+  await writeFile(entryPath, `
+    const { appendFileSync, existsSync } = require("node:fs");
+    const { createServer } = require("node:net");
+    const { join } = require("node:path");
+    const { createInterface } = require("node:readline");
+    const tmp = process.env.TMPDIR;
+    const socket = join(tmp, ${JSON.stringify(socketName)});
+    const record = error => appendFileSync(${JSON.stringify(attempts)}, JSON.stringify({ tmp, socket, error }) + "\\n");
+    const fail = error => { record(error); process.exit(1); };
+    const server = createServer(c => c.end());
+    server.on("error", error => fail(error.code)).listen(socket, () => {
+      if (!existsSync(socket)) return fail("ENAMETOOLONG");
+      record();
+      if (process.env.ZCODE_STORAGE_DIR.endsWith("startup-failure")) process.exit(1);
+      createInterface({ input: process.stdin }).on("line", line => {
+        const { id, method } = JSON.parse(line);
+        const result = method === "session/list" ? { sessions: [{ id: "existing" }] }
+          : method === "session/messages" ? { messages: [] } : {};
+        console.log(JSON.stringify({ id, result }));
+      });
+    });
+  `);
+
+  // Keep real socket files within the test's writable temporary directory.
+  const allocate = mkdtemp;
+  const shortDirs: string[] = [];
+  const allocation = t.mock.method(createRequire(import.meta.url)("node:fs/promises"), "mkdtemp", async (prefix: string) => {
+    if (prefix !== "/tmp/hikoo-zc-") return allocate(prefix);
+    const dir = await allocate(join(tmpdir(), "zc"));
+    shortDirs.push(dir);
+    return dir;
+  });
+  syncBuiltinESMExports();
+  t.after(async () => {
+    allocation.mock.restore();
+    syncBuiltinESMExports();
+    await Promise.all(shortDirs.map(dir => rm(dir, { recursive: true, force: true })));
+  });
+  const workers = async () => (await readFile(attempts, "utf8")).trim().split("\n")
+    .map(row => JSON.parse(row) as { tmp: string; socket: string; error?: string });
+  const options = (name: string, tmp = longTmp, sandbox = false) => ({
+    entryPath, cwd: root, environment: { homeDir: root, env: { TMPDIR: tmp, ZCODE_STORAGE_DIR: join(root, name),
+      ...(sandbox && { HIKOO_SANDBOX_TMP_ROOT: root }) } },
+  });
+  const adapter = new ZcodeAdapter();
+  t.after(() => adapter.dispose());
+  await assert.rejects(adapter.listNativeSessions(options("sandboxed", longTmp, true)), { code: "UNAVAILABLE" });
+  const [sandboxed] = await workers();
+  assert.equal(sandboxed.tmp, longTmp);
+  assert.match(sandboxed.error ?? "", /^(?:EINVAL|ENAMETOOLONG)$/);
+  assert.equal(allocation.mock.callCount(), 0);
+
+  assert.deepEqual((await adapter.listNativeSessions(options("account-a"))).map(session => session.nativeSessionId), ["existing"]);
+  await adapter.readHistory({ ...options("account-a", join(longTmp, "other")), nativeSessionId: "existing" });
+  const [, first] = await workers();
+  assert.equal(allocation.mock.callCount(), 1);
+  assert.equal((await workers()).length, 2);
+  assert.equal(first.tmp, shortDirs[0]);
+  assert.equal((await lstat(first.socket)).isSocket(), true);
+
+  await adapter.listNativeSessions(options("account-b"));
+  const [, , second] = await workers();
+  await assert.rejects(lstat(first.tmp), { code: "ENOENT" });
+  assert.equal((await lstat(second.socket)).isSocket(), true);
+  await adapter.dispose();
+  await assert.rejects(lstat(second.tmp), { code: "ENOENT" });
+
+  const recovering = new ZcodeAdapter();
+  t.after(() => recovering.dispose());
+  await assert.rejects(recovering.listNativeSessions(options("startup-failure")), { code: "UNAVAILABLE" });
+  await assert.rejects(lstat((await workers()).at(-1)!.tmp), { code: "ENOENT" });
+  assert.deepEqual((await recovering.listNativeSessions(options("account-b"))).map(session => session.nativeSessionId), ["existing"]);
+
+  const idle = new ZcodeAdapter(undefined, 35);
+  t.after(() => idle.dispose());
+  await idle.listNativeSessions(options("idle-account"));
+  const idleTmp = (await workers()).at(-1)!.tmp;
+  for (let attempt = 0; attempt < 100 && await lstat(idleTmp).catch(() => undefined); attempt++) await delay(20);
+  await assert.rejects(lstat(idleTmp), { code: "ENOENT" });
+});
+
 test("ZCode lists configured model variants without exposing gateway or provider credentials", async t => {
   const root = await temporary(t), storage = join(root, ".zcode");
   await mkdir(join(storage, "v2"), { recursive: true });

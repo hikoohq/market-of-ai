@@ -34,7 +34,7 @@ import { BlockingQuestionWatchdog, QUESTION_TOOL_WARN_DELAY_MS } from "./questio
 import { desktopQuotaExhausted, quotaUpdateFromError } from "./quota.js";
 import { readAntigravityTurnEvidence, type AntigravityTurnEvidence } from "./turn-evidence.js";
 import {
-  backgroundTaskId, extractAntigravityMetrics, matchesTranscriptPayload, mergeAntigravityMetrics, parseAntigravityTranscript,
+  backgroundTaskId, extractAntigravityMetrics, matchesBackgroundTaskId, matchesTranscriptPayload, mergeAntigravityMetrics, parseAntigravityTranscript,
   readAsyncCallbackTurns, readTranscriptHistory, scanBackgroundTaskFile, transcriptEndOffsetSync, transcriptFile, transcriptReplyState,
   type AntigravityTurnInput, type AsyncCallbackTurn, type BackgroundTaskScan, type PendingToolCall, type TranscriptRange, type TranscriptTurnScope,
 } from "./transcript-file.js";
@@ -108,6 +108,8 @@ export class AntigravityDesktopSession implements HarnessSession {
   private idleScanPromise?: Promise<void>;
   private idleRescanRequested = false;
   private readonly emittedAsyncReplyIds = new Set<string>();
+  private readonly taskOriginByTaskId = new Map<string, string>();
+  private lastHandedOffMessageId?: string;
   private runStateCache?: RunStateSample;
   private runStateInFlight?: RunStateFlight;
   private runStateRequestId = 0;
@@ -308,6 +310,7 @@ export class AntigravityDesktopSession implements HarnessSession {
     if (this.activeTurnSteers) throw conflict("Antigravity Desktop session already has an active turn.");
 
     const messageId = options.messageId ?? randomUUID();
+    this.lastHandedOffMessageId = undefined;
     const activeTurnSteers = this.activeTurnSteers = new Set<string>();
     this.turnGeneration++;
     const controller = new AbortController();
@@ -437,6 +440,7 @@ export class AntigravityDesktopSession implements HarnessSession {
       const lastTextReply = (messages: HarnessMessage[]) =>
         messages.filter(({ role, parts }) => role === "assistant" && parts.some(part => part.type === "text")).at(-1);
       let finalTurnMetrics: HarnessSessionMetrics | undefined;
+      let confirmedHandoff = false;
       const beforeOffset = cursor.offset;
       let streamOffset = beforeOffset;
       const streamed = new Map<string, string>();
@@ -472,6 +476,8 @@ export class AntigravityDesktopSession implements HarnessSession {
               streamed.set(key, revision);
               if (part.type === "tool") {
                 const status = part.status ?? "running";
+                const taskId = status === "completed" && backgroundTaskId(part.output);
+                if (taskId) this.rememberTaskOrigin(taskId, messageId);
                 if (part.callId !== undefined) {
                   if (status === "completed" || status === "error") finishedTools.add(part.callId);
                   else if (finishedTools.has(part.callId)) continue;
@@ -586,6 +592,7 @@ export class AntigravityDesktopSession implements HarnessSession {
               }
             }
             if (steered || confirmedWhileIdle || confirmedFromTranscript) {
+              confirmedHandoff = Boolean(confirmedWhileIdle && handedOff);
               finalTurnMetrics = extractAntigravityMetrics(appended.content, { start, observedAtByStep });
               const syncedOffset = appended.turnState === "ended" ? appended.end ?? appended.size : appended.size;
               syncedCursor = { file: transcriptFile(conversationId, this.transcriptDir, cursor.full), offset: syncedOffset };
@@ -635,7 +642,10 @@ export class AntigravityDesktopSession implements HarnessSession {
       };
       if (!reachedNextInput) this.lastKnownRunState = { conversationId, state: "idle" };
       if (failure) emitFailure(failure, result.turnUsage, result.servedModel ?? turnModel);
-      else this.emit({ type: "turn-completed", result });
+      else {
+        if (confirmedHandoff) this.lastHandedOffMessageId = messageId;
+        this.emit({ type: "turn-completed", result });
+      }
       if (turnQuota) this.emitQuota(turnQuota);
       return result;
     } catch (error) {
@@ -953,6 +963,26 @@ export class AntigravityDesktopSession implements HarnessSession {
     this.idleScanPromise = scan;
   }
 
+  private rememberTaskOrigin(taskId: string, messageId: string) {
+    this.taskOriginByTaskId.set(taskId, messageId);
+    if (this.taskOriginByTaskId.size > 200) {
+      const oldest = this.taskOriginByTaskId.keys().next().value;
+      if (oldest !== undefined) this.taskOriginByTaskId.delete(oldest);
+    }
+  }
+
+  private asyncReplyOrigins(taskIds: string[] = []): string[] {
+    const ids = new Set<string>();
+    for (const taskId of taskIds) {
+      const origin = this.taskOriginByTaskId.get(taskId);
+      if (origin !== undefined) ids.add(origin);
+      else for (const [knownTask, messageId] of this.taskOriginByTaskId) {
+        if (matchesBackgroundTaskId(knownTask, taskId)) ids.add(messageId);
+      }
+    }
+    return [...ids];
+  }
+
   private emitAsyncReply(conversationId: string, turn: AsyncCallbackTurn, nextOffset: number): void {
     this.lastSyncedOffset = Math.max(this.lastSyncedOffset, nextOffset);
     const text = turn.text?.trim();
@@ -968,10 +998,14 @@ export class AntigravityDesktopSession implements HarnessSession {
       this.lastMetrics = mergeAntigravityMetrics(this.lastMetrics, turn.metrics);
       if (turn.metrics.tokensPerSec === undefined) this.lastMetrics = stripSpeed(this.lastMetrics);
     }
+    const originMessageIds = this.asyncReplyOrigins(turn.taskIds);
+    const originMessageId = originMessageIds[0] ?? this.lastHandedOffMessageId;
     this.emit({
       type: "async-reply",
       replyId,
       text,
+      ...(originMessageId && { originMessageId }),
+      ...(originMessageIds.length > 1 && { originMessageIds }),
       ...(turn.servedModel ? { servedModel: turn.servedModel } : {}),
       ...(turn.metrics ? { metrics: this.lastMetrics ?? turn.metrics } : {}),
     });

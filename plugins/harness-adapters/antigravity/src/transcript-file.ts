@@ -63,6 +63,18 @@ function systemMessageEnvelope(row: Record<string, unknown>, content: string) {
   return { sender, lowPriority, backgroundCallback, noticeHeader, nonSystemSender };
 }
 
+function callbackTaskIds(row: Record<string, unknown>, content: string) {
+  const { sender } = systemMessageEnvelope(row, content);
+  const ids = Array.from(content.matchAll(/\bTask id\s+["']?([^\s"']+)["']?\s+(?:finished|completed|failed|cancelled|canceled|stopped|killed|exited)\b/gi),
+    match => match[1]);
+  if (sender) ids.push(sender);
+  return ids;
+}
+
+export function matchesBackgroundTaskId(task: string, id: string) {
+  return task === id || task.endsWith("/" + id) || id.endsWith("/" + task);
+}
+
 export function isInternalSystemMessage(row: Record<string, unknown>, content: string): boolean {
   if (row.type !== "SYSTEM_MESSAGE") return false;
   const { lowPriority, backgroundCallback, noticeHeader, nonSystemSender } = systemMessageEnvelope(row, content);
@@ -411,6 +423,7 @@ export interface AsyncCallbackTurn {
   endOffset: number;
   sealed: boolean;
   strictDone: boolean;
+  taskIds?: string[];
   text?: string;
   servedModel?: string;
   metrics?: HarnessSessionMetrics;
@@ -506,12 +519,9 @@ function trackBackgroundTaskRow(scan: BackgroundTaskScan, row: Record<string, un
       return;
     }
     if (!scan.active.size) return;
-    const { sender } = systemMessageEnvelope(row, content);
-    const finished = Array.from(content.matchAll(/\bTask id\s+["']?([^\s"']+)["']?\s+(?:finished|completed|failed|cancelled|canceled|stopped|killed|exited)\b/gi),
-      match => match[1]);
-    if (sender) finished.push(sender);
+    const finished = callbackTaskIds(row, content);
     for (const id of scan.active) {
-      if (finished.some(task => task === id || task.endsWith("/" + id) || id.endsWith("/" + task))) scan.active.delete(id);
+      if (finished.some(task => matchesBackgroundTaskId(task, id))) scan.active.delete(id);
     }
     return;
   }
@@ -591,6 +601,7 @@ export async function readAsyncCallbackTurns(file: string, offset: number): Prom
     type OpenAsyncTurn = {
       startOffset: number;
       rawLines: string[];
+      taskIds: Set<string>;
       finalReply?: { text: string; servedModel?: string; strictDone: boolean };
     };
     const turns: AsyncCallbackTurn[] = [];
@@ -610,6 +621,7 @@ export async function readAsyncCallbackTurns(file: string, offset: number): Prom
         endOffset,
         sealed,
         strictDone: reply?.strictDone ?? false,
+        ...(current.taskIds.size > 0 && { taskIds: [...current.taskIds] }),
         ...(reply ? {
           text: reply.text,
           ...(reply.servedModel ? { servedModel: reply.servedModel } : {}),
@@ -634,15 +646,12 @@ export async function readAsyncCallbackTurns(file: string, offset: number): Prom
 
       if (isAsyncCallbackSystemMessage(row, content)) {
         if (mode === "external" && !externalDone) continue;
-        if (mode === "async" && current) {
-          if (current.finalReply) {
-            sealCurrent(absStart, true);
-            current = { startOffset: absStart, rawLines: [] };
-          }
-        } else {
+        if (mode !== "async" || !current || current.finalReply) {
+          sealCurrent(absStart, true);
           mode = "async";
-          current = { startOffset: absStart, rawLines: [] };
+          current = { startOffset: absStart, rawLines: [], taskIds: new Set() };
         }
+        for (const id of callbackTaskIds(row, content)) current.taskIds.add(id);
         continue;
       }
 

@@ -156,7 +156,15 @@ type HistoryConnection = {
   drained?: () => void;
   idleTimer?: ReturnType<typeof setTimeout>;
   stopping?: Promise<void>;
+  shortTmpDir?: string;
 };
+
+async function allocateShortMacTmpDir(candidateTmp: string | undefined, sandboxTmpRoot: string | undefined) {
+  // macOS sun_path caps ZCode's `$TMPDIR/znr-<uuid>.sock` at 104 bytes.
+  if (process.platform === "darwin" && !sandboxTmpRoot && Buffer.byteLength(candidateTmp || tmpdir()) > 54) {
+    return mkdtemp("/tmp/hikoo-zc-");
+  }
+}
 
 export class ZcodeAdapter implements HarnessAdapter {
   readonly cliVersionRange = CLI_VERSION_RANGE;
@@ -355,12 +363,8 @@ export class ZcodeAdapter implements HarnessAdapter {
       await gateway?.restore();
     };
     try {
-      // macOS Unix socket paths (sun_path) cap at 104 bytes; ZCode binds `$TMPDIR/znr-<uuid>.sock` (~46 bytes).
-      const candidateTmp = plan.env.TMPDIR || tmpdir();
-      if (process.platform === "darwin" && !options.environment?.env?.HIKOO_SANDBOX_TMP_ROOT && Buffer.byteLength(candidateTmp) > 54) {
-        shortTmpDir = await mkdtemp("/tmp/hikoo-zc-");
-        plan.env.TMPDIR = shortTmpDir;
-      }
+      shortTmpDir = await allocateShortMacTmpDir(plan.env.TMPDIR, options.environment?.env?.HIKOO_SANDBOX_TMP_ROOT);
+      if (shortTmpDir) plan.env.TMPDIR = shortTmpDir;
       if (options.skills?.length) {
         skillCleanup = await mountHarnessSkills(join(plan.env.ZCODE_STORAGE_DIR, "skills"), options.skills);
       }
@@ -414,10 +418,12 @@ export class ZcodeAdapter implements HarnessAdapter {
   private stopHistory(connection: HistoryConnection): Promise<void> {
     clearTimeout(connection.idleTimer);
     connection.controller.abort();
-    return connection.stopping ??= connection.connecting.then(client => client.stop(), () => {});
+    return connection.stopping ??= connection.connecting.then(client => client.stop(), () => {}).finally(async () => {
+      if (connection.shortTmpDir) await rm(connection.shortTmpDir, { recursive: true, force: true }).catch(() => undefined);
+    });
   }
 
-  private acquireHistory(plan: HarnessLaunchPlan) {
+  private acquireHistory(plan: HarnessLaunchPlan, sandboxTmpRoot?: string) {
     const key = JSON.stringify([
       plan.command, plan.args, plan.env.HOME, plan.env.ZCODE_STORAGE_DIR, plan.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE,
     ]);
@@ -436,7 +442,14 @@ export class ZcodeAdapter implements HarnessAdapter {
       if (!connection) {
         const controller = new AbortController();
         const opened: HistoryConnection = {
-          key, controller, connecting: connectZcodeAppServer(plan, 12_000, controller.signal), inFlight: 0,
+          key, controller, inFlight: 0,
+          connecting: Promise.resolve().then(async () => {
+            controller.signal.throwIfAborted();
+            const launchPlan = { ...plan, env: { ...plan.env } };
+            opened.shortTmpDir = await allocateShortMacTmpDir(launchPlan.env.TMPDIR, sandboxTmpRoot);
+            if (opened.shortTmpDir) launchPlan.env.TMPDIR = opened.shortTmpDir;
+            return connectZcodeAppServer(launchPlan, 12_000, controller.signal);
+          }),
         };
         void opened.connecting.then(client => { opened.client = client; }, () => {});
         connection = this.history = opened;
@@ -463,20 +476,21 @@ export class ZcodeAdapter implements HarnessAdapter {
     connection.idleTimer = idleTimer;
   }
 
-  private async queryHistory<T>(plan: HarnessLaunchPlan, read: (client: ZcodeProtocolClient) => Promise<T>, retry = true): Promise<T> {
-    const { connection, reused } = await this.acquireHistory(plan);
+  private async queryHistory<T>(plan: HarnessLaunchPlan, sandboxTmpRoot: string | undefined,
+    read: (client: ZcodeProtocolClient) => Promise<T>, retry = true): Promise<T> {
+    const { connection, reused } = await this.acquireHistory(plan, sandboxTmpRoot);
     let client: ZcodeProtocolClient | undefined;
     try {
       client = await connection.connecting;
       return await read(client);
     } catch (error) {
       const disconnected = client?.isClosed || (isVortexError(error) && error.code === "TIMEOUT");
-      if (!client || disconnected) void this.stopHistory(connection);
+      if (!client || disconnected) await this.stopHistory(connection);
       if (!client || !disconnected || !reused || !retry || this.disposed) throw error;
     } finally {
       this.releaseHistory(connection);
     }
-    return this.queryHistory(plan, read, false);
+    return this.queryHistory(plan, sandboxTmpRoot, read, false);
   }
 
   async dispose() {
@@ -488,7 +502,7 @@ export class ZcodeAdapter implements HarnessAdapter {
   async listNativeSessions(options: HarnessListNativeSessionsOptions): Promise<HarnessNativeSessionSummary[]> {
     const cwd = resolve(options.cwd ?? homedir());
     const plan = await this.prepareLaunch({ ...options, cwd, action: "new" });
-    return this.queryHistory(plan, async client => {
+    return this.queryHistory(plan, options.environment?.env?.HIKOO_SANDBOX_TMP_ROOT, async client => {
       const res = asRecord(await client.call("session/list", {
         ...(options.cwd ? { workspace: { workspacePath: cwd, workspaceKey: cwd } } : {}),
         ...(options.limit ? { limit: options.limit } : {}),
@@ -511,7 +525,7 @@ export class ZcodeAdapter implements HarnessAdapter {
   async readHistory(options: HarnessReadHistoryOptions) {
     const cwd = resolve(options.cwd ?? homedir());
     const plan = await this.prepareLaunch({ ...options, cwd, action: "resume" });
-    return this.queryHistory(plan, async client => {
+    return this.queryHistory(plan, options.environment?.env?.HIKOO_SANDBOX_TMP_ROOT, async client => {
       await client.call("session/resume", {
         sessionId: options.nativeSessionId,
         workspace: { workspacePath: cwd, workspaceKey: cwd },

@@ -1161,7 +1161,7 @@ const turnPayload = "Run background task";
 const doneReply = (content: string) => ({ type: "PLANNER_RESPONSE", status: "DONE", content });
 const backgroundCallback = (content: string) => ({ type: "SYSTEM_MESSAGE", source: "background_callback", content });
 
-async function activeCallbackFixture(t: TestContext, output: string, resumed = false, mcpProxy?: StdioMcpProxy) {
+async function activeCallbackFixture(t: TestContext, output: string | ((text: string) => string), resumed = false, mcpProxy?: StdioMcpProxy) {
   const dataDir = await mkdtemp(join(tmpdir(), "hikoo-ag-active-"));
   t.after(() => rm(dataDir, { recursive: true, force: true }));
   const conversationId = "active-callback";
@@ -1185,7 +1185,7 @@ async function activeCallbackFixture(t: TestContext, output: string, resumed = f
       if (method === "conversation.send") {
         const input = params.asUser ? { type: "USER_INPUT", content: params.text } : { type: "SYSTEM_MESSAGE",
           content: `<SYSTEM_MESSAGE>\n[Message] sender=system priority=MESSAGE_PRIORITY_HIGH content=${params.text}\n</SYSTEM_MESSAGE>` };
-        await appendFile(file, jsonl([input]) + output);
+        await appendFile(file, jsonl([input]) + (typeof output === "string" ? output : output(params.text ?? "")));
         return { submitted: true };
       }
       if (method === "conversation.nativeTranscriptCursor" || method === "conversation.turnEvidence") return {};
@@ -1204,6 +1204,44 @@ async function activeCallbackFixture(t: TestContext, output: string, resumed = f
   const asyncReplies = () => events.filter(event => event.type === "async-reply").map(({ replyId, text }) => [replyId, text]);
   return { session, desktop, file, beforeOffset: Buffer.byteLength(history), conversationId, events, asyncReplies };
 }
+
+test("Antigravity attributes merged callbacks to the distinct turns that started their tasks", { timeout: 5000 }, async t => {
+  const fixture = await activeCallbackFixture(t, text => {
+    const ids = text === "Start earlier tasks" ? ["earlier-one", "earlier-two", "delayed"]
+      : text === "Start later task" ? ["later-one"] : [];
+    return ids.length ? jsonl([
+      { type: "PLANNER_RESPONSE", status: "RUNNING", tool_calls: ids.map(id => ({ id, name: "run_command" })) },
+      ...ids.map(id => ({ type: "GENERIC", tool_call_id: id, status: "RUNNING",
+        content: `Tool is running as a background task with task id: ${id}.` })),
+    ]) : jsonl([doneReply("Human reply")]);
+  }, true);
+  const { session, file, conversationId, events } = fixture;
+  await session.send("Start earlier tasks", { messageId: "earlier-turn" });
+  await session.send("Start later task", { messageId: "later-turn" });
+  const replies = () => events.filter(event => event.type === "async-reply");
+  await appendFile(file, jsonl([
+    { ...backgroundCallback("Task finished"), sender: `${conversationId}/earlier-one` },
+    backgroundCallback('Task id "earlier-two" finished'),
+    backgroundCallback('Task id "later-one" finished'),
+    doneReply("Merged result"),
+    backgroundCallback("No task ID in this callback"),
+    doneReply("Adjacent result"),
+  ]));
+  await waitForAsyncReply(() => replies().length >= 2);
+
+  await session.send("Human question", { messageId: "human-turn" });
+  await appendFile(file, jsonl([
+    backgroundCallback('Task id "delayed" finished'), doneReply("Delayed result"),
+    backgroundCallback("No task ID after the human turn"), doneReply("Unknown origin"),
+  ]));
+  await waitForAsyncReply(() => replies().length >= 4);
+  assert.deepEqual(replies().map(({ text, originMessageId, originMessageIds }) => [text, originMessageId, originMessageIds]), [
+    ["Merged result", "earlier-turn", ["earlier-turn", "later-turn"]],
+    ["Adjacent result", "later-turn", undefined],
+    ["Delayed result", "earlier-turn", undefined],
+    ["Unknown origin", undefined, undefined],
+  ]);
+});
 
 test("Antigravity waits for ask_user after a completed text reply and an idle status", { timeout: 5_000 }, async t => {
   let waiting = true, now = Date.now(), polls = 0;
