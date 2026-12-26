@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { lstat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import {
   failedPrecondition,
   invalidArgument,
@@ -9,21 +8,9 @@ import {
   type HarnessEnvironmentSpec,
   type HarnessMcpServer,
   type HarnessSessionOptions,
-  type HarnessSkillMaterial,
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv } from "@hikoo-core/ai-tide-core";
-import { syncCodexSkills } from "./skills-mount.js";
-
-export async function mountAssessmentSkills(workspace: string, skills: HarnessSkillMaterial[]): Promise<string[]> {
-  const scope = join(workspace, ".agents");
-  for (const path of [scope, join(scope, "skills")]) {
-    const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-    });
-    if (info && !info.isDirectory()) throw failedPrecondition("Assessment skills require a local workspace directory.");
-  }
-  return syncCodexSkills(scope, skills, false);
-}
+export { mountAssessmentSkills, mountCodexAssessmentSkills, mountCodexSkills, syncCodexSkills } from "./skills-mount.js";
 
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 

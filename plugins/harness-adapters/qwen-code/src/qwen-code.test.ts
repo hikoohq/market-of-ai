@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { promises as filesystem } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { runProcess } from "@hikoo-core/ai-tide-core";
 import { discoverQwenProjectCwds, locateQwenArchive, qwenArchiveRoots } from "./archive.js";
 import { createQwenCodeAdapter, isConfiguredQwenMcpPermission, isSupportedQwenHelp, isSupportedQwenVersion,
   parseQwenCodeVersion, QWEN_CODE_TARGET_ID } from "./index.js";
@@ -49,6 +52,64 @@ prompt(async sessionId => {
 `, { mode: 0o755 });
   return entryPath;
 }
+
+test("W2-32 Qwen passes a multiline .cmd prompt to Node before the sandbox wrapper", async t => {
+  const root = join(await temporary(t), "Users Test User 技能配置"), adapter = createQwenCodeAdapter();
+  const target = join(root, "node_modules", "qwen", "cli.cjs"), entryPath = join(root, "qwen.cmd");
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n");
+  await writeFile(entryPath, ['@SETLOCAL', '@IF EXIST "%~dp0\\node.exe" (',
+    '  "%~dp0\\node.exe" --no-warnings "%~dp0\\node_modules\\qwen\\cli.cjs" %*', ') ELSE (',
+    '  @SET PATHEXT=%PATHEXT:;.JS;=;%', '  node --no-warnings "%~dp0\\node_modules\\qwen\\cli.cjs" %*', ')', ''].join("\r\n"));
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  const systemPrompt = '第一行\r\n第二行 "quoted" %PATH% & | ^\nLast';
+  const path = dirname(process.execPath), wrapper = join(root, "sandbox.exe");
+  const options = { entryPath, cwd: root, action: "new" as const, systemPrompt };
+  const wrapped = await adapter.prepareLaunch({ ...options, environment: { homeDir: root, env: { PATH: path, HIKOO_SANDBOX_EXEC: wrapper } } });
+  t.diagnostic(JSON.stringify({ command: wrapped.command, args: wrapped.args.map(value => value === systemPrompt ? "<multiline prompt>" : value) }));
+  assert.equal(wrapped.command, wrapper);
+  assert.equal(wrapped.args[1], "--no-warnings");
+  assert.equal(wrapped.args[2], target);
+  assert.equal(wrapped.args.at(-1), systemPrompt);
+  const plain = await adapter.prepareLaunch({ ...options, environment: { homeDir: root, env: { PATH: path } } });
+  const result = await runProcess(plain.command, plain.args, { env: plain.env, cwd: plain.cwd });
+  assert.equal(result.code, 0, result.error ?? result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), ["--acp", "--append-system-prompt", systemPrompt]);
+  assert.equal((await adapter.prepareLaunch(options, true)).command, entryPath);
+});
+
+test("W2-31 Qwen ACP and TUI release their shared Windows skill copy", { skip: process.platform === "win32" }, async t => {
+  const root = await temporary(t), homeDir = join(root, "Users Test User 技能配置"), entryPath = await fakeCli(root);
+  const dirPath = join(homeDir, "frozen skill"), entryFile = join(dirPath, "SKILL.md"), qwenHome = join(homeDir, ".qwen");
+  await mkdir(dirPath, { recursive: true });
+  await writeFile(entryFile, "# Frozen\n");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const attempts: string[] = [];
+  t.mock.method(filesystem, "symlink", async (_source: string, _target: string, type: string) => {
+    attempts.push(type);
+    throw Object.assign(new Error("Fixture refuses junction"), { code: "EPERM" });
+  });
+  syncBuiltinESMExports();
+  t.after(() => { Object.defineProperty(process, "platform", platform); t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const adapter = createQwenCodeAdapter(), mounted = join(qwenHome, "skills", "fixture");
+  const options = { entryPath, cwd: root, action: "new" as const, environment: { homeDir, env: { QWEN_HOME: qwenHome } },
+    skills: [{ name: "fixture", dirPath, entryFile }] };
+  try {
+    const session = await adapter.openSession(options);
+    t.after(() => session.close());
+    const tui = await adapter.prepareTuiLaunch({ options });
+    try {
+      await tui.cleanup?.();
+      assert.equal(await readFile(join(mounted, "SKILL.md"), "utf8"), "# Frozen\n");
+      assert.deepEqual(attempts, ["junction"]);
+    } finally { await session.close(); }
+    await assert.rejects(lstat(mounted), { code: "ENOENT" });
+    assert.equal(await readFile(entryFile, "utf8"), "# Frozen\n");
+  } finally { t.diagnostic("Qwen mount attempts " + JSON.stringify(attempts)); }
+});
 
 test("Qwen lists model IDs from the selected profile, resolves duplicate IDs by selectedType, and omits credentials", async t => {
   const { adapter, harnessDir } = await profiles(t);

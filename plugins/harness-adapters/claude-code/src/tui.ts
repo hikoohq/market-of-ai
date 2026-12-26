@@ -1,8 +1,8 @@
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { HarnessSessionOptions, HarnessTuiPrepareOptions, HarnessTuiPreparedLaunch } from "@hikoo-core/ai-law-contracts";
+import { invalidArgument, type HarnessSessionOptions, type HarnessTuiPrepareOptions, type HarnessTuiPreparedLaunch } from "@hikoo-core/ai-law-contracts";
 import { ensureDir } from "@hikoo-core/ai-tide-core";
-import { createTuiTempDir, prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
+import { createTuiTempDir, mountSkillDirectory, prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
 import { buildClaudeEnv, claudeLaunchContext } from "./artifacts.js";
 import { claudeSessionTarget, restoreClaudeHistory } from "./transcript.js";
 
@@ -25,7 +25,10 @@ async function mountClaudeTools(args: string[], dir: string, options: HarnessSes
     await mkdir(join(plugin, ".claude-plugin"), { recursive: true });
     await writeFile(join(plugin, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "hikoo-frozen-skills", version: "1.0.0" }));
     const skills = await ensureDir(join(plugin, "skills"));
-    for (const skill of options.skills) await symlink(resolve(skill.dirPath), join(skills, skill.name));
+    for (const skill of options.skills) {
+      if (!skill.name || /[\\/]|^\.\.?$/.test(skill.name)) throw invalidArgument("Claude Code received an invalid Skill name.");
+      await mountSkillDirectory(resolve(skill.dirPath), join(skills, skill.name));
+    }
     args.push("--plugin-dir", plugin);
   }
 }

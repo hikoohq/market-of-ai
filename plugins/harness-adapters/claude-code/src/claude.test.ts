@@ -1,4 +1,5 @@
 import * as assert from "node:assert/strict";
+import { promises as filesystem } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { createRequire, syncBuiltinESMExports } from "node:module";
@@ -18,6 +19,37 @@ async function temporary(t: TestContext) {
   t.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }
+
+test("W2-31 Claude mounts frozen skills through Windows copy fallback in headless and TUI launches", { skip: process.platform === "win32" }, async t => {
+  const root = await realpath(await temporary(t)), cwd = join(root, "Users Test User", "技能配置");
+  const dirPath = join(cwd, "frozen skill"), entryFile = join(dirPath, "SKILL.md");
+  await mkdir(dirPath, { recursive: true });
+  await writeFile(entryFile, "# Frozen\n");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const attempts: string[] = [];
+  t.mock.method(filesystem, "symlink", async (_source: string, _target: string, type: string) => {
+    attempts.push(type);
+    throw Object.assign(new Error("Fixture refuses directory links"), { code: "EPERM" });
+  });
+  syncBuiltinESMExports();
+  t.after(() => { Object.defineProperty(process, "platform", platform); t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const options = { entryPath: process.execPath, cwd, action: "new" as const, skills: [{ name: "fixture", dirPath, entryFile }],
+    environment: { configDir: cwd, env: { HIKOO_SANDBOX_TMP_ROOT: root, TMPDIR: root } } };
+  const adapter = new ClaudeCodeAdapter();
+  try {
+    const artifacts = await prepareSessionArtifacts(options);
+    try { assert.equal(await readText(join(artifacts.pluginDir!, "skills", "fixture", "SKILL.md")), "# Frozen\n"); }
+    finally { await rm(artifacts.tempDir, { recursive: true, force: true }); }
+    const tui = await adapter.prepareTuiLaunch({ options, sandboxTempRoot: root });
+    const plugin = flag(tui.args, "--plugin-dir")!;
+    try { assert.equal(await readText(join(plugin, "skills", "fixture", "SKILL.md")), "# Frozen\n"); }
+    finally { await tui.cleanup?.(); }
+    await absent(plugin);
+    assert.deepEqual(attempts, ["junction", "junction"]);
+    assert.equal(await readText(entryFile), "# Frozen\n");
+  } finally { t.diagnostic("Claude mount attempts " + JSON.stringify(attempts)); }
+});
 
 test("Claude launch plans use the same managed gateway base and keep the key outside settings", async t => {
   const cwd = await temporary(t), adapter = new ClaudeCodeAdapter();

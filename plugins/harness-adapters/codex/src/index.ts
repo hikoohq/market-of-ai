@@ -1,4 +1,4 @@
-import { composeTuiCleanups, probeCliVersion } from "@hikoo-core/ai-tide-core/adapter";
+import { probeCliVersion } from "@hikoo-core/ai-tide-core/adapter";
 import { prepareTuiLaunch } from "./tui.js";
 import { codexConfigDir, discoverCodexNativeAssets, positiveSafeInt, readCodexConfigContextWindow,
   readCodexModelsCacheContextWindows } from "./native.js";
@@ -17,7 +17,7 @@ import {
 } from "./location.js";
 import { CodexMcpHost, CodexStdioMcpProxy, HOST_MCP_SERVER_NAMES, isCodexHostMcpName } from "./mcp-router.js";
 import { createRequire } from "node:module";
-import { realpath, rm, stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import {
@@ -60,8 +60,7 @@ import {
   stopOwned,
 } from "@hikoo-core/ai-tide-core";
 import { appendCodexContextWindowArgs, buildCodexEnv, buildCodexMcp, codexContextWindowConfig, codexMcpOverride,
-  hasOuterWriteBoundary, mountAssessmentSkills } from "./launch.js";
-import { mountCodexSkills, syncCodexSkills } from "./skills-mount.js";
+  hasOuterWriteBoundary, mountCodexAssessmentSkills, mountCodexSkills, syncCodexSkills } from "./launch.js";
 import { asRecord, asString, isActiveWriterError, spawnCodexAppServer, type AppServerConn } from "./app-server.js";
 import { CodexAppServerSession } from "./session.js";
 import { discoverCodexCommandSkills, fingerprintCodexSkillInputs } from "./native-commands.js";
@@ -438,23 +437,20 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
     const mcp = buildCodexMcp(options.mcpServers);
-    const explicitHome = options.environment?.configDir ?? options.environment?.homeDir;
     const effectiveHome = resolve(codexHistoryHome(options.environment));
-    let cleanupSkills: (() => Promise<void>) | undefined;
-    if (options.assessmentWorkspace && options.skills?.length) {
-      const links = await mountAssessmentSkills(await realpath(options.cwd), options.skills);
-      cleanupSkills = composeTuiCleanups(links.map(link => () => rm(link, { force: true })));
-    } else if (!explicitHome && !options.omitTools && options.skills?.length) {
-      cleanupSkills = await mountCodexSkills(effectiveHome, options.skills);
-    }
+    const skillMounts = options.assessmentWorkspace && options.skills?.length
+      ? await mountCodexAssessmentSkills(await realpath(options.cwd), options.skills)
+      : !options.omitTools && options.skills?.length
+        ? await mountCodexSkills(effectiveHome, options.skills)
+        : undefined;
     try {
       const launch = await this.prepareLaunch(
-        explicitHome || options.assessmentWorkspace ? options : { ...options, skills: undefined },
+        { ...options, skills: options.assessmentWorkspace ? options.skills : undefined },
         mcp,
       );
-      return await this.openPreparedSession(options, launch, mcp, effectiveHome, cleanupSkills);
+      return await this.openPreparedSession(options, launch, mcp, effectiveHome, skillMounts?.cleanup);
     } catch (error) {
-      await cleanupSkills?.().catch(() => undefined);
+      await skillMounts?.cleanup().catch(() => undefined);
       throw error;
     }
   }

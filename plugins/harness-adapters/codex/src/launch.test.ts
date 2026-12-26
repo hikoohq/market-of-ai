@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
+import { promises as filesystem } from "node:fs";
 import { lstat, mkdir, readFile, readlink, realpath, rename, symlink, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { CodexAdapter } from "./index.js";
-import { mountAssessmentSkills } from "./launch.js";
+import { mountAssessmentSkills, mountCodexSkills, syncCodexSkills } from "./launch.js";
 import { appServer, temporary } from "./test/fixture.js";
 
 async function ordinaryProfile(t: TestContext) {
@@ -105,6 +107,69 @@ test("M-30 R-4b preserves read errors from the requested skill", async t => {
     ...options, skills: [{ ...skill, dirPath, entryFile: join(dirPath, "SKILL.md") }],
   }), { code: "INVALID_ARGUMENT", details: { code: "SKILL_MISSING_ENTRYPOINT" } });
   assert.equal(await readlink(link), original);
+});
+
+test("W2-31 Codex closes Windows copy mounts for explicit, implicit and assessment profiles", { skip: process.platform === "win32" }, async t => {
+  const root = join(await realpath(await temporary(t)), "Users Test User 技能配置");
+  const dirPath = join(root, "frozen skill"), entryFile = join(dirPath, "SKILL.md");
+  await mkdir(dirPath, { recursive: true });
+  await writeFile(entryFile, "---\nname: fixture\ndescription: Test skill\n---\n# Frozen\n");
+  const contents = await readFile(entryFile, "utf8");
+  const configDir = join(root, "profile"), explicit = { configDir }, implicit = { env: { CODEX_HOME: configDir } };
+  const options = { cwd: root, action: "new" as const, skills: [{ name: "fixture", dirPath, entryFile }] };
+  const entryPath = await appServer(root, `read(msg => {
+    if (msg.method === "config/read") return reply(msg, { config: { default_permissions: "hikoo-assessment" } });
+    if (msg.method === "thread/start") return reply(msg, { thread: { id: "thread", turns: [] } });
+  });`);
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const attempts: string[] = [];
+  t.mock.method(filesystem, "symlink", async (_source: string, _target: string, type: string) => {
+    attempts.push(type);
+    throw Object.assign(new Error("Fixture refuses directory links"), { code: "EPERM" });
+  });
+  syncBuiltinESMExports();
+  t.after(() => { Object.defineProperty(process, "platform", platform); t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const adapter = new CodexAdapter();
+  try {
+    for (const [environment, assessmentWorkspace] of [[explicit, false], [implicit, false], [explicit, true]] as const) {
+      const mounted = join(assessmentWorkspace ? join(root, ".agents") : configDir, "skills", "fixture");
+      const input = { ...options, entryPath, environment, assessmentWorkspace: assessmentWorkspace || undefined };
+      const session = await adapter.openSession(input);
+      try {
+        assert.equal(await readFile(join(mounted, "SKILL.md"), "utf8"), contents);
+        if (assessmentWorkspace) await assert.rejects(lstat(join(root, ".agents", ".hikoo-skill-mounts")), { code: "ENOENT" });
+      }
+      finally { await session.close(); }
+      await assert.rejects(lstat(mounted), { code: "ENOENT" });
+      const releasedDir = assessmentWorkspace ? join(root, ".agents") : join(configDir, ".hikoo-skill-mounts");
+      await assert.rejects(lstat(releasedDir), { code: "ENOENT" });
+      await assert.rejects(adapter.openSession({ ...input, entryPath: join(root, "missing-cli") }));
+      await assert.rejects(lstat(mounted), { code: "ENOENT" });
+    }
+    const tui = await adapter.prepareTuiLaunch({ options: { ...options, entryPath, environment: explicit } });
+    const mounted = join(configDir, "skills", "fixture");
+    try { assert.equal(await readFile(join(mounted, "SKILL.md"), "utf8"), contents); }
+    finally { await tui.cleanup?.(); }
+    await assert.rejects(lstat(mounted), { code: "ENOENT" });
+    assert.equal(await readFile(entryFile, "utf8"), contents);
+    const original = await mountCodexSkills(configDir, options.skills, { sessionOwned: false });
+    const replacementDir = join(root, "next freeze"), replacementFile = join(replacementDir, "SKILL.md");
+    await mkdir(replacementDir);
+    await writeFile(replacementFile, contents + "Updated\n");
+    const replacement = [{ name: "fixture", dirPath: replacementDir, entryFile: replacementFile }];
+    assert.deepEqual(await syncCodexSkills(configDir, replacement, false), []);
+    const refreshed = await mountCodexSkills(configDir, replacement, { sessionOwned: false });
+    assert.deepEqual(refreshed.paths, [mounted]);
+    await original.cleanup();
+    assert.equal(await readFile(join(mounted, "SKILL.md"), "utf8"), contents + "Updated\n");
+    await refreshed.cleanup();
+    await assert.rejects(lstat(mounted), { code: "ENOENT" });
+    await mkdir(mounted);
+    await writeFile(join(mounted, "SKILL.md"), "user-owned");
+    assert.deepEqual(await syncCodexSkills(configDir, replacement), []);
+    assert.equal(await readFile(join(mounted, "SKILL.md"), "utf8"), "user-owned");
+  } finally { t.diagnostic("Codex mount attempts " + JSON.stringify(attempts)); }
 });
 
 test("Codex makes the sealed assessment skill readable without installing it to the login profile", async t => {

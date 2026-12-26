@@ -1,5 +1,7 @@
 import * as assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { promises as filesystem } from "node:fs";
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -200,6 +202,37 @@ async function fakeAgy(t: { after(callback: () => unknown): void }, options: Fak
   await chmod(script, 0o700);
   return { root, script, argvFile, stateFile };
 }
+
+test("W2-31 Antigravity ACP and TUI share a Windows copy until both sessions close", { skip: process.platform === "win32" }, async t => {
+  const { root, script } = await fakeAgy(t), homeDir = join(root, "Users Test User 技能配置");
+  const dirPath = join(homeDir, "frozen skill"), entryFile = join(dirPath, "SKILL.md");
+  await mkdir(dirPath, { recursive: true });
+  await writeFile(entryFile, "# Frozen\n");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  const attempts: string[] = [];
+  t.mock.method(filesystem, "symlink", async (_source: string, _target: string, type: string) => {
+    attempts.push(type);
+    throw Object.assign(new Error("Fixture refuses junction"), { code: "EPERM" });
+  });
+  syncBuiltinESMExports();
+  t.after(() => { Object.defineProperty(process, "platform", platform); t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const options = { entryPath: script, cwd: root, action: "new" as const, skills: [{ name: "fixture", dirPath, entryFile }],
+    environment: { homeDir } };
+  const adapter = createAntigravityCliAdapter(), mounted = join(homeDir, ".agents", "skills", "fixture");
+  try {
+    const session = await adapter.openSession(options);
+    t.after(() => session.close());
+    const tui = await adapter.prepareTuiLaunch({ options });
+    try {
+      await session.close();
+      assert.equal(await readFile(join(mounted, "SKILL.md"), "utf8"), "# Frozen\n");
+      assert.deepEqual(attempts, ["junction"]);
+    } finally { await tui.cleanup?.(); }
+    await assert.rejects(lstat(mounted), { code: "ENOENT" });
+    assert.equal(await readFile(entryFile, "utf8"), "# Frozen\n");
+  } finally { t.diagnostic("Antigravity mount attempts " + JSON.stringify(attempts)); }
+});
 
 test("antigravity-cli parses versions and requires ACP-capable 1.5+", () => {
   assert.deepEqual(["agy 1.5.0\n", "v1.6.2", "agy 1.4.9"].map(parseAntigravityCliVersion),

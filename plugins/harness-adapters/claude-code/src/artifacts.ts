@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -11,7 +11,7 @@ import {
   type HarnessSkillMaterial,
 } from "@hikoo-core/ai-law-contracts";
 import { buildIsolatedEnv, ensureDir, isPathWithin } from "@hikoo-core/ai-tide-core";
-import { gatewayBaseUrl } from "@hikoo-core/ai-tide-core/adapter";
+import { gatewayBaseUrl, mountSkillDirectory } from "@hikoo-core/ai-tide-core/adapter";
 
 const STALE_UNOWNED_MS = 24 * 60 * 60 * 1000;
 
@@ -204,7 +204,7 @@ export async function prepareSessionArtifacts(
         if (!skill.name || /[\\/]|^\.\.?$/.test(skill.name)) {
           throw invalidArgument("Claude Code received an invalid Skill name.");
         }
-        await symlink(resolve(skill.dirPath), join(skillsRoot, skill.name));
+        await mountSkillDirectory(resolve(skill.dirPath), join(skillsRoot, skill.name));
       }
     }
 

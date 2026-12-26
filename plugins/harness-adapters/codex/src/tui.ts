@@ -108,5 +108,5 @@ export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions)
   for (const dir of new Set(options.extraDirs?.map(path => resolve(cwd, path)))) args.push("--add-dir", dir);
 
   if (!options.skills?.length) return prepared;
-  return { ...prepared, cleanup: await mountCodexSkills(codexHome, options.skills) };
+  return { ...prepared, cleanup: (await mountCodexSkills(codexHome, options.skills)).cleanup };
 }

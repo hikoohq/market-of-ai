@@ -20,7 +20,7 @@ import {
   type HarnessTuiPrepareOptions,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { ensureDir, findPathExecutables, runProcess } from "@hikoo-core/ai-tide-core";
+import { ensureDir, findPathExecutables, resolveWindowsCmdShim, runProcess } from "@hikoo-core/ai-tide-core";
 import {
   probeCliVersion,
   DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, withAcpColdStartRetry,
@@ -331,9 +331,15 @@ export class QwenCodeAdapter implements HarnessAdapter {
       }
     }
 
-    const command = resolve(options.entryPath);
+    const entry = resolve(options.entryPath);
     const { HIKOO_SANDBOX_EXEC: launcher, HIKOO_SANDBOX_WRITE_BOUNDARY: _writeBoundary, HIKOO_SANDBOX_TMP_ROOT: _tempRoot, ...childEnv } = env;
-    if (interactive) return { command, args, cwd: resolve(options.cwd), env: childEnv };
+    if (interactive) return { command: entry, args, cwd: resolve(options.cwd), env: childEnv };
+    const shim = await resolveWindowsCmdShim(entry, { env: childEnv });
+    const command = shim?.command ?? entry;
+    if (shim) args.unshift(...shim.argsPrefix);
+    if (shim?.env) for (const [key, value] of Object.entries(shim.env)) {
+      if (value !== undefined) childEnv[key] = value;
+    }
     return { command: launcher ?? command, args: launcher ? [command, ...args] : args, cwd: resolve(options.cwd), env: childEnv };
   }
 
