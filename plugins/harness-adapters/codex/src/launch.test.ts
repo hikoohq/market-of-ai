@@ -1,10 +1,111 @@
 import { strict as assert } from "node:assert";
-import { lstat, mkdir, readFile, readlink, realpath, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readlink, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { CodexAdapter } from "./index.js";
 import { mountAssessmentSkills } from "./launch.js";
 import { appServer, temporary } from "./test/fixture.js";
+
+async function ordinaryProfile(t: TestContext) {
+  const home = await realpath(await temporary(t));
+  const codexHome = join(home, ".codex"), skills = join(codexHome, "skills");
+  const link = join(skills, "fixture"), native = join(codexHome, "native"), frozen = join(home, "frozen");
+  const original = "../native";
+  for (const dir of [native, frozen, skills]) await mkdir(dir, { recursive: true });
+  for (const dir of [native, frozen]) await writeFile(join(dir, "SKILL.md"), "# Fixture\nSame material.\n");
+  await symlink(original, link);
+  const entryPath = await appServer(home, `
+read(msg => {
+  if (msg.method !== "thread/start") return;
+  if (msg.params.model === "fail") return send({ id: msg.id, error: { code: -32600, message: "fixture start failed" } });
+  reply(msg, { thread: { id: "thread" } });
+});
+`);
+  const skill = { name: "fixture", dirPath: frozen, entryFile: join(frozen, "SKILL.md") };
+  const options = { entryPath, cwd: home, action: "new" as const, skills: [skill],
+    environment: { env: { HOME: home, CODEX_HOME: codexHome } } };
+  return { options, link, native, original, skill };
+}
+
+test("M-30 ordinary session restores the exact relative skill link on close and startup failure", async t => {
+  const { options, link, original, skill } = await ordinaryProfile(t);
+  const adapter = new CodexAdapter();
+  const session = await adapter.openSession(options);
+  try {
+    assert.equal(await readlink(link), skill.dirPath);
+  } finally {
+    await session.close();
+  }
+  const current = await readlink(link).catch(error => error.code);
+  t.diagnostic(JSON.stringify({ path: ".codex/skills/fixture", original, afterClose: current }));
+  assert.equal(current, original);
+  await assert.rejects(adapter.openSession({ ...options, model: "fail" }), /fixture start failed/);
+  assert.equal(await readlink(link), original);
+  await adapter.prepareLaunch(options);
+  assert.equal(await readlink(link), original);
+});
+
+test("M-30 concurrent ordinary sessions retain the mount until the last close", async t => {
+  const { options, link, original, skill } = await ordinaryProfile(t);
+  const adapter = new CodexAdapter();
+  const [one, two] = await Promise.all([adapter.openSession(options), adapter.openSession(options)]);
+  try {
+    await one.close();
+    assert.equal(await readlink(link), skill.dirPath);
+  } finally {
+    await Promise.all([one.close(), two.close()]);
+  }
+  assert.equal(await readlink(link), original);
+});
+
+test("M-30 TUI and ordinary sessions share the same skill reference count", async t => {
+  const { options, link, original, skill } = await ordinaryProfile(t);
+  const adapter = new CodexAdapter();
+  const tui = await adapter.prepareTuiLaunch({ options });
+  try {
+    const session = await adapter.openSession(options);
+    await session.close();
+    assert.equal(await readlink(link), skill.dirPath);
+  } finally {
+    await tui.cleanup?.();
+  }
+  assert.equal(await readlink(link), original);
+});
+
+test("M-30 preserves conflicts and rolls back earlier links in the same batch", async t => {
+  const { options, link, native, original, skill } = await ordinaryProfile(t);
+  await writeFile(join(native, "SKILL.md"), "# Fixture\nDifferent material.\n");
+  await mkdir(join(options.environment.env.CODEX_HOME, "skills", "directory"));
+  const adapter = new CodexAdapter(), earlier = link + "-earlier";
+  for (const name of ["fixture", "directory", "../escape"]) {
+    const session = adapter.openSession({ ...options, skills: [{ ...skill, name: "fixture-earlier" }, { ...skill, name }] })
+      .then(async opened => { await opened.close(); });
+    await assert.rejects(session, name === "../escape"
+      ? { code: "INVALID_ARGUMENT" }
+      : { code: "CONFLICT", details: { code: "SKILL_MOUNT_CONFLICT", skill: name } });
+    assert.equal(await readlink(link), original);
+    assert.equal((await lstat(join(options.environment.env.CODEX_HOME, "skills", "directory"))).isDirectory(), true);
+    await assert.rejects(lstat(earlier), { code: "ENOENT" });
+  }
+});
+
+test("M-30 restores dangling relative skill links after the final session", async t => {
+  const { options, link, native, original } = await ordinaryProfile(t);
+  await rename(native, native + "-offline");
+  const session = await new CodexAdapter().openSession(options);
+  await session.close();
+  assert.equal(await readlink(link), original);
+});
+
+test("M-30 R-4b preserves read errors from the requested skill", async t => {
+  const { options, original, link, skill } = await ordinaryProfile(t);
+  const dirPath = join(options.cwd, "missing-entry");
+  await mkdir(dirPath);
+  await assert.rejects(new CodexAdapter().openSession({
+    ...options, skills: [{ ...skill, dirPath, entryFile: join(dirPath, "SKILL.md") }],
+  }), { code: "INVALID_ARGUMENT", details: { code: "SKILL_MISSING_ENTRYPOINT" } });
+  assert.equal(await readlink(link), original);
+});
 
 test("Codex makes the sealed assessment skill readable without installing it to the login profile", async t => {
   const workspace = await realpath(await temporary(t));

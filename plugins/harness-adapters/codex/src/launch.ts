@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { lstat, rm, symlink } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
   failedPrecondition,
@@ -11,25 +11,8 @@ import {
   type HarnessSessionOptions,
   type HarnessSkillMaterial,
 } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv, ensureDir } from "@hikoo-core/ai-tide-core";
-
-export async function syncCodexSkills(codexHome: string, skills: HarnessSkillMaterial[] | undefined, replaceLinks = true): Promise<string[]> {
-  if (!skills?.length) return [];
-  const skillsDir = await ensureDir(join(codexHome, "skills"));
-  const linked: string[] = [];
-  for (const skill of skills) {
-    if (!skill.name || /[\\/]|^\.\.?$/.test(skill.name)) {
-      throw invalidArgument("Codex received an invalid Skill name.");
-    }
-    const linkPath = join(skillsDir, skill.name);
-    const existing = await lstat(linkPath).catch(() => undefined);
-    if (existing?.isSymbolicLink() && replaceLinks) await rm(linkPath, { force: true });
-    else if (existing) continue;
-    await symlink(resolve(skill.dirPath), linkPath);
-    linked.push(linkPath);
-  }
-  return linked;
-}
+import { buildIsolatedEnv } from "@hikoo-core/ai-tide-core";
+import { syncCodexSkills } from "./skills-mount.js";
 
 export async function mountAssessmentSkills(workspace: string, skills: HarnessSkillMaterial[]): Promise<string[]> {
   const scope = join(workspace, ".agents");

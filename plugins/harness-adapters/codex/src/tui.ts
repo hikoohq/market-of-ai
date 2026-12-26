@@ -1,12 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { lstat, readFile, readlink, rename, rm, stat, symlink } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { conflict, notSupported, type HarnessMcpServer, type HarnessSessionOptions, type HarnessTuiPrepareOptions,
+import { notSupported, type HarnessMcpServer, type HarnessSessionOptions, type HarnessTuiPrepareOptions,
   type HarnessTuiPreparedLaunch } from "@hikoo-core/ai-law-contracts";
-import { readSkill } from "@hikoo-core/ai-scroll-spec";
-import { ensureDir, SerialQueue } from "@hikoo-core/ai-tide-core";
-import { composeTuiCleanups, prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
+import { prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
 import { appendCodexContextWindowArgs } from "./launch.js";
+import { mountCodexSkills } from "./skills-mount.js";
 
 const missing = (error: NodeJS.ErrnoException) => {
   if (error.code !== "ENOENT") throw error;
@@ -77,62 +75,6 @@ async function configureCodexMcp(args: string[], codexHome: string, options: Har
   if (injected.size) put("shell_environment_policy.exclude", [...injected]);
 }
 
-const skillLinkWrites = new SerialQueue();
-const skillLinks = new Map<string, { original?: string; active: Map<string, number> }>();
-
-function linkTarget(link: string) {
-  return readlink(link).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "EINVAL") missing(error);
-  });
-}
-
-async function replaceSkillLink(link: string, target: string) {
-  const temporary = link + "." + randomUUID();
-  await symlink(target, temporary);
-  try { await rename(temporary, link); }
-  finally { await rm(temporary, { force: true }); }
-}
-
-async function mountCodexSkills(home: string, skills: HarnessSessionOptions["skills"], unlink: (() => Promise<void>)[]) {
-  if (!skills?.length) return;
-  const directory = await ensureDir(join(home, "skills"));
-  await skillLinkWrites.run(async () => {
-    for (const skill of skills) {
-      const link = join(directory, skill.name), path = resolve(skill.dirPath);
-      const existing = await lstat(link).catch(missing);
-      const previous = await linkTarget(link);
-      const linked = previous && resolve(directory, previous);
-      const duplicate = () => conflict(`Codex Skill "${skill.name}" is already mounted with different material.`,
-        { code: "SKILL_MOUNT_CONFLICT", skill: skill.name });
-      if (existing && !existing.isSymbolicLink()) throw duplicate();
-      const mounts = skillLinks.get(link) ?? { active: new Map<string, number>(),
-        original: linked && await stat(linked).catch(missing) ? previous : undefined };
-      if (linked && linked !== path && await stat(linked).catch(missing)) {
-        const mounted = await readSkill(linked, skill.name).catch(() => { throw duplicate(); });
-        if (mounted.digest !== (await readSkill(path, skill.name)).digest) throw duplicate();
-      }
-      const users = mounts.active.get(path) ?? 0;
-      if (previous !== path) await replaceSkillLink(link, path);
-      mounts.active.set(path, users + 1);
-      skillLinks.set(link, mounts);
-      unlink.push(() => skillLinkWrites.run(async () => {
-        const users = mounts.active.get(path)!;
-        if (users > 1) {
-          mounts.active.set(path, users - 1);
-          return;
-        }
-        mounts.active.delete(path);
-        if (!mounts.active.size) skillLinks.delete(link);
-        if (await linkTarget(link) !== path) return;
-        // Hand the link back to a surviving launch before this launch releases its freeze.
-        const replacement = Array.from(mounts.active.keys()).at(-1) ?? mounts.original;
-        if (replacement && await stat(resolve(directory, replacement)).catch(missing)) await replaceSkillLink(link, replacement);
-        else await rm(link, { force: true });
-      }));
-    }
-  });
-}
-
 export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions): Promise<HarnessTuiPreparedLaunch> {
   const { options, outerWriteBoundary } = prepareOptions;
   const spec = options.environment;
@@ -165,12 +107,6 @@ export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions)
   await configureCodexMcp(args, codexHome, options, env);
   for (const dir of new Set(options.extraDirs?.map(path => resolve(cwd, path)))) args.push("--add-dir", dir);
 
-  const cleanups: (() => Promise<void>)[] = [];
-  try {
-    await mountCodexSkills(codexHome, options.skills, cleanups);
-    return { ...prepared, cleanup: composeTuiCleanups(cleanups) };
-  } catch (error) {
-    await composeTuiCleanups(cleanups)?.().catch(() => {});
-    throw error;
-  }
+  if (!options.skills?.length) return prepared;
+  return { ...prepared, cleanup: await mountCodexSkills(codexHome, options.skills) };
 }

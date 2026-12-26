@@ -1,9 +1,10 @@
 import { codexHistoryHome, codexTurnMessages, codexTurnModels } from "./history.js";
 import { setTimeout as delay } from "node:timers/promises";
-import { unavailable, type HarnessLaunchPlan, type HarnessTurnEvent, type HarnessTurnResult, type HarnessTurnUsage } from "@hikoo-core/ai-law-contracts";
+import { isVortexError, unavailable, type HarnessLaunchPlan, type HarnessTurnEvent, type HarnessTurnResult, type HarnessTurnUsage } from "@hikoo-core/ai-law-contracts";
 import { JsonRpcPeer, runProcess } from "@hikoo-core/ai-tide-core";
+import { createActivityWatchdog } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord, asString } from "./app-server.js";
-import { codexTurnEvidence } from "./turn-evidence.js";
+import { codexTurnEvidence, codexTurnSnapshot, type CodexTurnSnapshot } from "./turn-evidence.js";
 
 function turnHasUserText(turn: Record<string, unknown>, text: string): boolean {
   const items = Array.isArray(turn.items) ? turn.items : [];
@@ -38,46 +39,105 @@ export async function queueCodexMessage(launch: HarnessLaunchPlan, nativeSession
   }
 }
 
+function frontTurnContent(turn: Record<string, unknown> | null): string | undefined {
+  if (!turn) return;
+  const replies = codexTurnMessages(turn).filter(message => message.role === "assistant");
+  const terminal = turn.status === "completed" || turn.status === "failed";
+  return JSON.stringify([turn.id, terminal, replies.map(({ id, parts }) => [id, parts])]);
+}
+
+function deliveryUnverified() {
+  return unavailable("Could not match the queued turn in Codex Desktop; delivery status is unverified.", {
+    code: "DELIVERY_UNVERIFIED",
+    engineName: "Codex",
+    deliveryUncertain: true,
+  });
+}
+
 export async function readQueuedTurn(
   peer: JsonRpcPeer, launch: HarnessLaunchPlan, nativeSessionId: string, trimmed: string, messageId: string,
-  pollIntervalMs: number, signal: AbortSignal | undefined, isClosed: () => boolean, onQueued: () => void,
-  emit: (event: HarnessTurnEvent) => void,
-  onFailure: (error: string, turnId: string, turnUsage?: HarnessTurnUsage) => void,
+  { pollIntervalMs, idleTimeoutMs, signal, localInterrupt, isClosed, onQueued, emit, onFailure }: {
+    pollIntervalMs: number;
+    idleTimeoutMs: number;
+    signal?: AbortSignal;
+    localInterrupt: AbortSignal;
+    isClosed: () => boolean;
+    onQueued: () => void;
+    emit: (event: HarnessTurnEvent) => void;
+    onFailure: (error: string, turnId: string, turnUsage?: HarnessTurnUsage) => void;
+  },
 ): Promise<{ result: HarnessTurnResult; interrupted: boolean }> {
-  const before = asRecord(
-    await peer.call("thread/read", { threadId: nativeSessionId, includeTurns: true }),
-  );
-  const beforeTurns = Array.isArray(asRecord(before?.thread)?.turns)
-    ? (asRecord(before?.thread)?.turns as unknown[]).length
-    : 0;
-
-  if (isClosed()) throw unavailable("Codex session is closed.");
-  await queueCodexMessage(launch, nativeSessionId, trimmed, signal);
-  onQueued();
-
   const streamed = new Map<string, string>();
   const tools = new Map<string, string>();
   const home = codexHistoryHome({ env: launch.env });
-  let match: { id: string; path?: string } | undefined;
+  let match: { id: string; path?: string; snapshot?: CodexTurnSnapshot } | undefined;
   let hasText = false;
+  let accepted = false;
+  const stalled = new AbortController();
+  const pollSignal = AbortSignal.any(signal ? [signal, localInterrupt, stalled.signal] : [localInterrupt, stalled.signal]);
+  let watchdog: ReturnType<typeof createActivityWatchdog> | undefined;
+  const readThread = async () => asRecord(asRecord(
+    await peer.call("thread/read", { threadId: nativeSessionId, includeTurns: true }),
+  )?.thread);
+  const readSnapshot = async () => {
+    if (!match) return;
+    const before = match.snapshot?.turn;
+    const snapshot = await codexTurnSnapshot(home, match.path, nativeSessionId, match.id, match.snapshot);
+    if (!snapshot) return match.snapshot?.turn;
+    match.snapshot = snapshot;
+    const { turn } = snapshot;
+    if (turn && (turn.observedEntries > (before?.observedEntries ?? 0) || turn.usageRecords > (before?.usageRecords ?? 0))) {
+      watchdog?.touch();
+    }
+    return turn;
+  };
   const onAbort = () => peer.close();
-  signal?.addEventListener("abort", onAbort, { once: true });
+  pollSignal.addEventListener("abort", onAbort, { once: true });
   try {
+    pollSignal.throwIfAborted();
+    const before = await readThread();
+    const originalTurns: unknown[] = Array.isArray(before?.turns) ? before.turns : [];
+    let frontContent = frontTurnContent(asRecord(originalTurns.at(-1)));
+    pollSignal.throwIfAborted();
+    if (isClosed()) throw unavailable("Codex session is closed.");
+    await queueCodexMessage(launch, nativeSessionId, trimmed, signal);
+    accepted = true;
+    pollSignal.throwIfAborted();
+    onQueued();
+    watchdog = createActivityWatchdog(idleTimeoutMs, () => stalled.abort(deliveryUnverified()));
     while (!isClosed() && !peer.isClosed) {
-      signal?.throwIfAborted();
-      await delay(pollIntervalMs, undefined, { signal });
+      await delay(pollIntervalMs, undefined, { signal: pollSignal });
       if (isClosed() || peer.isClosed) break;
-      const raw = asRecord(await peer.call("thread/read", { threadId: nativeSessionId, includeTurns: true }));
-      const thread = asRecord(raw?.thread);
+      const thread = await readThread().catch(error => {
+        if (isVortexError(error) && error.code === "TIMEOUT" && error.details?.method === "thread/read") {
+          throw deliveryUnverified();
+        }
+        throw error;
+      });
+      pollSignal.throwIfAborted();
       const turns = Array.isArray(thread?.turns) ? thread.turns : [];
-      const candidates = turns.slice(beforeTurns).map(asRecord).filter((turn): turn is Record<string, unknown> => turn !== null);
+      const candidates = turns.slice(originalTurns.length).map(asRecord).filter((turn): turn is Record<string, unknown> => turn !== null);
       const matching = candidates.filter(turn => turnHasUserText(turn, trimmed));
       const matchedId = match?.id;
       const matched = matchedId ? matching.find(turn => asString(turn.id) === matchedId) : matching.length === 1 ? matching[0] : undefined;
-      if (!matched) continue;
+      if (!matched) {
+        if (!match) {
+          const nextFront = frontTurnContent(asRecord(turns.at(-1)));
+          if (nextFront !== undefined && frontContent !== nextFront) {
+            frontContent = nextFront;
+            watchdog.touch();
+          }
+        }
+        continue;
+      }
       const turnId = asString(matched.id);
       const path = asString(thread?.path) ?? match?.path;
-      if (turnId) match = { id: turnId, path };
+      if (turnId && !match) {
+        match = { id: turnId, path };
+        watchdog.touch();
+      } else if (match) match.path = path;
+      // Establish the rollout baseline on the first matched read.
+      let progressed = false;
       for (const { id, role, parts } of codexTurnMessages(matched)) {
         if (role !== "assistant") continue;
         const part = parts[0];
@@ -88,29 +148,39 @@ export async function readQueuedTurn(
           const delta = prefix + part.text.slice(previous.length);
           streamed.set(id, part.text);
           if (part.type === "text") hasText = true;
+          progressed = matchedId !== undefined;
+          watchdog.touch();
           emit({ type: part.type === "text" ? "text-delta" : "reasoning-delta", messageId, delta });
         } else if (part.type === "tool") {
           const revision = JSON.stringify(part);
           if (tools.get(id) === revision) continue;
           tools.set(id, revision);
+          progressed = matchedId !== undefined;
+          watchdog.touch();
           const { callId, name, status, input, output } = part;
           emit({ type: "tool-update", messageId, callId, name, status: status ?? "running", input, output });
         }
       }
       const status = asString(matched.status);
       // An external reader reports an active turn as "interrupted" until the writer flushes its completion.
-      const definitelyInterrupted = status === "interrupted" && candidates.indexOf(matched) < candidates.length - 1;
+      const snapshot = status === "interrupted" || (!progressed && status !== "completed" && status !== "failed")
+        ? await readSnapshot() : undefined;
+      pollSignal.throwIfAborted();
+      const definitelyInterrupted = status === "interrupted" && (snapshot?.state === "aborted" ||
+        (snapshot?.state !== "completed" && candidates.indexOf(matched) < candidates.length - 1));
       if (status !== "completed" && status !== "failed" && !definitelyInterrupted) continue;
 
+      watchdog.clear();
       const complete = status === "completed";
       const interrupted = status === "interrupted";
       const replyText = turnAgentText(matched);
       const errDetail = asString(asRecord(matched.error)?.message);
       const error = complete ? undefined : interrupted ? "Turn interrupted." : errDetail ?? "Codex turn failed.";
       const models = complete && turnId ? await codexTurnModels(home, path, nativeSessionId) : undefined;
-      const { turnUsage } = turnId
-        ? await codexTurnEvidence(home, path, nativeSessionId, turnId, undefined, { allowIncomplete: !complete }) : {};
-      signal?.throwIfAborted();
+      const turnUsage = interrupted ? snapshot?.evidence.turnUsage : turnId
+        ? (await codexTurnEvidence(home, path, nativeSessionId, turnId, undefined, { allowIncomplete: !complete })).turnUsage
+        : undefined;
+      pollSignal.throwIfAborted();
       if (isClosed() || peer.isClosed) break;
       const observedModel = turnId ? models?.final.get(turnId) : undefined;
       const result: HarnessTurnResult = {
@@ -124,19 +194,26 @@ export async function readQueuedTurn(
       return { result, interrupted };
     }
 
-    throw unavailable("Could not match the queued turn in Codex Desktop; delivery status is unverified.", {
-      code: "DELIVERY_UNVERIFIED",
-      engineName: "Codex",
-      deliveryUncertain: true,
-    });
+    throw deliveryUnverified();
   } catch (error) {
-    const failure = signal?.aborted ? signal.reason : match && isClosed() ? unavailable("Codex session is closed.") : error;
+    watchdog?.clear();
+    if (localInterrupt.aborted && !signal?.aborted && !isClosed() && !stalled.signal.aborted) {
+      const turnUsage = (await readSnapshot())?.evidence.turnUsage;
+      return { interrupted: true, result: {
+        messageId, nativeSessionId, accepted, complete: false, error: "Turn interrupted.",
+        ...(match && { nativeTurnId: match.id }),
+        ...(turnUsage && { turnUsage }),
+      } };
+    }
+    const failure = signal?.aborted ? signal.reason : isClosed() ? unavailable("Codex session is closed.")
+      : stalled.signal.aborted ? stalled.signal.reason : error;
     if (match) {
-      const { turnUsage } = await codexTurnEvidence(home, match.path, nativeSessionId, match.id, undefined, { allowIncomplete: true });
+      const turnUsage = (await readSnapshot())?.evidence.turnUsage;
       onFailure(failure instanceof Error ? failure.message : String(failure), match.id, turnUsage);
     }
     throw failure;
   } finally {
-    signal?.removeEventListener("abort", onAbort);
+    watchdog?.clear();
+    pollSignal.removeEventListener("abort", onAbort);
   }
 }

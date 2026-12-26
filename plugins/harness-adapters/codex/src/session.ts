@@ -1,10 +1,10 @@
-import { buildSessionMetrics, cachedFileSize, mergeSessionMetrics, pageHistory } from "@hikoo-core/ai-tide-core/adapter";
+import { buildSessionMetrics, cachedFileSize, DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS, mergeSessionMetrics, pageHistory } from "@hikoo-core/ai-tide-core/adapter";
 import { codexHistoryHome, codexRolloutOffset, codexTurnModels, findCodexRolloutFile, readCodexRollout, threadMessages } from "./history.js";
 import { rolloutStartOffset } from "./turn-models.js";
 import { codexTurnEvidence } from "./turn-evidence.js";
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstat, rm } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   HARNESS_STEER_REASONS,
@@ -147,16 +147,17 @@ export class CodexAppServerSession implements HarnessSession {
   private readonly timeoutMs?: number;
   private readonly model?: string;
   private readonly reasoningEffort?: string;
-  private readonly cleanupLinks: string[];
+  private readonly cleanupSkills?: () => Promise<void>;
   private readonly onCloseCleanup?: () => Promise<void>;
   private readonly pollIntervalMs: number;
+  private readonly idleTimeoutMs: number;
   private readonly isGateway: boolean;
   private readonly explicitPermissionMode: boolean;
 
   private acquiringConn: Promise<AppServerConn> | null = null;
   private pendingAcquiringInterrupt = false;
   private pendingTurn: PendingTurn | null = null;
-  private externalSending: Promise<void> | null = null;
+  private externalSending: { done: Promise<void>; interrupt: AbortController } | null = null;
   private externalQueueReady: Promise<boolean> | null = null;
   private externalSteerTail = Promise.resolve();
   private threadState: "idle" | "error" = "idle";
@@ -190,9 +191,10 @@ export class CodexAppServerSession implements HarnessSession {
     threadModel?: string;
     rolloutPath?: string;
     reasoningEffort?: string;
-    cleanupLinks?: string[];
+    cleanupSkills?: () => Promise<void>;
     onCloseCleanup?: () => Promise<void>;
     pollIntervalMs?: number;
+    idleTimeoutMs?: number;
     isGateway?: boolean;
     explicitPermissionMode: boolean;
   }) {
@@ -211,9 +213,10 @@ export class CodexAppServerSession implements HarnessSession {
     this.model = params.model;
     this.servedModel = params.threadModel;
     this.reasoningEffort = params.reasoningEffort;
-    this.cleanupLinks = params.cleanupLinks ?? [];
+    this.cleanupSkills = params.cleanupSkills;
     this.onCloseCleanup = params.onCloseCleanup;
     this.pollIntervalMs = params.pollIntervalMs ?? 500;
+    this.idleTimeoutMs = params.idleTimeoutMs ?? DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS;
     this.isGateway = params.isGateway ?? false;
     this.explicitPermissionMode = params.explicitPermissionMode;
     if (this.conn) this.attachConn(this.conn);
@@ -536,7 +539,7 @@ export class CodexAppServerSession implements HarnessSession {
             { code: "GATEWAY_DESKTOP_CONFLICT" },
           );
         }
-        const result = await this.sendViaQueue(conn.peer, trimmed, messageId, options);
+        const result = await this.sendViaQueue(conn, trimmed, messageId, options);
         settled = true;
         return result;
       }
@@ -673,7 +676,7 @@ export class CodexAppServerSession implements HarnessSession {
     const ready = this.externalQueueReady;
     if (ready) {
       const result = this.externalSteerTail.then(async () => {
-        if (!(await ready) || this.externalQueueReady !== ready || this.closed) return ended;
+        if (!(await ready) || this.externalQueueReady !== ready || this.closed || this.externalSending?.interrupt.signal.aborted) return ended;
         options.signal?.throwIfAborted();
         await queueCodexMessage(this.launch, this.nativeSessionId, trimmed, options.signal);
         return { accepted: true, mode: "queued" } as const;
@@ -710,16 +713,16 @@ export class CodexAppServerSession implements HarnessSession {
 
   async interrupt(): Promise<void> {
     if (this.closed) return;
-    let acquired: AppServerConn | null = null;
     if (this.acquiringConn) {
       this.pendingAcquiringInterrupt = true;
-      acquired = await this.acquiringConn.catch(() => null);
+      await this.acquiringConn.catch(() => null);
       if (this.closed) return;
     }
-    if (this.externalSending || acquired?.externalWriter) {
-      throw failedPrecondition("Codex Desktop owns this turn and cannot be interrupted from Hikoo.", {
-        code: "INTERRUPT_EXTERNAL_WRITER",
-      });
+    const externalSending = this.externalSending;
+    if (externalSending) {
+      externalSending.interrupt.abort();
+      await externalSending.done;
+      return;
     }
     const pending = this.pendingTurn;
     const peer = this.conn?.peer;
@@ -783,20 +786,28 @@ export class CodexAppServerSession implements HarnessSession {
   }
 
   private async sendViaQueue(
-    peer: JsonRpcPeer, text: string, messageId: string, options: HarnessSendOptions,
+    conn: AppServerConn, text: string, messageId: string, options: HarnessSendOptions,
   ): Promise<HarnessTurnResult> {
     let resolveQueueReady!: (queued: boolean) => void;
     this.externalQueueReady = new Promise((resolveReady) => { resolveQueueReady = resolveReady; });
+    const interrupt = new AbortController();
+    if (this.pendingAcquiringInterrupt) interrupt.abort();
+    this.pendingAcquiringInterrupt = false;
     let finishQueue!: () => void;
-    this.externalSending = new Promise(resolve => { finishQueue = resolve; });
+    this.externalSending = { interrupt, done: new Promise(resolve => { finishQueue = resolve; }) };
     this.acquiringConn = null;
     const fail = (error: string, nativeTurnId?: string, turnUsage?: HarnessTurnResult["turnUsage"]) => {
       this.emit({ type: "turn-failed", messageId, error,
         ...(turnUsage && { turnUsage, nativeSessionId: this.nativeSessionId, nativeTurnId, servedModel: this.servedModel }) });
     };
+    this.threadState = "idle";
+    this.threadErrorReason = undefined;
     try {
-      const { result, interrupted } = await readQueuedTurn(peer, this.launch, this.nativeSessionId, text, messageId,
-        this.pollIntervalMs, options.signal, () => this.closed, () => resolveQueueReady(true), event => this.emit(event), fail);
+      const { result, interrupted } = await readQueuedTurn(conn.peer, this.launch, this.nativeSessionId, text, messageId, {
+        pollIntervalMs: this.pollIntervalMs, idleTimeoutMs: this.idleTimeoutMs, signal: options.signal,
+        localInterrupt: interrupt.signal, isClosed: () => this.closed,
+        onQueued: () => resolveQueueReady(true), emit: event => this.emit(event), onFailure: fail,
+      });
       this.threadState = result.complete || interrupted ? "idle" : "error";
       this.threadErrorReason = result.complete || interrupted ? undefined : result.error;
       if (result.error) fail(result.error, result.nativeTurnId, result.turnUsage);
@@ -805,6 +816,7 @@ export class CodexAppServerSession implements HarnessSession {
     } finally {
       resolveQueueReady(false);
       this.externalQueueReady = null;
+      await this.releaseConn(conn);
       this.externalSending = null;
       finishQueue();
     }
@@ -821,12 +833,12 @@ export class CodexAppServerSession implements HarnessSession {
     this.flushMetrics();
     try {
       await this.releaseConn();
-      await externalSending;
+      await externalSending?.done;
       if (aborted) await this.rejectTurn(aborted, unavailable("Codex session is closed."));
       await this.commandSkillsRefresh;
     } finally {
       await this.onCloseCleanup?.().catch(() => undefined);
-      for (const link of this.cleanupLinks) await rm(link, { force: true }).catch(() => undefined);
+      await this.cleanupSkills?.().catch(() => undefined);
       this.emit({ type: "session-closed" });
     }
   }

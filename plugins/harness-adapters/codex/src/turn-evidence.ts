@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
+import { lstat, open, realpath } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
@@ -19,8 +19,17 @@ const counters = {
 } as const;
 const calls = new Set(["function_call", "custom_tool_call", "mcp_tool_call"]);
 const outputs = new Set(["function_call_output", "custom_tool_call_output", "mcp_tool_call_output"]);
+const MAX_ROLLOUT_BYTES = 64 * 1024 * 1024;
 type Usage = Partial<Record<keyof typeof counters, number>>;
 type Evidence = Pick<HarnessTurnResult, "turnUsage" | "toolObservable" | "toolCalls" | "nativeReasoningEffort"> & { finalAnswer?: string };
+type TurnScan = {
+  state: "in_progress" | "aborted" | "completed";
+  observedEntries: number;
+  usageRecords: number;
+  reportedError: boolean;
+  evidence: Evidence;
+};
+export type CodexTurnSnapshot = { path: string; size: number; turn?: TurnScan };
 
 function nativeCounters(raw: unknown): Usage | undefined {
   const record = asRecord(raw);
@@ -76,13 +85,13 @@ function wrappedMcpResult(output: unknown) {
   } catch { /* The output is not a structured MCP result. */ }
 }
 
-// A null result means the app-server may still be flushing this turn. An empty result is inconclusive evidence.
+// A missing scan is inconclusive. An in-progress scan can carry partial usage without attesting tool calls.
 async function readTurn(path: string, threadId: string, turnId: string, servers: ReadonlySet<string>,
-  { allowIncomplete, lastAttempt }: { allowIncomplete: boolean; lastAttempt: boolean }): Promise<Evidence | null> {
+  allowIncomplete: boolean): Promise<TurnScan | undefined> {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.size > 64 * 1024 * 1024) return {};
+    if (!info.isFile() || info.size === 0 || info.size > MAX_ROLLOUT_BYTES) return;
     const responses = new Map<string, Usage>();
     const tools = new Map<string, HarnessTurnToolCall>();
     const results = new Map<string, { line: number; error: boolean; wrapped?: { error: boolean } }>();
@@ -90,47 +99,57 @@ async function readTurn(path: string, threadId: string, turnId: string, servers:
     const effort = new Map<string, number>();
     let header = false, started = false, certainTools = true, lineNumber = 0;
     let unreadableTail = false;
+    let usageValid = true, reportedError = false, observedEntries = 0;
+    let aborted = false;
     let finalAnswer: string | undefined;
-    for await (const line of file.readLines({ autoClose: false })) {
+    const snapshot = (state: TurnScan["state"], evidence = usageEvidence(responses)): TurnScan => ({
+      state, observedEntries, reportedError, usageRecords: usageValid ? responses.size : 0, evidence: usageValid ? evidence : {},
+    });
+    for await (const line of file.readLines({ autoClose: false, end: info.size - 1 })) {
       lineNumber++;
       if (!line.trim()) continue;
-      if (unreadableTail) return {};
+      if (unreadableTail) return;
       let entry;
       try { entry = JSON.parse(line); } catch {
-        if (!allowIncomplete) return {};
+        if (!allowIncomplete) return;
         unreadableTail = true;
         continue;
       }
       const value = asRecord(entry?.payload);
       if (!header) {
-        if (entry?.type !== "session_meta" || value?.id !== threadId) return {};
+        if (entry?.type !== "session_meta" || value?.id !== threadId) return;
         header = true;
         continue;
       }
       if (!value) continue;
-      if (entry.type === "session_meta") return {};
+      if (entry.type === "session_meta") return;
       if (entry.type === "event_msg" && value.type === "task_started") {
-        if (started) return allowIncomplete ? usageEvidence(responses) : {};
-        started = value.turn_id === turnId;
+        if (started && asString(value.turn_id) && value.turn_id !== turnId) return snapshot("aborted");
+        if (value.turn_id === turnId) started = true;
         continue;
       }
       if (!started) continue;
-      if (allowIncomplete && entry.type === "event_msg" && (value.type === "turn_aborted" || value.type === "error") &&
-          (value.turn_id === turnId || value.turn_id === undefined)) return usageEvidence(responses);
+      if (entry.type === "event_msg" && (value.turn_id === turnId || value.turn_id === undefined)) {
+        if (value.type === "turn_aborted") aborted = true;
+        if (value.type === "error") reportedError = true;
+      }
       if (!allowIncomplete && entry.type === "turn_context" && value.turn_id === turnId &&
           typeof value.effort === "string" && /^[a-z][a-z_-]{0,31}$/.test(value.effort)) {
         if (!effort.has(value.effort)) effort.set(value.effort, lineNumber);
       }
       if (entry.type === "event_msg" && value.type === "task_complete") {
-        if (value.turn_id !== turnId) return {};
-        if (allowIncomplete) return usageEvidence(responses);
+        if (value.turn_id !== turnId) {
+          if (!allowIncomplete) return;
+          continue;
+        }
+        if (allowIncomplete) return snapshot("completed");
         const toolCalls = [...tools.values()].flatMap(call => {
           const result = results.get(call.callId);
           return result ? [{ ...call, name: result.wrapped ? wrapped.get(call.callId) ?? call.name : call.name,
             status: result.error || result.wrapped?.error ? "error" as const : call.status, outputLine: result.line }] : [];
         });
         const [native] = effort;
-        return {
+        return snapshot("completed", {
           ...(finalAnswer && finalAnswer === value.last_agent_message && { finalAnswer }),
           ...(effort.size === 1 && { nativeReasoningEffort: {
             value: native[0], source: "codex_native_turn_context", sourceLine: native[1],
@@ -138,15 +157,22 @@ async function readTurn(path: string, threadId: string, turnId: string, servers:
           ...usageEvidence(responses),
           ...(certainTools && toolCalls.length === tools.size && results.size === tools.size &&
             { toolObservable: true, toolCalls }),
-        };
+        });
       }
       if (entry.type === "token_usage_record") {
-        if (value.turn_id !== turnId || value.thread_id !== threadId) return {};
         const id = asString(value.response_id);
         const current = nativeCounters(value.usage), cumulative = nativeCounters(value.turn_token_usage);
-        if (!id || !current || !cumulative || responses.has(id) && !isDeepStrictEqual(responses.get(id), current)) return {};
-        responses.set(id, current);
-        if (!isDeepStrictEqual(aggregate(responses), cumulative)) return {};
+        if (value.turn_id === turnId) {
+          if (value.thread_id !== threadId || !id || !current || !cumulative ||
+              responses.has(id) && !isDeepStrictEqual(responses.get(id), current)) {
+            usageValid = false;
+          } else {
+            responses.set(id, current);
+            if (!isDeepStrictEqual(aggregate(responses), cumulative)) usageValid = false;
+          }
+        } else if (!allowIncomplete) usageValid = false;
+      } else if (value.turn_id === turnId || (value.turn_id === undefined && entry.type === "response_item")) {
+        observedEntries++;
       }
       if (allowIncomplete || entry.type !== "response_item") continue;
       const kind = asString(value.type) ?? "";
@@ -171,22 +197,45 @@ async function readTurn(path: string, threadId: string, turnId: string, servers:
         certainTools = false;
       }
     }
-    return allowIncomplete && lastAttempt && started ? usageEvidence(responses) : null;
+    return started ? snapshot(aborted ? "aborted" : "in_progress") : undefined;
   } finally { await file.close(); }
+}
+
+async function verifiedRolloutPath(home: string, hint: string | undefined, threadId: string) {
+  const path = hint ?? await findCodexRolloutFile(home, threadId);
+  if (!path || !basename(path).endsWith("-" + threadId + ".jsonl")) return;
+  const canonical = await realpath(path).catch(() => undefined);
+  if (!canonical) return;
+  const root = await realpath(home);
+  if (isPathWithin(join(root, "sessions"), canonical) || isPathWithin(join(root, "archived_sessions"), canonical)) return path;
+}
+
+export async function codexTurnSnapshot(home: string, hint: string | undefined, threadId: string, turnId: string,
+  previous?: CodexTurnSnapshot): Promise<CodexTurnSnapshot | undefined> {
+  try {
+    const path = await verifiedRolloutPath(home, hint ?? previous?.path, threadId)
+      ?? (!hint && previous ? await verifiedRolloutPath(home, undefined, threadId) : undefined);
+    if (!path) return;
+    const info = await lstat(path);
+    if (!info.isFile() || info.size > MAX_ROLLOUT_BYTES) return;
+    if (previous?.path === path && previous.size === info.size) return previous;
+    return { path, size: info.size, turn: await readTurn(path, threadId, turnId, new Set(), true) };
+  } catch {
+    // The rollout is optional, and can disappear while Desktop is writing.
+  }
 }
 
 export async function codexTurnEvidence(home: string, hint: string | undefined, threadId: string, turnId: string,
   servers: ReadonlySet<string> = new Set(), { allowIncomplete = false } = {}): Promise<Evidence> {
   try {
     for (let attempt = 0; attempt < 9; attempt++) {
-      const path = hint ?? await findCodexRolloutFile(home, threadId);
+      const path = await verifiedRolloutPath(home, hint, threadId);
       if (path) {
-        const canonical = await realpath(path).catch(() => undefined);
-        if (canonical) {
-          const root = await realpath(home);
-          if (!isPathWithin(join(root, "sessions"), canonical) || !basename(path).endsWith("-" + threadId + ".jsonl")) return {};
-          const evidence = await readTurn(path, threadId, turnId, servers, { allowIncomplete, lastAttempt: attempt === 8 });
-          if (evidence) return evidence;
+        const scan = await readTurn(path, threadId, turnId, servers, allowIncomplete);
+        if (scan?.state === "completed") return scan.evidence;
+        if (scan?.state === "aborted") return allowIncomplete ? scan.evidence : {};
+        if (allowIncomplete && scan && (scan.reportedError || attempt === 8)) {
+          return scan.evidence;
         }
       }
       if (attempt < 8) await delay(50);

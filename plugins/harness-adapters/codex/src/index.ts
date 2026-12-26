@@ -1,4 +1,4 @@
-import { probeCliVersion } from "@hikoo-core/ai-tide-core/adapter";
+import { composeTuiCleanups, probeCliVersion } from "@hikoo-core/ai-tide-core/adapter";
 import { prepareTuiLaunch } from "./tui.js";
 import { codexConfigDir, discoverCodexNativeAssets, positiveSafeInt, readCodexConfigContextWindow,
   readCodexModelsCacheContextWindows } from "./native.js";
@@ -60,7 +60,8 @@ import {
   stopOwned,
 } from "@hikoo-core/ai-tide-core";
 import { appendCodexContextWindowArgs, buildCodexEnv, buildCodexMcp, codexContextWindowConfig, codexMcpOverride,
-  hasOuterWriteBoundary, mountAssessmentSkills, syncCodexSkills } from "./launch.js";
+  hasOuterWriteBoundary, mountAssessmentSkills } from "./launch.js";
+import { mountCodexSkills, syncCodexSkills } from "./skills-mount.js";
 import { asRecord, asString, isActiveWriterError, spawnCodexAppServer, type AppServerConn } from "./app-server.js";
 import { CodexAppServerSession } from "./session.js";
 import { discoverCodexCommandSkills, fingerprintCodexSkillInputs } from "./native-commands.js";
@@ -161,6 +162,7 @@ function parseCodexVersion(output: string): string | null {
 
 export interface CodexAdapterOptions {
   pollIntervalMs?: number;
+  idleTimeoutMs?: number;
   runtimeDir?: string;
   quitDesktopApp?: () => Promise<boolean>;
   hasDesktopApp?: (home: string) => Promise<boolean>;
@@ -344,14 +346,14 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
     }
     if (options.environment?.tempDir) await ensureDir(options.environment.tempDir);
     const explicitHome = options.environment?.configDir ?? options.environment?.homeDir;
-    const effectiveHome = resolve(explicitHome ?? options.environment?.env?.CODEX_HOME ?? join(homedir(), ".codex"));
+    const effectiveHome = resolve(codexHistoryHome(options.environment));
     if (explicitHome) {
       await ensureDir(effectiveHome);
       if (!options.assessmentWorkspace && !options.omitTools) await syncCodexSkills(effectiveHome, options.skills);
       args.push("-c", FILE_AUTH, "-c", `sqlite_home=${JSON.stringify(resolve(options.environment?.dataDir ?? effectiveHome))}`);
       args.push("-c", `log_dir=${JSON.stringify(join(effectiveHome, "log"))}`);
     } else if (!options.assessmentWorkspace && !options.omitTools && options.skills?.length) {
-      await syncCodexSkills(effectiveHome, options.skills);
+      await syncCodexSkills(effectiveHome, options.skills, false);
     }
     if (options.modelEndpoint) {
       args.push(
@@ -437,21 +439,30 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
     const mcp = buildCodexMcp(options.mcpServers);
     const explicitHome = options.environment?.configDir ?? options.environment?.homeDir;
-    const effectiveHome = resolve(explicitHome ?? options.environment?.env?.CODEX_HOME ?? join(homedir(), ".codex"));
-    let cleanupLinks: string[] = [];
+    const effectiveHome = resolve(codexHistoryHome(options.environment));
+    let cleanupSkills: (() => Promise<void>) | undefined;
     if (options.assessmentWorkspace && options.skills?.length) {
-      cleanupLinks = await mountAssessmentSkills(await realpath(options.cwd), options.skills);
+      const links = await mountAssessmentSkills(await realpath(options.cwd), options.skills);
+      cleanupSkills = composeTuiCleanups(links.map(link => () => rm(link, { force: true })));
     } else if (!explicitHome && !options.omitTools && options.skills?.length) {
-      cleanupLinks = await syncCodexSkills(effectiveHome, options.skills);
+      cleanupSkills = await mountCodexSkills(effectiveHome, options.skills);
     }
-    const launch = await this.prepareLaunch(
-      explicitHome || options.assessmentWorkspace ? options : { ...options, skills: undefined },
-      mcp,
-    ).catch(async (error) => {
-      for (const link of cleanupLinks) await rm(link, { force: true }).catch(() => undefined);
+    try {
+      const launch = await this.prepareLaunch(
+        explicitHome || options.assessmentWorkspace ? options : { ...options, skills: undefined },
+        mcp,
+      );
+      return await this.openPreparedSession(options, launch, mcp, effectiveHome, cleanupSkills);
+    } catch (error) {
+      await cleanupSkills?.().catch(() => undefined);
       throw error;
-    });
+    }
+  }
 
+  private async openPreparedSession(
+    options: HarnessSessionOptions, launch: HarnessLaunchPlan, mcp: ReturnType<typeof buildCodexMcp>,
+    effectiveHome: string, cleanupSkills?: () => Promise<void>,
+  ): Promise<HarnessSession> {
     const configuredMcpServers = new Set(
       (options.mcpServers ?? []).map((server) => server.name.trim()).filter(Boolean),
     );
@@ -491,11 +502,10 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
       launch,
       timeoutMs: options.timeoutMs,
       configuredMcpServers,
-    }).catch(async (error) => {
-      for (const link of cleanupLinks) await rm(link, { force: true }).catch(() => undefined);
-      throw error;
     });
 
+    let threadId: string | null = null;
+    let mcpProxy: CodexStdioMcpProxy | undefined;
     try {
       if (options.assessmentWorkspace || options.omitTools) {
         const current = asRecord(await peer.call("config/read", { cwd: launch.cwd }));
@@ -514,7 +524,6 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
           ...asRecord(threadConfig.mcp_servers),
         } };
       }
-      let threadId: string | null = null;
       let threadModel: string | undefined;
       let rolloutPath: string | undefined;
       let conn: AppServerConn | null = null;
@@ -555,7 +564,6 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
         await stopOwned(child).catch(() => {});
       }
 
-      let mcpProxy: CodexStdioMcpProxy | undefined;
       if (this.mcpHost) {
         const hostMcp = options.mcpServers?.find(
           (s): s is Extract<HarnessMcpServer, { transport: "stdio" }> =>
@@ -569,6 +577,7 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
         }
       }
 
+      const registeredProxy = mcpProxy;
       return new CodexAppServerSession({
         conn,
         nativeSessionId: threadId,
@@ -583,21 +592,23 @@ export class CodexAdapter extends BaseHarnessAdapter implements HarnessAdapter {
         threadModel,
         rolloutPath,
         reasoningEffort: options.reasoningEffort,
-        cleanupLinks,
-        onCloseCleanup: mcpProxy
+        cleanupSkills,
+        onCloseCleanup: registeredProxy
           ? async () => {
-              this.mcpHost?.unregister(threadId!, mcpProxy);
-              await mcpProxy.close().catch(() => undefined);
+              this.mcpHost?.unregister(threadId!, registeredProxy);
+              await registeredProxy.close().catch(() => undefined);
             }
           : undefined,
         pollIntervalMs: this.pollIntervalMs,
+        idleTimeoutMs: this.options.idleTimeoutMs,
         isGateway: Boolean(options.modelEndpoint),
         explicitPermissionMode,
       });
     } catch (error) {
       peer.close();
-      await stopOwned(child);
-      for (const link of cleanupLinks) await rm(link, { force: true }).catch(() => undefined);
+      await stopOwned(child).catch(() => undefined);
+      if (mcpProxy && threadId) this.mcpHost?.unregister(threadId, mcpProxy);
+      await mcpProxy?.close().catch(() => undefined);
       throw error;
     }
   }
