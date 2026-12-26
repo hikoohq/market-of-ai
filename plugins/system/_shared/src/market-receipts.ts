@@ -2,7 +2,7 @@ import { marketStateDir, object } from '@hikoo-core/ai-scroll-spec';
 import { join } from 'node:path';
 import type { VerifiedMarketPackage } from './market-catalog-format.js';
 import { mcpUpstreamSchema, packageDigest, pinSchema, skillUpstreamSchema } from './market-catalog-format.js';
-import type { MarketIdentityOptions, MarketProviderOptions, MarketResourceRef } from './market-install-contract.js';
+import type { MarketAdoptedType, MarketIdentityOptions, MarketProviderOptions, MarketResourceRef } from './market-install-contract.js';
 import { MarketInstallError, fingerprint, type FileSnapshot, type InstallFile } from './market-install-files.js';
 import type { IdentityInstanceReceipt } from './market-identity-types.js';
 import type { McpInstanceReceipt } from './market-mcp-types.js';
@@ -29,6 +29,22 @@ export interface Installations {
 }
 export type SkillTree = Extract<FileSnapshot, { kind: 'directory' }>;
 export const receiptPath = (home: string) => join(marketStateDir(home), 'installations.json');
+export const pendingReceiptPath = (home: string) => join(marketStateDir(home), 'pending-installations.json');
+
+export type PendingInstallation = Pick<IdentityInstanceReceipt, 'localId' | 'marketId' | 'base' | 'installedFor'> & {
+  resourceType: MarketAdoptedType;
+  expectedDigest: string;
+  workspace?: string;
+  createdAt: string;
+};
+export type PendingInstallations = Record<string, PendingInstallation>;
+export const pendingReceiptKey = (type: MarketAdoptedType, localId: string) => `${type}:${localId}`;
+
+export function pendingReceiptState(snapshot: FileSnapshot | undefined): PendingInstallations {
+  if (!snapshot) return {};
+  if (snapshot.kind !== 'file') throw new MarketInstallError('LOCAL_RESOURCE_UNSAFE', '市场待提交安装记录无效。');
+  return object(JSON.parse(snapshot.bytes.toString('utf8')), 'pending installations') as PendingInstallations;
+}
 
 function legacyInstances(packages: Installed, kind: 'skill' | 'mcp' | 'identity') {
   const instances: Record<string, IdentityInstanceReceipt> = {};

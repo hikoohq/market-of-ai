@@ -1,13 +1,14 @@
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { forbidden, isVortexError, type MarketCaller, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { object } from '@hikoo-core/ai-scroll-spec';
-import { matchCommunityRevocation, readJsonFile, writeJsonAtomic } from '@hikoo-core/ai-tide-core';
+import { matchCommunityRevocation, readJsonFile, SerialQueue, writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import {
-  error, fingerprint, MarketInstallError, receiptPath, receiptState, resourceSnapshot, type CatalogRelease,
+  error, fingerprint, MarketInstallError, pendingReceiptKey, pendingReceiptPath, pendingReceiptState, receiptPath, receiptState, resourceSnapshot, type CatalogRelease,
   type Installations, type MarketAdoptedType, type MarketAdoptedView, type MarketCatalogView, type MarketInstallRequest, type MarketInstallResult,
   type MarketIssue, type MarketPackageType, type MarketPin, type MarketPreview, type MarketPreviewRequest,
-  type MarketUnboundChannelAccount, type MarketUninstallRequest, type MarketUninstallResult, type VerifiedMarketPackage,
+  type MarketUnboundChannelAccount, type MarketUninstallRequest, type MarketUninstallResult, type PendingInstallation, type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
 import { adoptedResourceMissing, adoptedVersions, forgetAdoptedCopy, forgetPackageTarget, hasAdoptedReceipt, localAdoptedCopies } from './market-adopted.js';
 import type { MarketCatalog } from './market-catalog.js';
@@ -77,15 +78,38 @@ function readUnboundChannels(raw: unknown): MarketUnboundChannelAccount[] | unde
 
 export class MarketInstaller {
   private readonly receipts: string;
+  private readonly pendingReceipts: string;
+  private readonly pendingWrites = new SerialQueue();
   private adoptedScan?: { state: Installations; pending: Promise<AdoptedScan> };
 
   constructor(private readonly home: string, private readonly catalog: CatalogReader,
     private readonly host: PluginHostBridge, private readonly send: typeof fetch = fetch) {
     this.receipts = receiptPath(home);
+    this.pendingReceipts = pendingReceiptPath(home);
   }
 
   private async state() {
     return receiptState(await resourceSnapshot(this.home, this.receipts));
+  }
+
+  private async pendingState() {
+    return pendingReceiptState(await resourceSnapshot(this.home, this.pendingReceipts));
+  }
+
+  private changePendingReceipt(type: MarketAdoptedType, localId: string, value?: PendingInstallation) {
+    return this.pendingWrites.run(async () => {
+      const state = await this.pendingState(), key = pendingReceiptKey(type, localId);
+      if (value) state[key] = value;
+      else if (!Object.hasOwn(state, key)) return false;
+      else delete state[key];
+      try {
+        if (Object.keys(state).length) await writeJsonAtomic(this.pendingReceipts, state);
+        else await rm(this.pendingReceipts, { force: true });
+      } catch {
+        throw error('RECEIPT_COMMIT_FAILED', '市场待提交安装记录保存失败，请重新预览后重试。');
+      }
+      return true;
+    });
   }
 
   private async persistReceipt(state: Installations) {
@@ -127,11 +151,13 @@ export class MarketInstaller {
 
   async forget(type: MarketAdoptedType, localId: string, onlyIfMissing = false) {
     const state = await this.state();
-    if (!forgetAdoptedCopy(state, type, localId)) return { removed: false };
+    const recorded = forgetAdoptedCopy(state, type, localId);
+    if (!recorded && !Object.hasOwn(await this.pendingState(), pendingReceiptKey(type, localId))) return { removed: false };
     // A queued install may have recreated the resource since the owner deleted it.
     if (onlyIfMissing && !await adoptedResourceMissing(this.host, type, localId)) return { removed: false };
-    await this.persistReceipt(state);
-    return { removed: true };
+    const pending = await this.changePendingReceipt(type, localId);
+    if (recorded) await this.persistReceipt(state);
+    return { removed: recorded || pending };
   }
 
   async forgetPlugin(pluginId: string) {
@@ -171,7 +197,8 @@ export class MarketInstaller {
       alreadyMissing = true;
     }
 
-    const receiptPending = await this.persistReceipt(state).then(() => false, () => true);
+    const receiptPending = await this.changePendingReceipt(type, localId)
+      .then(() => this.persistReceipt(state)).then(() => false, () => true);
     return {
       removed: true, type, localId, dataPreserved: type !== 'identity_template' || removeBrowsers !== true || alreadyMissing,
       ...(alreadyMissing ? { alreadyMissing: true } : {}),
@@ -238,8 +265,9 @@ export class MarketInstaller {
       throw forbidden('当前市场书签无权采用该资源或其锁定依赖。');
 
     const usesPreset = packages.some(pkg => pkg.manifest.type === 'provider_preset');
-    const [state, adapters, allowCommunity] = await Promise.all([
+    const [state, pending, adapters, allowCommunity] = await Promise.all([
       this.state(),
+      this.pendingState(),
       usesPreset ? this.host.callCapability<{ subscriptionTargets: SubscriptionTarget[] }>('gateway', 'gateways.adapters', {})
         .catch(() => ({ subscriptionTargets: [] })) : { subscriptionTargets: [] },
       packages.some(pkg => pkg.community) && marketHost<boolean>(this.host, 'preferences.community'),
@@ -251,7 +279,8 @@ export class MarketInstaller {
       Object.assign(state, next);
     };
     const plan = new MarketInstallPlan(this.home, this.host, request.options ?? {},
-      adapters.subscriptionTargets ?? [], state, this.catalog, commit, allowCommunity);
+      adapters.subscriptionTargets ?? [], state, this.catalog, commit, allowCommunity, pending,
+      (type, id, value) => this.changePendingReceipt(type, id, value));
     await plan.addAll(topologicalPackages(packages), root);
     const target = plan.packages.find(pkg => pkg.id === root.id)!;
     const issues = plan.issues.map(issue => {

@@ -331,6 +331,27 @@ test("Claude history and session titles distinguish local command records from i
   ]);
 });
 
+test("W4-35 Claude history retains pure attachments and preserves mixed parts without embedded bytes", async t => {
+  const configDir = await realpath(await temporary(t)), adapter = new ClaudeCodeAdapter();
+  const project = join(configDir, "projects", "fixture"), nativeSessionId = "attachments";
+  await mkdir(project, { recursive: true });
+  const timestamp = "2026-01-01T00:00:00.000Z", data = Buffer.from("private fixture bytes").toString("base64");
+  const image = { type: "image", source: { type: "base64", media_type: "image/png", data } };
+  const doc = { type: "document", title: "spec.pdf", source: { type: "base64", media_type: "application/pdf", data } };
+  const user = (uuid: string, content: unknown) => ({ uuid, type: "user", timestamp, message: { content } });
+  const entries = [user("image", [image]), user("mixed", [{ type: "text", text: "Check this" }, image]),
+    user("pdf", [doc]), user("empty", ""), user("usage", "<command-name>/usage</command-name>")];
+  await writeFile(join(project, `${nativeSessionId}.jsonl`), entries.map(row => JSON.stringify(row)).join("\n"));
+  const { messages } = await adapter.readHistory({ entryPath: process.execPath, nativeSessionId, environment: { configDir } });
+  const imagePart = { type: "file", mimeType: "image/png" };
+  assert.deepEqual(messages.map(({ id, role, createdAt, parts }) => [id, role, createdAt, parts]), [
+    ["image", "user", timestamp, [imagePart]],
+    ["mixed", "user", timestamp, [{ type: "text", text: "Check this" }, imagePart]],
+    ["pdf", "user", timestamp, [{ type: "file", filename: "spec.pdf", mimeType: "application/pdf" }]],
+  ]);
+  assert.ok(!JSON.stringify(messages).includes(data));
+});
+
 test("Claude refuses a linked workspace materials directory before modifying its target", async t => {
   const root = await realpath(await temporary(t));
   const managed = join(root, "managed"), outside = join(root, "outside");

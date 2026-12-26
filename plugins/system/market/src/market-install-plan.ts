@@ -5,13 +5,14 @@ import { checkId, collectGroupModels, collectProviderModels, getGatewayIngressPr
   type Document, type Gateway, type ProviderGateway } from '@hikoo-core/ai-scroll-spec';
 import {
   compareVersion, documentDifferences, error, fields, fingerprint, gatewayAuthMode, gatewayAuthorized, identityProfileState,
-  identityReceipt, localSlug, mcpReceipt, mcpWorkspace, publishedPurpose, requiresWorkspace, skillReceipt, templateReceipt,
+  identityReceipt, localSlug, mcpReceipt, mcpWorkspace, pendingReceiptKey, publishedPurpose, requiresWorkspace, skillReceipt, templateReceipt,
   templateReceiptKey, templateSource, text, visibleMarketValue, MarketInstallError, type GatewayChoiceSource, type IdentityInstanceReceipt, type Installations, type MarketChange,
   type MarketDependencyChange, type MarketEffectiveOptions, type MarketExecutionStepResult, type MarketHarness,
   type MarketIdentityCandidateRank, type MarketIdentityHintView, type MarketIdentitySelectionPlan, type MarketInstallOptions,
   type MarketIssue, type MarketLocalReadyIdentityOption, type MarketLocalReadyRouteOption, type MarketPreviewPackage, type MarketProtocol,
   type MarketRouteDefaultSuggestion, type MarketSeatIdentityEntry, type MarketTemplateIdentityBindingChoice,
-  type MarketRelease, type MarketResourceRef, type MarketReview, type MarketUpgradeCompatibility, type MarketUpgradeItem, type MergeChoice, type MergeFieldItem,
+  type MarketAdoptedType, type MarketRelease, type MarketResourceRef, type MarketReview, type MarketUpgradeCompatibility, type MarketUpgradeItem, type MergeChoice, type MergeFieldItem,
+  type PendingInstallation, type PendingInstallations,
   type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
 import { forgetAdoptedCopy, pruneMissingPresets } from './market-adopted.js';
@@ -45,8 +46,10 @@ type LocalIdentity = Pick<CoreIdentityItem, 'id' | 'name' | 'harnessId' | 'model
 export type ReceiptWriter = (update: (state: Installations) => void) => Promise<void>;
 type Package = MarketPreviewPackage;
 type IdentityPreview = NonNullable<Package['identity']>;
-const pin = (pkg: Package) => ({ version: pkg.version, commit: pkg.commit, content_sha256: pkg.content_sha256 });
-const sameRelease = (base: ReturnType<typeof pin> | undefined, pkg: Package) => base?.version === pkg.version &&
+type TargetRelease = Pick<Package, 'id' | 'version' | 'commit' | 'content_sha256'>;
+type PlannedReceipt = IdentityInstanceReceipt & { pendingCommit?: true; workspace?: string };
+const pin = (pkg: TargetRelease) => ({ version: pkg.version, commit: pkg.commit, content_sha256: pkg.content_sha256 });
+const sameRelease = (base: ReturnType<typeof pin> | undefined, pkg: TargetRelease) => base?.version === pkg.version &&
   base.commit === pkg.commit && base.content_sha256 === pkg.content_sha256;
 
 function compatibleGatewayProtocols(gateway: GatewayChoiceSource | undefined, caps: AdapterCapabilities | undefined) {
@@ -175,6 +178,8 @@ export class MarketInstallPlan {
     readonly subscriptionTargets: SubscriptionTarget[], readonly state: Installations,
     private readonly catalog: Pick<MarketCatalog, 'approvedBase'>, private readonly commit: ReceiptWriter,
     private readonly allowCommunity: boolean,
+    private readonly pending: PendingInstallations,
+    private readonly writePending: (type: MarketAdoptedType, id: string, row?: PendingInstallation) => Promise<boolean>,
   ) {}
 
   issue(pkg: Pick<Package, 'id'>, code: string, message: string, field?: string,
@@ -244,22 +249,57 @@ export class MarketInstallPlan {
       canKeepExisting: !copyOnly, suggestedLocalId: await this.alternative({ ...ref, id: baseId }, occupied) });
   }
 
+  private pendingFor<Type extends MarketAdoptedType>(type: Type, pkg: TargetRelease) {
+    return Object.entries(this.pending).flatMap(([key, row]) => row?.resourceType === type && row.marketId === pkg.id &&
+      isValidHikooId(row.localId) && key === pendingReceiptKey(type, row.localId) && sameRelease(row.base, pkg)
+      ? [{ ...row, resourceType: type, pendingCommit: true as const }] : []);
+  }
+
+  pendingGateways(pkg: Package) {
+    return this.pendingFor('provider_preset', pkg).filter(row => {
+      if (this.state.templateInstances[templateReceiptKey('provider_preset', row.localId)]) return false;
+      const actual = this.gatewayRows.find(gateway => gateway.id === row.localId && !this.plannedGateways.has(gateway.id));
+      return actual?.document && fingerprint(actual.document) === row.expectedDigest;
+    });
+  }
+
+  private async applyFirstInstall<T>(row: Omit<PendingInstallation, 'createdAt'>,
+    apply: () => Promise<T>, exists: () => Promise<boolean>): Promise<T> {
+    const { resourceType, localId } = row;
+    await this.writePending(resourceType, localId, { ...row, createdAt: new Date().toISOString() });
+    try { return await apply(); }
+    catch (cause) {
+      if (!await exists().catch(() => true)) await this.writePending(resourceType, localId).catch(() => undefined);
+      throw cause;
+    }
+  }
+
   async placeGateway(pkg: Package, ref: MarketResourceRef, current: GatewayChoiceSource | undefined,
     occupied: (id: string) => Promise<boolean>, baseId: string, create: () => Promise<unknown>, proposed: Document) {
     const key = templateReceiptKey('provider_preset', ref.id), prev = this.state.templateInstances[key];
     const installed = this.state.packages[pkg.id];
     const own = prev?.marketId === pkg.id || installed?.targets.some(target => target.kind === 'gateway' && target.id === ref.id);
-    if (current && !own) return this.collision(pkg, ref, occupied, baseId);
+    const pending = current && !own ? this.pendingGateways(pkg).find(row => row.localId === ref.id) : undefined;
+    if (current && !own && !pending) return this.collision(pkg, ref, occupied, baseId);
     this.claim(pkg, ref);
-    if (current) {
+    if (current && !pending) {
       this.change(pkg, ref, 'reuse');
       this.step(pkg, ref, 'reuse', prev?.base.version ?? installed?.version);
       return;
     }
-    this.change(pkg, ref, 'create', documentDifferences(undefined, proposed));
-    this.plannedGateways.add(ref.id);
+    this.change(pkg, ref, pending ? 'reuse' : 'create', pending ? [] : documentDifferences(undefined, proposed));
+    if (!current) this.plannedGateways.add(ref.id);
     this.step(pkg, ref, 'install', undefined, async () => {
-      await create();
+      const find = async () => (await this.host.callCapability<{ gateways: MarketGateway[] }>('gateway', 'gateways.list', {}))
+        .gateways.find(row => row.id === ref.id);
+      if (pending) {
+        const latest = await find();
+        if (!latest?.document || fingerprint(latest.document) !== pending.expectedDigest)
+          throw error('LOCAL_RESOURCE_CHANGED', '本机资源已变化，请重新预览。');
+      } else {
+        await this.applyFirstInstall({ resourceType: 'provider_preset', localId: ref.id, marketId: pkg.id,
+          base: pin(pkg), expectedDigest: fingerprint(proposed) }, create, async () => Boolean(await find()));
+      }
       await this.commit(state => {
         const base = pin(pkg);
         const targets = state.packages[pkg.id]?.targets.filter(target => target.id !== ref.id) ?? [];
@@ -269,6 +309,7 @@ export class MarketInstallPlan {
         } };
         state.templateInstances[key] = { resourceType: 'provider_preset', marketId: pkg.id, localId: ref.id, base };
       });
+      await this.writePending('provider_preset', ref.id);
       return undefined;
     });
   }
@@ -602,12 +643,22 @@ export class MarketInstallPlan {
     }
   }
 
-  private async copies(type: ResourceType, marketId: string, checkExists = true): Promise<IdentityInstanceReceipt[]> {
-    const rows = Object.values(resourceReceiptRows(this.state, type)).filter(row => row.marketId === marketId &&
+  private async copies(type: ResourceType, release: VerifiedMarketPackage, checkExists = true): Promise<PlannedReceipt[]> {
+    const stored = resourceReceiptRows(this.state, type);
+    const rows = Object.values(stored).filter(row => row.marketId === release.id &&
       (type !== 'group_template' && type !== 'secretary_template' || 'resourceType' in row && row.resourceType === type));
     if (!checkExists) return rows;
-    const exists = await Promise.all(rows.map(row => this.snapshot(type, row.localId)));
-    return rows.filter((_, i) => exists[i].exists);
+    const pending = this.pendingFor(type, { ...release, commit: release.commit_sha })
+      .filter(row => !Object.hasOwn(stored, resourceKey(type, row.localId)));
+    const existing = await Promise.all(rows.map(row => this.snapshot(type, row.localId)));
+    const resumed = await Promise.all(pending.map(async row => {
+      const local = await this.snapshot(type, row.localId);
+      if (!local.exists || !local.document) return;
+      const doc = type === 'mcp' ? normalizeMcpForMarket({ ...packageResourceDocument(release, type), id: row.localId },
+        local.document, localSlug(release.id), row.localId, row.workspace) : local.document;
+      if (fingerprint(omitMarketFields(doc, local.excludedFields)) === row.expectedDigest) return row;
+    }));
+    return [...rows.filter((_, i) => existing[i].exists), ...resumed.filter(row => row !== undefined)];
   }
 
   private requestedId(packageId: string) {
@@ -625,7 +676,7 @@ export class MarketInstallPlan {
     if (target?.legacy === false) return false;
     const type = release.manifest.type;
     if (!this.options.keepExisting?.includes(release.id) || type === 'provider_preset' || type === 'channel' || type === 'harness_adapter') return false;
-    const copies = await this.copies(type, release.id);
+    const copies = await this.copies(type, release);
     const requested = this.requestedId(release.id);
     if (!requested && copies.length > 1) return false;
     const id = checkId(requested ?? copies[0]?.localId ?? localSlug(release.id));
@@ -639,7 +690,7 @@ export class MarketInstallPlan {
     if (type !== 'identity_template' && type !== 'group_template' && type !== 'secretary_template') return;
     const direct = dependenciesOf(release);
     if (!release.dependency_lock.some(dep => toolType(dep.id))) return;
-    const copies = await this.copies(type, release.id);
+    const copies = await this.copies(type, release);
     const id = this.requestedId(release.id) ?? (copies.length === 1 ? copies[0].localId : undefined);
     const receipt = copies.find(row => row.localId === id);
     if (!this.matchesReceipt(release.id, receipt) || !receipt?.bindings) return;
@@ -681,8 +732,9 @@ export class MarketInstallPlan {
     return { choice, legacy: true };
   }
 
-  private async placeTemplateIdentity(selection: Selection, choice: IdentityChoice, id: string, owner: string,
+  private async placeTemplateIdentity(selection: Selection, choice: IdentityChoice, dependency: VerifiedMarketPackage, owner: string,
     release: VerifiedMarketPackage, legacy: boolean) {
+    const id = dependency.id;
     if (choice.mode === 'omit') {
       this.omitted.add(id);
       return;
@@ -693,7 +745,7 @@ export class MarketInstallPlan {
     }
     const requested = this.options.localIds?.[id];
     const anchor = `${owner}${release.version}:${release.commit_sha}:${fingerprint(choice)}`;
-    const existing = await this.copies('identity_template', id);
+    const existing = await this.copies('identity_template', dependency);
     const resumed = existing.find(row => row.installedFor === anchor && (!requested || row.localId === requested));
     const base = selection.templateIdentityId;
     const reserved = (candidate: string) => [...this.identityTargets.values()].some(target => !target.reuse && target.id === candidate);
@@ -705,14 +757,14 @@ export class MarketInstallPlan {
   private async prepareTemplateBindings(root: VerifiedMarketPackage, releases: ReadonlyMap<string, VerifiedMarketPackage>) {
     const type = root.manifest.type;
     if (type !== 'group_template' && type !== 'secretary_template') return;
-    const copies = await this.copies(type, root.id);
+    const copies = await this.copies(type, root);
     const requested = this.options.localIds?.[root.id];
     if (!requested && copies.length > 1) return;
     const id = requested ?? copies[0]?.localId ?? localSlug(root.id);
     const receipt = copies.find(row => row.localId === id);
     if (!receipt && this.options.keepExisting?.includes(root.id) && (await this.snapshot(type, id)).exists) return;
     const owner = `${root.id}:${id}:`;
-    const before = receipt?.dependencyLock ?? (receipt
+    const before = receipt?.dependencyLock ?? (receipt?.pendingCommit ? dependenciesOf(root) : receipt
       ? dependenciesOf(await this.catalog.approvedBase({ id: root.id, ...receipt.base }, type)) : []);
     const document = packageResourceDocument(root, type);
     const chains = templateSeats(type, document).map(member => {
@@ -774,7 +826,7 @@ export class MarketInstallPlan {
         const selected = explicit.choice;
         if (selected?.mode === 'use-existing' && !ranked.some(row => row.localId === selected.localId))
           this.issue(release, 'IDENTITY_NOT_READY', '所选本机身份当前不可用，请改选已就绪的身份。', 'identityBindings');
-        await this.placeTemplateIdentity(selection, effectiveChoice, dep.id, owner, root, explicit.legacy || !explicit.choice);
+        await this.placeTemplateIdentity(selection, effectiveChoice, release, owner, root, explicit.legacy || !explicit.choice);
       }
     }
     this.seatIdentityPlan = { isUpgrade: Boolean(receipt), localReadyIdentities, localReadyRoutes, identities: [...selections.values()],
@@ -882,7 +934,7 @@ export class MarketInstallPlan {
     const explicit = this.requestedId(pkg.id);
     const toolCopies = this.toolCopies.get(pkg.id);
     const preferred = this.keptCopies.get(pkg.id) ?? (toolCopies?.size === 1 ? [...toolCopies][0] : undefined);
-    const copies = await this.copies(type, pkg.id, !blocked.length);
+    const copies = await this.copies(type, release, !blocked.length);
     const view = copies.map(row => instanceView(row));
     if (type === 'identity_template') pkg.identityInstances = view;
     else if (type === 'skill') pkg.skillInstances = view;
@@ -900,9 +952,10 @@ export class MarketInstallPlan {
     const id = checkId(explicit ?? preferred ?? copies[0]?.localId ?? localSlug(pkg.id));
     let ref: MarketResourceRef = { id, kind: marketResourceKind(type) };
     let local = blocked.length ? undefined : await this.snapshot(type, id);
-    const receipt = Object.hasOwn(rows, resourceKey(type, id)) ? rows[resourceKey(type, id)] : undefined;
+    const key = resourceKey(type, id);
+    const receipt: PlannedReceipt | undefined = Object.hasOwn(rows, key) ? rows[key] : copies.find(row => row.localId === id && row.pendingCommit);
     const own = receipt?.marketId === pkg.id ? receipt : undefined;
-    if (local && target?.reuse) {
+    if (local && target?.reuse && !own?.pendingCommit) {
       if (!local.exists) throw error('IDENTITY_NOT_FOUND', '所选本机身份不存在。');
       this.revisions.push([ref, local.revision]);
       this.reuse(pkg, ref, own?.base.version);
@@ -951,7 +1004,7 @@ export class MarketInstallPlan {
     let remote = boundDocument(type, ref.id, source, bindings, true, omitted);
     let base = prior ? boundDocument(type, ref.id, prior, oldBindings, false, oldOmitted) : null;
     let current = local.document;
-    const savedWorkspace = type === 'mcp' ? this.state.mcpInstances[id]?.resolvedWorkspace : undefined;
+    const savedWorkspace = type === 'mcp' ? baseReceipt?.workspace ?? this.state.mcpInstances[id]?.resolvedWorkspace : undefined;
     if (type === 'mcp' && current && base) current = normalizeMcpForMarket(base, current, localSlug(pkg.id), ref.id, savedWorkspace);
     if (type === 'group_template') {
       const localMembers = new Map((Array.isArray(current?.members) ? current.members.map(fields) : []).map(row => [row.id, row]));
@@ -970,6 +1023,7 @@ export class MarketInstallPlan {
     }
 
     const install = !local.exists;
+    const firstInstall = install && !own;
     const merge = threeWayMerge({ base, local: current, remote, excludedFields: local.excludedFields,
       driftWatchFields: type === 'identity_template' ? modelFields : undefined });
     const item: MarketUpgradeItem = { packageId: pkg.id, type, name: pkg.name, localId: ref.id, baseVersion: baseReceipt?.base.version,
@@ -1022,7 +1076,7 @@ export class MarketInstallPlan {
     }
     if (changed && (local.readOnlyNative || local.localMeta?.readOnlyNative)) throw error('HARNESS_ASSET_READONLY', '原生只读资源请另装一个副本。');
     this.change(pkg, ref, install ? 'create' : changed ? 'replace' : 'reuse', appliedFieldChanges(merge.fields, provisional, candidate));
-    if (!changed && sameRelease(baseReceipt?.base, pkg) && equal(omitted, oldOmitted)) {
+    if (!changed && !baseReceipt?.pendingCommit && sameRelease(baseReceipt?.base, pkg) && equal(omitted, oldOmitted)) {
       item.status = 'up-to-date';
       this.step(pkg, ref, 'reuse', baseReceipt?.base.version);
       return;
@@ -1043,7 +1097,11 @@ export class MarketInstallPlan {
           { gateway: initialGateway }, compatibleGatewayProtocols(gateway, caps));
         if (check?.status === 'unsupported') throw error('MODEL_UNSUPPORTED', check.message ?? '新建网关不支持所选模型。');
       }
-      const applied = changed ? await applyMarketResource(this.host, type, ref.id, candidate, local.revision, applyOptions) : undefined;
+      const apply = () => applyMarketResource(this.host, type, ref.id, candidate, local.revision, applyOptions);
+      const applied = firstInstall ? await this.applyFirstInstall({ resourceType: type, localId: ref.id, marketId: pkg.id,
+        base: pin(pkg), expectedDigest: fingerprint(omitMarketFields(candidate, local.excludedFields)),
+        installedFor: target?.installFor, workspace }, apply, async () => (await exportMarketResource(this.host, type, ref.id)).exists)
+        : changed ? await apply() : undefined;
       if (!changed && (await exportMarketResource(this.host, type, ref.id)).revision !== local.revision)
         throw error('LOCAL_RESOURCE_CHANGED', '本机资源已变化，请重新预览。');
       await this.commit(state => {
@@ -1054,11 +1112,12 @@ export class MarketInstallPlan {
           state.skillInstances[ref.id] = { ...skillReceipt(release, ref.id, { kind: 'directory', files, directories: [] }), ...metadata };
         } else if (type === 'mcp') state.mcpInstances[ref.id] = { ...mcpReceipt(release, ref.id, source, workspace), ...metadata };
         else if (type === 'identity_template') state.identityInstances[ref.id] = { ...identityReceipt(release, ref.id), ...metadata,
-          installedFor: target?.installFor ?? this.state.identityInstances[ref.id]?.installedFor };
+          installedFor: target?.installFor ?? baseReceipt?.installedFor ?? this.state.identityInstances[ref.id]?.installedFor };
         else state.templateInstances[templateReceiptKey(type, ref.id)] = { ...templateReceipt(release, type, ref.id, bindings), ...metadata,
           ...(omitted.size && { omittedDependencies: [...omitted] }) };
         state.packages[pkg.id] = { ...pin(pkg), targets: [ref] };
       });
+      if (firstInstall || baseReceipt?.pendingCommit) await this.writePending(type, ref.id);
       return applied?.warning;
     });
   }

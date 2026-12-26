@@ -1,11 +1,11 @@
 import { strict as assert } from 'node:assert';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import { temporaryHome } from './testing/home.js';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isVortexError, toJsonRpcError, type PluginHostBridge, type RpcCallContext } from '@hikoo-core/ai-law-contracts';
 import { writeResource, type Document } from '@hikoo-core/ai-scroll-spec';
-import { hash, lockedPin, mcpDocument, templateReceiptKey, workspaceMarker, type MarketInstallOptions, type MarketInstallResult, type MarketPreview,
+import { hash, lockedPin, mcpDocument, pendingReceiptPath, receiptPath, templateReceiptKey, workspaceMarker, type MarketInstallOptions, type MarketInstallResult, type MarketPreview,
   type MarketPreviewRequest, type MarketProtocol, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 import { MarketCatalog } from './market-catalog.js';
 import { MarketInstaller } from './market-install.js';
@@ -154,7 +154,7 @@ test('single-category scopes reject unrelated roots and locked executable depend
   await assert.rejects(readFile(join(home, 'market', 'installations.json')), { code: 'ENOENT' });
 });
 
-async function setupIdentityGroupFixture(t: TestContext) {
+async function setupIdentityGroupFixture(t: TestContext, afterApply?: (home: string, method: string) => Promise<void>) {
   const home = await temporaryHome(t);
   await writeResource(home, 'harness', 'codex-cli', {
     specVersion: '1', id: 'codex-cli', name: 'Codex CLI', targetId: 'codex-cli', entryPath: join(home, 'codex-bin'),
@@ -197,7 +197,9 @@ async function setupIdentityGroupFixture(t: TestContext) {
         savedGroups[input.id] = input.document;
         savedHarnessRecommendations[input.id] = input.recommendedMemberHarnesses;
       }
-      return await ownerRpc(home, method, params) as T;
+      const result = await ownerRpc(home, method, params);
+      if (method.endsWith('.apply')) await afterApply?.(home, method);
+      return result as T;
     },
   };
   const catalog = fixtureCatalog(5, [identityRel], [identityRel, groupRel]);
@@ -205,6 +207,135 @@ async function setupIdentityGroupFixture(t: TestContext) {
   const identity = { ...pin(identityRel), options: identityOptions(identityRel.id) };
   return { home, identityRel, installer, savedGroups, savedHarnessRecommendations, identity, group: pin(groupRel) };
 }
+
+test('W4-17 first skill and MCP installs resume the reviewed receipt without rewriting resources', async t => {
+  const skill = fixtureRelease(commit, { id: 'skills/notes', name: 'Notes', type: 'skill',
+    market_group: 'tooling', entrypoints: { skill: 'SKILL.md' } }, { 'SKILL.md': '---\nname: notes\ndescription: Take notes.\n---\n' });
+  const mcp = fixtureRelease(commit, { id: 'mcps/search', name: 'Search', type: 'mcp',
+    market_group: 'tooling', entrypoints: { mcp: 'mcp.json' } }, { 'mcp.json': JSON.stringify({ type: 'stdio', command: 'search-server', args: [] }) });
+  for (const [pkg, type, id] of [[skill, 'skill', 'notes'], [mcp, 'mcp', 'search']] as const) await t.test(type, async t => {
+    const home = await temporaryHome(t), receipts = receiptPath(home), pending = pendingReceiptPath(home);
+    let applies = 0;
+    const host = { async callCapability<T>(_: string, method: string, params: unknown) {
+      const result = await ownerRpc(home, method, params);
+      if (method.endsWith('.apply') && ++applies === 1) await mkdir(receipts, { recursive: true });
+      return result as T;
+    } } as PluginHostBridge;
+    const installer = () => new MarketInstaller(home, fixtureCatalog(1, [pkg]), host);
+    const request = { ...pin(pkg) }, first = installer();
+    const before = await first.preview(request);
+    assert.equal(before.ready, true, JSON.stringify(before.issues));
+    await assert.rejects(readFile(pending), { code: 'ENOENT' });
+    const failed = await first.install({ ...request, previewId: before.previewId });
+    assert.equal(!failed.ok && failed.error.code, 'RECEIPT_COMMIT_FAILED');
+    await rmdir(receipts);
+    const retry = installer();
+    const reviewed = await retry.preview(request);
+    assert.equal(reviewed.ready, true, JSON.stringify(reviewed.changes));
+    const saved = await readFile(pending);
+    assert.equal(JSON.parse(saved.toString())[`${type}:${id}`].marketId, pkg.id);
+    assert.deepEqual(await retry.preview(request), reviewed);
+    assert.deepEqual(await readFile(pending), saved);
+    await assert.rejects(readFile(receipts), { code: 'ENOENT' });
+    assert.equal((await retry.install({ ...request, previewId: reviewed.previewId })).ok, true);
+    assert.equal(applies, 1);
+    assert.equal(JSON.parse(await readFile(receipts, 'utf8')).packages[pkg.id].targets[0].id, id);
+    await assert.rejects(readFile(pending), { code: 'ENOENT' });
+  });
+});
+
+test('W4-17 failed first identity receipt resumes the anchored template seat without a second copy', async t => {
+  let identityWrites = 0;
+  const { home, group, installer, identityRel } = await setupIdentityGroupFixture(t, async (home, method) => {
+    if (method === 'market.identities.apply' && ++identityWrites === 1) await mkdir(receiptPath(home), { recursive: true });
+  });
+  const reviewed = await installer.preview(group);
+  assert.equal(reviewed.ready, true, JSON.stringify(reviewed.issues));
+  const failed = await installer.install({ ...group, previewId: reviewed.previewId });
+  assert.equal(!failed.ok && failed.error.code, 'RECEIPT_COMMIT_FAILED');
+  await rmdir(receiptPath(home));
+  const retry = await installer.preview(group);
+  assert.equal(retry.ready, true, JSON.stringify(retry.issues));
+  assert.deepEqual(retry.packages.find(pkg => pkg.id === identityRel.id)?.targets.map(ref => ref.id), ['chief-secretary']);
+  assert.equal((await installer.install({ ...group, previewId: retry.previewId })).ok, true);
+  assert.equal(identityWrites, 1);
+  const receipts = JSON.parse(await readFile(receiptPath(home), 'utf8'));
+  assert.ok(receipts.identityInstances['chief-secretary'].installedFor);
+  assert.deepEqual(Object.keys(receipts.identityInstances), ['chief-secretary']);
+  await assert.rejects(readFile(pendingReceiptPath(home)), { code: 'ENOENT' });
+});
+
+test('W4-17 a provider receipt retry reuses the approved gateway ID and commits the receipt', async t => {
+  const preset = fixtureRelease(commit, { id: 'provider-presets/example', name: 'Example', type: 'provider_preset',
+    market_group: 'infra', entrypoints: { preset: 'preset.json' } }, { 'preset.json': JSON.stringify({
+    id: 'example', supportedProtocols: ['openai-responses'], defaultAuthMode: 'none', defaultUpstreamUrl: 'https://example.test/v1',
+  }) });
+  const home = await temporaryHome(t), receipts = receiptPath(home);
+  const gateways: Array<{ id: string; document: Document }> = [];
+  const host = { async callCapability<T>(_: string, method: string, params: unknown) {
+    if (method === 'gateways.adapters') return { subscriptionTargets: [] } as T;
+    if (method === 'gateways.list') return { gateways } as T;
+    if (method === 'market.gateways.create') {
+      gateways.push(params as (typeof gateways)[number]);
+      await mkdir(receipts, { recursive: true });
+    }
+    return {} as T;
+  } } as PluginHostBridge;
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [preset]), host);
+  const request = { ...pin(preset), options: { localIds: { [preset.id]: 'custom-gateway' } } };
+  const first = await installer.preview(request);
+  assert.equal(first.ready, true, JSON.stringify(first.issues));
+  const failed = await installer.install({ ...request, previewId: first.previewId });
+  assert.equal(!failed.ok && failed.error.code, 'RECEIPT_COMMIT_FAILED');
+  await rmdir(receipts);
+  const retry = await installer.preview(pin(preset));
+  assert.equal(retry.ready, true, JSON.stringify(retry.changes));
+  assert.equal(retry.target.targets[0]?.id, 'custom-gateway');
+  assert.equal((await installer.install({ ...pin(preset), previewId: retry.previewId })).ok, true);
+  assert.equal(gateways.length, 1);
+  assert.equal(JSON.parse(await readFile(receipts, 'utf8')).templateInstances[templateReceiptKey('provider_preset', 'custom-gateway')].localId, 'custom-gateway');
+  await assert.rejects(readFile(pendingReceiptPath(home)), { code: 'ENOENT' });
+});
+
+test('W4-17 mismatched local contents and recreated tools remain collisions after a first receipt failure', async t => {
+  const content = '---\nname: notes\ndescription: Take notes.\n---\n';
+  const skill = fixtureRelease(commit, { id: 'skills/notes', name: 'Notes', type: 'skill',
+    market_group: 'tooling', entrypoints: { skill: 'SKILL.md' } }, { 'SKILL.md': content });
+  const home = await temporaryHome(t), receipts = receiptPath(home), pending = pendingReceiptPath(home);
+  const path = join(home, 'skills', 'notes', 'SKILL.md');
+  let rejectApply = true;
+  const host = { async callCapability<T>(_: string, method: string, params: unknown) {
+    if (method === 'market.skills.exists') return { exists: { notes: await readFile(path).then(() => true, () => false) } } as T;
+    if (method === 'market.skills.apply' && rejectApply) {
+      assert.ok(JSON.parse(await readFile(pending, 'utf8'))['skill:notes']);
+      throw new Error('owner rejected the creation');
+    }
+    const result = await ownerRpc(home, method, params);
+    if (method === 'market.skills.apply') await mkdir(receipts, { recursive: true });
+    return result as T;
+  } } as PluginHostBridge;
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [skill]), host);
+  const request = pin(skill);
+  const install = async () => installer.install({ ...request, previewId: (await installer.preview(request)).previewId });
+  const rejected = await install();
+  assert.equal(!rejected.ok && rejected.error.message, 'owner rejected the creation');
+  await assert.rejects(readFile(pending), { code: 'ENOENT' });
+  rejectApply = false;
+  const failed = await install();
+  assert.equal(!failed.ok && failed.error.code, 'RECEIPT_COMMIT_FAILED');
+  await rmdir(receipts);
+  await writeFile(path, content + 'My own notes');
+  const journal = await readFile(pending);
+  const collision = async () => (await installer.preview(request)).changes[0]?.collision;
+  assert.equal(await collision(), true);
+  assert.deepEqual(await readFile(pending), journal);
+  assert.deepEqual(await installer.forget('skill', 'notes', true), { removed: false });
+  await rm(path);
+  assert.deepEqual(await installer.forget('skill', 'notes', true), { removed: true });
+  await assert.rejects(readFile(pending), { code: 'ENOENT' });
+  await writeFile(path, content);
+  assert.equal(await collision(), true);
+});
 
 for (const profile of ['empty', 'populated', 'unsafe']) {
   test(`preserves the ${profile} browser profile and assigns a fresh identity ID`, async t => {

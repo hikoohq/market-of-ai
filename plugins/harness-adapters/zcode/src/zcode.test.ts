@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, cp, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, cp, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -75,6 +75,36 @@ test("ZCode reuses history workers, recovers from a hot exit and isolates storag
   const idlePid = (await workers()).at(-1)!.pid;
   for (let attempt = 0; attempt < 100 && isProcessAlive(idlePid); attempt++) await delay(20);
   assert.equal(isProcessAlive(idlePid), false);
+});
+
+test("W4-34 ZCode exposes the newer rollout mtime and keeps protocol-only timestamps", { timeout: 10_000 }, async t => {
+  const root = await temporary(t), storage = join(root, ".zcode"), entryPath = join(root, "history-server.cjs");
+  const createdAt = "2026-01-01T00:00:00.000Z", updatedAt = "2026-01-02T00:00:00.000Z";
+  const sessions = [
+    { sessionId: "rollout", time: { created: Date.parse(createdAt), updated: updatedAt } },
+    { id: "protocol-only", createdAt, updatedAt },
+    { id: "undated" }, { id: "../outside" },
+  ];
+  await writeFile(entryPath, `require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+    const { id, method } = JSON.parse(line);
+    const result = method === "session/list" ? { sessions: ${JSON.stringify(sessions)} } : {};
+    console.log(JSON.stringify({ id, result }));
+  });`);
+  const rollout = join(storage, "cli", "rollout");
+  const file = join(rollout, "model-io-rollout.jsonl");
+  await mkdir(rollout, { recursive: true });
+  await writeFile(file, '{"text":"initial"}\n');
+  await utimes(file, new Date(createdAt), new Date(createdAt));
+  const adapter = new ZcodeAdapter();
+  t.after(() => adapter.dispose());
+  const list = () => adapter.listNativeSessions({ entryPath, cwd: root, environment: { homeDir: root, env: { ZCODE_STORAGE_DIR: storage } } });
+  assert.deepEqual((await list()).map(row => [row.nativeSessionId, row.createdAt, row.updatedAt]), [
+    ["rollout", createdAt, updatedAt], ["protocol-only", createdAt, updatedAt], ["undated", undefined, undefined],
+  ]);
+  await appendFile(file, '{"text":"continued in ZCode"}\n');
+  const resumed = new Date("2026-01-03T00:00:00.000Z");
+  await utimes(file, resumed, resumed);
+  assert.equal((await list())[0]?.updatedAt, resumed.toISOString());
 });
 
 test("ZCode history binds a real macOS socket through a short temporary directory", { skip: process.platform !== "darwin", timeout: 10_000 }, async t => {

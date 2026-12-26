@@ -39,6 +39,13 @@ export function extractParts(content: unknown): HarnessMessagePart[] {
     } else if (block.type === "tool_use" && typeof block.name === "string") {
       parts.push({ type: "tool", name: block.name, callId: asString(block.id) ?? undefined, status: "running",
         ...(block.input !== undefined ? { input: JSON.stringify(block.input) } : {}) });
+    } else if (block.type === "image" || block.type === "document") {
+      const source = asRecord(block.source);
+      const filename = asString(block.title) ?? asString(block.filename) ?? asString(block.name) ??
+        (source?.type === "file" ? asString(source.file_id) : undefined);
+      const mimeType = asString(source?.media_type) ?? asString(block.media_type) ?? asString(block.mimeType) ??
+        (block.type === "image" ? "image/*" : "application/octet-stream");
+      parts.push({ type: "file", ...(filename && { filename }), mimeType });
     }
   }
   return parts;

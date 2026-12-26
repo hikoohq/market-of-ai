@@ -178,7 +178,7 @@ export function preparePreset(plan: MarketInstallPlan, pkg: MarketPreviewPackage
   const explicit = plan.options.localIds?.[pkg.id];
   const liveIds = new Set(plan.gatewayRows.filter(row => !plan.plannedGateways.has(row.id)).map(row => row.id));
   const receipts = plan.state.templateInstances;
-  const copies = new Map<string, TemplateInstanceReceipt>();
+  const copies = new Map<string, TemplateInstanceReceipt & { pendingCommit?: true }>();
   for (const row of Object.values(receipts)) {
     if (row?.resourceType === 'provider_preset' && row.marketId === pkg.id && liveIds.has(row.localId))
       copies.set(row.localId, row);
@@ -190,10 +190,11 @@ export function preparePreset(plan: MarketInstallPlan, pkg: MarketPreviewPackage
         copies.set(id, { resourceType: 'provider_preset', marketId: pkg.id, localId: id, base: { version, commit, content_sha256 } });
     }
   }
+  for (const row of plan.pendingGateways(pkg)) if (!copies.has(row.localId)) copies.set(row.localId, row);
   const live = [...copies.values()];
   pkg.templateInstances = live.map(instanceView);
   const defaultId = live.find(row => row.localId === prior?.choices?.defaultGatewayId)?.localId ?? live[0]?.localId;
-  if (defaultId && live.some(row => row.base.version !== pkg.version) && (!explicit || copies.has(explicit))) {
+  if (defaultId && !live.some(row => row.pendingCommit) && live.some(row => row.base.version !== pkg.version) && (!explicit || copies.has(explicit))) {
     pkg.defaultGatewayId = defaultId;
     for (const instance of live) {
       const ref = { kind: 'gateway', id: instance.localId } as const;

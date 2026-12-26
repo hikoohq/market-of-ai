@@ -65,6 +65,12 @@ export { ZCODE_TARGET_ID };
 
 const CLI_VERSION_RANGE = ">=0.16.0";
 const installNames = { appBaseName: "ZCode", cliName: "ZCode CLI" };
+
+function dateTime(value: unknown): string | undefined {
+  if (typeof value !== "number" && typeof value !== "string") return;
+  const date = new Date(value);
+  return Number.isFinite(date.valueOf()) ? date.toISOString() : undefined;
+}
 const desktopAppPaths = (home: string) => [join(home, "Applications", "ZCode.app"), "/Applications/ZCode.app"];
 
 async function findZcodeDesktopApp(home: string, entryPath: string): Promise<string | undefined> {
@@ -508,17 +514,29 @@ export class ZcodeAdapter implements HarnessAdapter {
         ...(options.limit ? { limit: options.limit } : {}),
       }));
       const rows = Array.isArray(res?.sessions) ? res.sessions : [];
-      return rows.flatMap((row): HarnessNativeSessionSummary[] => {
+      const rollout = await realpath(join(plan.env.ZCODE_STORAGE_DIR, "cli", "rollout")).catch(() => undefined);
+      const sessions = await Promise.all(rows.map(async (row): Promise<HarnessNativeSessionSummary | undefined> => {
         const rec = asRecord(row);
         const id = asString(rec?.sessionId) ?? asString(rec?.id);
-        if (!id) return [];
-        return [{
+        if (!id) return;
+        let sessionId: string;
+        try { sessionId = checkNativeSessionId(id); } catch { return; }
+        const time = asRecord(rec?.time);
+        const protocolUpdate = dateTime(time?.updated ?? rec?.updatedAt);
+        const file = rollout && join(rollout, `model-io-${sessionId}.jsonl`);
+        const info = file ? await realpath(file).then(path => path === file ? stat(file) : undefined).catch(() => undefined) : undefined;
+        const fileUpdate = info?.isFile() ? info.mtime.toISOString() : undefined;
+        const updatedAt = protocolUpdate && (!fileUpdate || protocolUpdate > fileUpdate) ? protocolUpdate : fileUpdate;
+        const createdAt = dateTime(time?.created ?? rec?.createdAt) ?? (info?.isFile() ? info.birthtime.toISOString() : undefined);
+        return {
           targetId: ZCODE_TARGET_ID,
-          nativeSessionId: id,
+          nativeSessionId: sessionId,
           title: asString(rec?.title) ?? undefined,
           cwd: asString(asRecord(rec?.workspace)?.workspacePath) ?? asString(rec?.directory) ?? undefined,
-        }];
-      });
+          ...(createdAt && { createdAt }), ...(updatedAt && { updatedAt }),
+        };
+      }));
+      return sessions.filter(row => row !== undefined);
     });
   }
 
