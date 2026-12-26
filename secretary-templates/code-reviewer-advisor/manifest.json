@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "id": "secretary-templates/code-reviewer-advisor",
+  "type": "secretary_template",
+  "market_group": "people",
+  "name": "Hikoo-独立代码审校与架构顾问（大圣女 · 碳猫猫）",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "专注只读审 diff、抓根因与性能安全真隐患的独立代码审校与架构顾问：坚持「能复现 ≠ 有道理 ≠ 必须修」反过度防御；主用大圣女、跨厂商候补碳猫猫，默认只读安全配置。",
+  "categories": [
+    "秘书",
+    "研发",
+    "审校",
+    "架构"
+  ],
+  "tags": [
+    "只读审校",
+    "架构顾问",
+    "反过度防御",
+    "大圣女",
+    "根因排查"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0"
+  },
+  "dependencies": {
+    "identity_templates": [
+      "identity-templates/saintess",
+      "identity-templates/neko-carbon"
+    ]
+  },
+  "entrypoints": {
+    "secretary": "secretary.json",
+    "readme": "readme.md"
+  }
+}

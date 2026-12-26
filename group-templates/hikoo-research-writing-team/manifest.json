@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "id": "group-templates/hikoo-research-writing-team",
+  "type": "group_template",
+  "market_group": "people",
+  "name": "Hikoo-深度调研与写作组（4席）",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "覆盖技术文章、竞品分析、研究报告与方案撰写的 4 席协作组：主编定大纲与受众、调研员采集一手证据表、执笔席成文打磨、无记忆事实核查席逐条核对出处与逻辑闭环。",
+  "categories": [
+    "知识沉淀",
+    "内容运营",
+    "协作管理",
+    "审校"
+  ],
+  "tags": [
+    "深度调研",
+    "长文写作",
+    "事实核查",
+    "无记忆核查",
+    "竞品分析"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0"
+  },
+  "dependencies": {
+    "identity_templates": [
+      "identity-templates/whale-max",
+      "identity-templates/neko-carbon",
+      "identity-templates/neko",
+      "identity-templates/saintess-ag",
+      "identity-templates/saintess",
+      "identity-templates/neko-high"
+    ]
+  },
+  "entrypoints": {
+    "group": "group.json",
+    "readme": "readme.md"
+  }
+}

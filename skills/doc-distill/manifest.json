@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "id": "skills/doc-distill",
+  "type": "skill",
+  "market_group": "gear",
+  "name": "长文与会议纪要提炼",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "将长讨论、会议记录或杂乱笔记提炼为结论先行、待办明确的结构化简报。",
+  "categories": [
+    "知识沉淀",
+    "协作管理",
+    "秘书"
+  ],
+  "tags": [
+    "结论先行",
+    "会议纪要",
+    "结构化简报",
+    "待办提取"
+  ],
+  "license": "Apache-2.0",
+  "compat": {
+    "desktop_min": "0.1.0",
+    "external_clients": [
+      "claude-code"
+    ]
+  },
+  "permissions": {
+    "shell": false,
+    "network": false,
+    "filesystem": "none",
+    "env": []
+  },
+  "dependencies": {},
+  "entrypoints": {
+    "readme": "readme.md",
+    "skill": "payload/SKILL.md"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0",
+  "id": "group-templates/hikoo-code-review-squad",
+  "type": "group_template",
+  "market_group": "people",
+  "name": "Hikoo-独立代码审查团（3席）",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "专攻高质量代码审查与防过度防御裁剪的 3 席审查团：审校负责界定 diff 与契约、无记忆缺陷深挖席排查根因与安全隐患、无记忆常识裁判按「能复现 ≠ 有道理 ≠ 必须修」收口定级。",
+  "categories": [
+    "研发",
+    "审校",
+    "架构"
+  ],
+  "tags": [
+    "代码审查",
+    "无记忆审裁",
+    "反过度防御",
+    "常识裁判",
+    "跨厂商把关"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0"
+  },
+  "dependencies": {
+    "identity_templates": [
+      "identity-templates/saintess",
+      "identity-templates/neko-carbon",
+      "identity-templates/dragon-astra",
+      "identity-templates/neko",
+      "identity-templates/whale-max",
+      "identity-templates/neko-high"
+    ]
+  },
+  "entrypoints": {
+    "group": "group.json",
+    "readme": "readme.md"
+  }
+}

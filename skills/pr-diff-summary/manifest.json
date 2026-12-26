@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "id": "skills/pr-diff-summary",
+  "type": "skill",
+  "market_group": "gear",
+  "name": "PR 差异摘要与风险清单",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "基于真实 git diff 快速输出改动影响面、破坏性风险点与遗漏测试清单。",
+  "categories": [
+    "研发",
+    "审校"
+  ],
+  "tags": [
+    "git-diff",
+    "影响面",
+    "风险评估",
+    "测试核查"
+  ],
+  "license": "Apache-2.0",
+  "compat": {
+    "desktop_min": "0.1.0",
+    "external_clients": [
+      "claude-code"
+    ]
+  },
+  "permissions": {
+    "shell": false,
+    "network": false,
+    "filesystem": "none",
+    "env": []
+  },
+  "dependencies": {},
+  "entrypoints": {
+    "readme": "readme.md",
+    "skill": "payload/SKILL.md"
+  }
+}

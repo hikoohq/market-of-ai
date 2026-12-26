@@ -1,0 +1,119 @@
+{
+  "specVersion": "1",
+  "id": "hikoo-code-review-squad",
+  "name": "Hikoo-独立代码审查团（3席）",
+  "description": "专攻高质量代码审查与防过度防御裁剪的 3 席审查团：审校负责界定 diff 与契约、无记忆缺陷深挖席排查根因与安全隐患、无记忆常识裁判按「能复现 ≠ 有道理 ≠ 必须修」收口定级。",
+  "categories": [
+    "研发",
+    "审校",
+    "架构"
+  ],
+  "tags": [
+    "代码审查",
+    "无记忆审裁",
+    "反过度防御",
+    "常识裁判",
+    "跨厂商把关"
+  ],
+  "updatedAt": "2026-12-26T08:00:00.000Z",
+  "leadMemberId": "lead",
+  "leadDispatchOnly": true,
+  "fallback": {
+    "mode": "auto",
+    "maxWaitHours": 2
+  },
+  "patrol": {
+    "enabled": true,
+    "intervalMinutes": 10,
+    "memberId": "lead"
+  },
+  "idleWatch": {
+    "enabled": true,
+    "mode": "team",
+    "leadMinutes": 15,
+    "escalateMinutes": 30
+  },
+  "rules": "1. @lead 明确版本、差异范围与验收约束，再用新消息派 @defect-reviewer 一次独立审查。\n2. @lead 收齐审查意见后，用新消息将原始范围、证据及完整意见送 @judge。裁定后由 @lead 汇总。\n3. 每条意见以证据和实际影响为准。修复交还原作者，组内审校席限于审阅和报告。",
+  "members": [
+    {
+      "id": "lead",
+      "name": "审校负责{identity}",
+      "overrideName": "审校负责{identity}",
+      "role": "定审查范围、转交意见并汇总裁定",
+      "identity": "saintess",
+      "identityHint": {
+        "name": "大圣女",
+        "harness": "claude-code-cli",
+        "model": "claude-opus-5-6",
+        "reasoningEffort": "max"
+      },
+      "fallbackIdentities": [
+        "neko-carbon"
+      ],
+      "fallbackIdentityHints": {
+        "neko-carbon": {
+          "name": "碳猫猫",
+          "harness": "antigravity-cli",
+          "model": "gemini-4-carbon",
+          "reasoningEffort": "high"
+        }
+      },
+      "permissionMode": "full-access",
+      "instructions": "确定目标分支或提交、diff 范围和上下游契约，用新消息发给 @defect-reviewer。\n收卷后用新消息把原始范围、审查原文和证据完整发送给 @judge。避免回复审查原消息或抄送审查席。\n按裁定汇总必修项、可延后项、驳回理由与未验证范围。只做调度和审校报告，严禁修改仓库源码或测试。"
+    },
+    {
+      "id": "defect-reviewer",
+      "name": "缺陷深挖{identity}",
+      "overrideName": "缺陷深挖{identity}",
+      "role": "独立查证缺陷、权限隐患和关键回归缺口",
+      "identity": "dragon-astra",
+      "identityHint": {
+        "name": "特大龙女",
+        "harness": "codex-cli",
+        "model": "gpt-6.3-astra",
+        "reasoningEffort": "max"
+      },
+      "fallbackIdentities": [
+        "neko"
+      ],
+      "fallbackIdentityHints": {
+        "neko": {
+          "name": "猫猫",
+          "harness": "antigravity-cli",
+          "model": "gemini-4-neon",
+          "reasoningEffort": "xhigh"
+        }
+      },
+      "permissionMode": "read-only",
+      "memoryMode": "stateless",
+      "instructions": "单轮无记忆独立交卷。交卷前不翻群聊未读或历史记录，缺材料只问 @lead。严禁修改业务交付物、代码或测试。\n从实际调用链查契约破坏、鉴权和凭据处理、并发时序、失败恢复、数据完整性及关键回归缺口。\n每条意见附文件行号、触发路径、用户影响和最小修复建议。把证据不足的判断标未验证，交给 @lead。"
+    },
+    {
+      "id": "judge",
+      "name": "常识裁判{identity}",
+      "overrideName": "常识裁判{identity}",
+      "role": "按证据逐条裁定必修、可延后或驳回",
+      "identity": "whale-max",
+      "identityHint": {
+        "name": "大肥鱼",
+        "harness": "claude-code-cli",
+        "model": "deepseek-v4.1-flash",
+        "reasoningEffort": "max"
+      },
+      "fallbackIdentities": [
+        "neko-high"
+      ],
+      "fallbackIdentityHints": {
+        "neko-high": {
+          "name": "氦猫猫",
+          "harness": "antigravity-cli",
+          "model": "gemini-helium",
+          "reasoningEffort": "xhigh"
+        }
+      },
+      "permissionMode": "full-access",
+      "memoryMode": "stateless",
+      "instructions": "单轮无记忆独立交卷。交卷前不翻群聊未读或历史记录，缺材料只问 @lead。严禁修改业务交付物、代码或测试。\n仅基于送审范围、原意见和点名证据快速定级，不额外检索或自行复现。沿用原编号，按触发条件、用户影响、既有保障和回归代价判定必修、可延后或驳回。\n资金、认证、权限、数据隔离与完整性、幂等和并发约束不能仅因低概率而驳回。影响放行但证据不足的交 @lead 定点核实。\n一次交卷给 @lead。"
+    }
+  ]
+}

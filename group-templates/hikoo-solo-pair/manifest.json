@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "id": "group-templates/hikoo-solo-pair",
+  "type": "group_template",
+  "market_group": "people",
+  "name": "Hikoo-轻协作二人组（2席）",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "面向单人日常任务。1 席执行并自检，1 席独立核查。默认猫猫（Gemini）与中圣女（Claude）跨厂商无记忆核查，单席切换候补后为同厂商无记忆独立会话核查。",
+  "categories": [
+    "协作管理",
+    "研发",
+    "审校"
+  ],
+  "tags": [
+    "二人组",
+    "单人日常",
+    "执行加核查",
+    "无记忆核查",
+    "新手友好"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0"
+  },
+  "dependencies": {
+    "identity_templates": [
+      "identity-templates/neko",
+      "identity-templates/saintess",
+      "identity-templates/saintess-ag",
+      "identity-templates/neko-high"
+    ]
+  },
+  "entrypoints": {
+    "group": "group.json",
+    "readme": "readme.md"
+  }
+}

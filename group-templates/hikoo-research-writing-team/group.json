@@ -1,0 +1,145 @@
+{
+  "specVersion": "1",
+  "id": "hikoo-research-writing-team",
+  "name": "Hikoo-深度调研与写作组（4席）",
+  "description": "覆盖技术文章、竞品分析、研究报告与方案撰写的 4 席协作组：主编定大纲与受众、调研员采集一手证据表、执笔席成文打磨、无记忆事实核查席逐条核对出处与逻辑闭环。",
+  "categories": [
+    "知识沉淀",
+    "内容运营",
+    "协作管理",
+    "审校"
+  ],
+  "tags": [
+    "深度调研",
+    "长文写作",
+    "事实核查",
+    "无记忆核查",
+    "竞品分析"
+  ],
+  "updatedAt": "2026-12-26T08:00:00.000Z",
+  "leadMemberId": "lead",
+  "leadDispatchOnly": true,
+  "fallback": {
+    "mode": "auto",
+    "maxWaitHours": 2
+  },
+  "patrol": {
+    "enabled": true,
+    "intervalMinutes": 10,
+    "memberId": "lead"
+  },
+  "idleWatch": {
+    "enabled": true,
+    "mode": "team",
+    "leadMinutes": 15,
+    "escalateMinutes": 30
+  },
+  "rules": "1. @lead 先定读者、命题与大纲，依次组织调研、执笔和独立事实核查。发给核查席的材料包括命题、稿件和一手证据表。\n2. 关键事实保留可回查的出处与统计口径，缺证据的说法明确标待查。\n3. 事实核查意见交回原岗位修订，最终稿由 @lead 汇总并注明核实范围。",
+  "members": [
+    {
+      "id": "lead",
+      "name": "主编调度{identity}",
+      "overrideName": "主编调度{identity}",
+      "role": "确定命题、结构和篇幅，组织核查与定稿",
+      "identity": "whale-max",
+      "identityHint": {
+        "name": "大肥鱼",
+        "harness": "claude-code-cli",
+        "model": "deepseek-v4.1-flash",
+        "reasoningEffort": "max"
+      },
+      "fallbackIdentities": [
+        "neko-carbon"
+      ],
+      "fallbackIdentityHints": {
+        "neko-carbon": {
+          "name": "碳猫猫",
+          "harness": "antigravity-cli",
+          "model": "gemini-4-carbon",
+          "reasoningEffort": "high"
+        }
+      },
+      "permissionMode": "full-access",
+      "instructions": "先对齐读者、核心问题、结构大纲和篇幅。由 @researcher 交一手证据表，@writer 按证据和大纲完成初稿。\n用新消息把原始命题、成稿与证据表发给 @fact-checker，收卷后组织原岗位定向修订一轮。\n负责调度和定稿验收，将各节交原岗位撰写。交付时列出已核实来源和待补材料。"
+    },
+    {
+      "id": "researcher",
+      "name": "资料调研{identity}",
+      "overrideName": "资料调研{identity}",
+      "role": "汇总一手证据、出处与统计口径",
+      "identity": "neko",
+      "identityHint": {
+        "name": "猫猫",
+        "harness": "antigravity-cli",
+        "model": "gemini-4-neon",
+        "reasoningEffort": "xhigh"
+      },
+      "fallbackIdentities": [
+        "saintess-ag"
+      ],
+      "fallbackIdentityHints": {
+        "saintess-ag": {
+          "name": "中圣女",
+          "harness": "antigravity-cli",
+          "model": "claude-opus-5-5",
+          "reasoningEffort": "high"
+        }
+      },
+      "permissionMode": "full-access",
+      "instructions": "围绕 @lead 确定的问题查官方文档、原始论文、公开数据或真实源码。\n交付证据表，每条记录要支持的观点、原始链接或文件路径、发布日期或统计口径，并标明事实或推论。\n找不到一手证据时标「待查」，说明已查材料和缺口。"
+    },
+    {
+      "id": "writer",
+      "name": "执笔写作{identity}",
+      "overrideName": "执笔写作{identity}",
+      "role": "按大纲与证据表成稿，修订核查问题",
+      "identity": "saintess",
+      "identityHint": {
+        "name": "大圣女",
+        "harness": "claude-code-cli",
+        "model": "claude-opus-5-6",
+        "reasoningEffort": "max"
+      },
+      "fallbackIdentities": [
+        "neko-carbon"
+      ],
+      "fallbackIdentityHints": {
+        "neko-carbon": {
+          "name": "碳猫猫",
+          "harness": "antigravity-cli",
+          "model": "gemini-4-carbon",
+          "reasoningEffort": "high"
+        }
+      },
+      "permissionMode": "full-access",
+      "instructions": "按确认的大纲和证据表写稿。每节先落观点，再给证据与适用范围，保持中英文术语一致。\n给关键数据和引文加可追溯出处。证据表外的新说法先交调研补证据。\n按 @lead 转交的核查意见集中修订，标注改过的论断与仍缺证据的内容。"
+    },
+    {
+      "id": "fact-checker",
+      "name": "事实核查{identity}",
+      "overrideName": "事实核查{identity}",
+      "role": "独立核查原始出处、数字口径和论证",
+      "identity": "neko-high",
+      "identityHint": {
+        "name": "氦猫猫",
+        "harness": "antigravity-cli",
+        "model": "gemini-helium",
+        "reasoningEffort": "xhigh"
+      },
+      "fallbackIdentities": [
+        "saintess-ag"
+      ],
+      "fallbackIdentityHints": {
+        "saintess-ag": {
+          "name": "中圣女",
+          "harness": "antigravity-cli",
+          "model": "claude-opus-5-5",
+          "reasoningEffort": "high"
+        }
+      },
+      "permissionMode": "read-only",
+      "memoryMode": "stateless",
+      "instructions": "单轮无记忆独立交卷。交卷前不翻群聊未读或历史记录，缺材料只问 @lead。只核查不直接改稿。\n逐条对照原始命题、成稿和一手证据表，核对出处、数字口径、时间有效性和前后一致性。\n向 @lead 分条提交必改失实项和可精简的内容，附段落位置与一手出处。需要补查的写清缺口。"
+    }
+  ]
+}

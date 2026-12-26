@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "id": "secretary-templates/ops-oncall-watcher",
+  "type": "secretary_template",
+  "market_group": "people",
+  "name": "Hikoo-日常运维与告警值班秘书（碳猫猫 · 中圣女）",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "面向单人服务维护的日常运维与告警值班秘书：专注日志排查、服务健康巡检与事故时间线复盘；主用碳猫猫、跨厂商候补中圣女，默认只读与逐条强确认审批防误触生产环境。",
+  "categories": [
+    "秘书",
+    "工程",
+    "审校"
+  ],
+  "tags": [
+    "运维值班",
+    "日志排查",
+    "健康巡检",
+    "事故复盘",
+    "强确认防误触"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0"
+  },
+  "dependencies": {
+    "identity_templates": [
+      "identity-templates/neko-carbon",
+      "identity-templates/saintess-ag"
+    ]
+  },
+  "entrypoints": {
+    "secretary": "secretary.json",
+    "readme": "readme.md"
+  }
+}

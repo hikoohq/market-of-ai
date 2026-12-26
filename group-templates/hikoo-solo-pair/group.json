@@ -1,0 +1,92 @@
+{
+  "specVersion": "1",
+  "id": "hikoo-solo-pair",
+  "name": "Hikoo-轻协作二人组（2席）",
+  "description": "面向单人日常任务。1 席执行并自检，1 席独立核查。默认猫猫（Gemini）与中圣女（Claude）跨厂商无记忆核查，单席切换候补后为同厂商无记忆独立会话核查。",
+  "categories": [
+    "协作管理",
+    "研发",
+    "审校"
+  ],
+  "tags": [
+    "二人组",
+    "单人日常",
+    "执行加核查",
+    "无记忆核查",
+    "新手友好"
+  ],
+  "updatedAt": "2026-12-26T08:00:00.000Z",
+  "leadMemberId": "lead",
+  "leadDispatchOnly": false,
+  "fallback": {
+    "mode": "auto",
+    "maxWaitHours": 2
+  },
+  "patrol": {
+    "enabled": true,
+    "intervalMinutes": 15,
+    "memberId": "lead"
+  },
+  "idleWatch": {
+    "enabled": true,
+    "mode": "team",
+    "leadMinutes": 15,
+    "escalateMinutes": 30
+  },
+  "rules": "1. @lead 明确交付边界、完成任务并自检，用新消息把材料交给 @verifier。\n2. @verifier 只读验收。意见附证据，修改交回 @lead。收官时列明已通过和未验证的范围。",
+  "members": [
+    {
+      "id": "lead",
+      "name": "任务执行{identity}",
+      "overrideName": "任务执行{identity}",
+      "role": "澄清验收条件，完成交付、自检与返修",
+      "identity": "neko",
+      "identityHint": {
+        "name": "猫猫",
+        "harness": "antigravity-cli",
+        "model": "gemini-4-neon",
+        "reasoningEffort": "xhigh"
+      },
+      "fallbackIdentities": [
+        "saintess"
+      ],
+      "fallbackIdentityHints": {
+        "saintess": {
+          "name": "大圣女",
+          "harness": "claude-code-cli",
+          "model": "claude-opus-5-6",
+          "reasoningEffort": "max"
+        }
+      },
+      "permissionMode": "full-access",
+      "instructions": "确认交付物、验收条件和本次边界，直接完成文档、脚本或代码。涉及脚本或代码改动时，附至少一条关键边界或失败用例的实测结果。\n用新消息把任务原文或可直接读取的原文路径、交付路径、改动摘要、验收条件和实测结果一次发给 @verifier。把需要补验的条件写清楚。\n集中修复核查指出的实际问题并回验。还有未验证项时，按「已验证范围通过」汇报并列出未验项。"
+    },
+    {
+      "id": "verifier",
+      "name": "独立核查{identity}",
+      "overrideName": "独立核查{identity}",
+      "role": "只读核对验收条件、边界与实测证据",
+      "identity": "saintess-ag",
+      "identityHint": {
+        "name": "中圣女",
+        "harness": "antigravity-cli",
+        "model": "claude-opus-5-5",
+        "reasoningEffort": "high"
+      },
+      "fallbackIdentities": [
+        "neko-high"
+      ],
+      "fallbackIdentityHints": {
+        "neko-high": {
+          "name": "氦猫猫",
+          "harness": "antigravity-cli",
+          "model": "gemini-helium",
+          "reasoningEffort": "xhigh"
+        }
+      },
+      "permissionMode": "read-only",
+      "memoryMode": "stateless",
+      "instructions": "单轮无记忆独立交卷。交卷前不翻群聊未读或历史记录，缺材料只问 @lead。只核对不改动交付物。\n用只读工具核对任务原文、交付物与实测证据。检查是否漏掉关键验收条件或无端扩大范围，需要补跑的检查交回 @lead。\n只向 @lead 报有证据的必改项或通过结论。附可定位的依据与未验证项。"
+    }
+  ]
+}

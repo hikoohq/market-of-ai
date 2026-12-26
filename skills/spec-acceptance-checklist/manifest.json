@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "id": "skills/spec-acceptance-checklist",
+  "type": "skill",
+  "market_group": "gear",
+  "name": "需求边界与验收清单收敛",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "把模糊口头需求收敛为清晰实施边界、明确不做项与可逐条验证的验收清单。",
+  "categories": [
+    "产品",
+    "工程",
+    "协作管理"
+  ],
+  "tags": [
+    "需求收敛",
+    "不做清单",
+    "验收标准",
+    "边界对齐"
+  ],
+  "license": "Apache-2.0",
+  "compat": {
+    "desktop_min": "0.1.0",
+    "external_clients": [
+      "claude-code"
+    ]
+  },
+  "permissions": {
+    "shell": false,
+    "network": false,
+    "filesystem": "none",
+    "env": []
+  },
+  "dependencies": {},
+  "entrypoints": {
+    "readme": "readme.md",
+    "skill": "payload/SKILL.md"
+  }
+}

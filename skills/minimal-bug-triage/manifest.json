@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "id": "skills/minimal-bug-triage",
+  "type": "skill",
+  "market_group": "gear",
+  "name": "最小复现与故障分诊",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "先收集真实日志与最小复现证据再定位根因，杜绝无证据盲改与症状掩盖。",
+  "categories": [
+    "工程",
+    "研发",
+    "审校"
+  ],
+  "tags": [
+    "故障排查",
+    "最小复现",
+    "日志取证",
+    "禁盲改"
+  ],
+  "license": "Apache-2.0",
+  "compat": {
+    "desktop_min": "0.1.0",
+    "external_clients": [
+      "claude-code"
+    ]
+  },
+  "permissions": {
+    "shell": false,
+    "network": false,
+    "filesystem": "none",
+    "env": []
+  },
+  "dependencies": {},
+  "entrypoints": {
+    "readme": "readme.md",
+    "skill": "payload/SKILL.md"
+  }
+}

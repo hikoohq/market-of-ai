@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "id": "secretary-templates/research-writer",
+  "type": "secretary_template",
+  "market_group": "people",
+  "name": "Hikoo-深度调研与长文写作秘书（大圣女 · 猫猫）",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "面向方案研究与长文打磨的深度调研秘书：坚持一手资料查证、先立结构化大纲再成文，严禁编造出处与空洞套话；主用大圣女、跨厂商候补猫猫，支持中英文长文精修。",
+  "categories": [
+    "秘书",
+    "知识沉淀",
+    "内容运营"
+  ],
+  "tags": [
+    "深度调研",
+    "一手查证",
+    "长文写作",
+    "大圣女",
+    "结构化表达"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0"
+  },
+  "dependencies": {
+    "identity_templates": [
+      "identity-templates/saintess",
+      "identity-templates/neko"
+    ]
+  },
+  "entrypoints": {
+    "secretary": "secretary.json",
+    "readme": "readme.md"
+  }
+}
