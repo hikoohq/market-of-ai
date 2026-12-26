@@ -53,11 +53,11 @@ prompt(async sessionId => {
   return entryPath;
 }
 
-test("W2-32 Qwen passes a multiline .cmd prompt to Node before the sandbox wrapper", async t => {
+test("W2-32 Qwen passes a multiline .cmd prompt through the shared spawnOwned path", async t => {
   const root = join(await temporary(t), "Users Test User 技能配置"), adapter = createQwenCodeAdapter();
   const target = join(root, "node_modules", "qwen", "cli.cjs"), entryPath = join(root, "qwen.cmd");
   await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n");
+  await writeFile(target, "process.stdout.write(JSON.stringify({ argv: process.argv.slice(2), entry: process.argv[1], flags: process.execArgv }));\n");
   await writeFile(entryPath, ['@SETLOCAL', '@IF EXIST "%~dp0\\node.exe" (',
     '  "%~dp0\\node.exe" --no-warnings "%~dp0\\node_modules\\qwen\\cli.cjs" %*', ') ELSE (',
     '  @SET PATHEXT=%PATHEXT:;.JS;=;%', '  node --no-warnings "%~dp0\\node_modules\\qwen\\cli.cjs" %*', ')', ''].join("\r\n"));
@@ -70,13 +70,16 @@ test("W2-32 Qwen passes a multiline .cmd prompt to Node before the sandbox wrapp
   const wrapped = await adapter.prepareLaunch({ ...options, environment: { homeDir: root, env: { PATH: path, HIKOO_SANDBOX_EXEC: wrapper } } });
   t.diagnostic(JSON.stringify({ command: wrapped.command, args: wrapped.args.map(value => value === systemPrompt ? "<multiline prompt>" : value) }));
   assert.equal(wrapped.command, wrapper);
-  assert.equal(wrapped.args[1], "--no-warnings");
-  assert.equal(wrapped.args[2], target);
+  assert.equal(wrapped.args[0], entryPath);
   assert.equal(wrapped.args.at(-1), systemPrompt);
   const plain = await adapter.prepareLaunch({ ...options, environment: { homeDir: root, env: { PATH: path } } });
+  assert.equal(plain.command, entryPath);
   const result = await runProcess(plain.command, plain.args, { env: plain.env, cwd: plain.cwd });
   assert.equal(result.code, 0, result.error ?? result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), ["--acp", "--append-system-prompt", systemPrompt]);
+  const { argv, entry, flags } = JSON.parse(result.stdout);
+  assert.deepEqual(argv, ["--acp", "--append-system-prompt", systemPrompt]);
+  assert.equal(entry, target);
+  assert.deepEqual(flags, ["--no-warnings"]);
   assert.equal((await adapter.prepareLaunch(options, true)).command, entryPath);
 });
 

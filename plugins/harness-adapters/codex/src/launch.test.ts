@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { promises as filesystem } from "node:fs";
-import { lstat, mkdir, readFile, readlink, realpath, rename, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -170,6 +170,77 @@ test("W2-31 Codex closes Windows copy mounts for explicit, implicit and assessme
     assert.deepEqual(await syncCodexSkills(configDir, replacement), []);
     assert.equal(await readFile(join(mounted, "SKILL.md"), "utf8"), "user-owned");
   } finally { t.diagnostic("Codex mount attempts " + JSON.stringify(attempts)); }
+});
+
+for (const mode of ["junction", "copy"] as const) {
+  test("W2-31 B4 Codex retains a shared " + mode + " until both sessions close", { skip: process.platform === "win32" }, async t => {
+    const root = join(await realpath(await temporary(t)), "Users Test User 技能配置");
+    const dirPath = join(root, "frozen skill"), entryFile = join(dirPath, "SKILL.md"), configDir = join(root, "shared profile");
+    const contents = "---\nname: fixture\ndescription: Test skill\n---\n# Frozen\n";
+    await mkdir(dirPath, { recursive: true });
+    await writeFile(entryFile, contents);
+    const entryPath = await appServer(root, 'read(msg => { if (msg.method === "thread/start") return reply(msg, { thread: { id: "thread", turns: [] } }); });');
+    const previousPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    const makeLink = filesystem.symlink;
+    const attempts: string[] = [];
+    Object.defineProperty(process, "platform", { value: "win32" });
+    t.mock.method(filesystem, "symlink", async (source: string, target: string, kind: string) => {
+      attempts.push(kind);
+      if (mode === "copy") throw Object.assign(new Error("Fixture refuses a junction"), { code: "EPERM" });
+      return makeLink(source, target, "dir");
+    });
+    syncBuiltinESMExports();
+    t.after(() => { Object.defineProperty(process, "platform", previousPlatform); t.mock.restoreAll(); syncBuiltinESMExports(); });
+    const adapter = new CodexAdapter();
+    const options = { cwd: root, action: "new" as const, entryPath, environment: { configDir },
+      skills: [{ name: "fixture", dirPath, entryFile }] };
+    const mount = join(configDir, "skills", "fixture");
+    const secondSource = join(root, "second freeze"), secondEntry = join(secondSource, "SKILL.md");
+    await mkdir(secondSource);
+    await writeFile(secondEntry, contents);
+    for (const [firstToClose, distinctSources] of [[1, false], [0, false], [0, true]] as const) {
+      const a = await adapter.openSession(options);
+      let b: Awaited<ReturnType<typeof adapter.openSession>> | undefined;
+      try {
+        const inode = (await lstat(mount)).ino;
+        b = await adapter.openSession(distinctSources
+          ? { ...options, skills: [{ name: "fixture", dirPath: secondSource, entryFile: secondEntry }] } : options);
+        await [a, b][firstToClose]!.close();
+        if (distinctSources) await rm(dirPath, { recursive: true });
+        const surviving = await readFile(join(mount, "SKILL.md"), "utf8").catch((error: NodeJS.ErrnoException) => error.code);
+        t.diagnostic(mode + " after closing session " + firstToClose + (distinctSources ? " and releasing its freeze: " : ": ")
+          + (surviving === contents ? "mounted" : surviving));
+        assert.equal(surviving, contents);
+        if (!distinctSources || mode === "copy") assert.equal((await lstat(mount)).ino, inode);
+        else assert.equal(await readlink(mount), secondSource);
+      } finally {
+        await b?.close();
+        await a.close();
+      }
+      await assert.rejects(lstat(mount), { code: "ENOENT" });
+    }
+    assert.deepEqual(attempts, Array(mode === "junction" ? 4 : 3).fill("junction"));
+  });
+}
+
+test("W2-31 Codex TUI restores a matching original link without a backup file", { skip: process.platform === "win32" }, async t => {
+  const root = await realpath(await temporary(t)), configDir = join(root, "profile"), skillsDir = join(configDir, "skills");
+  const original = join(skillsDir, "fixture"), prior = join(root, "previous"), dirPath = join(root, "frozen");
+  const contents = "---\nname: fixture\ndescription: Test skill\n---\n# Frozen\n";
+  await Promise.all([mkdir(skillsDir, { recursive: true }), mkdir(prior), mkdir(dirPath)]);
+  const entryFile = join(dirPath, "SKILL.md");
+  await Promise.all([writeFile(join(prior, "SKILL.md"), contents), writeFile(entryFile, contents)]);
+  await symlink(prior, original, "dir");
+  const adapter = new CodexAdapter(), entryPath = await appServer(root, "");
+  const launch = await adapter.prepareTuiLaunch({ options: { cwd: root, entryPath, action: "new",
+    environment: { configDir }, skills: [{ name: "fixture", dirPath, entryFile }] } });
+  try {
+    assert.equal(await readlink(original), dirPath);
+    assert.deepEqual(await readdir(skillsDir), ["fixture"]);
+  } finally {
+    await launch.cleanup?.();
+  }
+  assert.equal(await readlink(original), prior);
 });
 
 test("Codex makes the sealed assessment skill readable without installing it to the login profile", async t => {
