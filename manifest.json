@@ -3,7 +3,7 @@
   "repo": "hikoohq/market-of-ai",
   "mirror_base_url": "",
   "taxonomy_sha": "8b7c0512da148874",
-  "item_count": 97,
+  "item_count": 108,
   "items": [
     {
       "id": "group-templates/hikoo-backend",
@@ -94,6 +94,88 @@
           "version": "1.0.2",
           "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
           "content_sha256": "163cff7cbdbf7c1c6d1fa2efafe05329b5f0671249b00c8805e5516f69cf494d"
+        },
+        {
+          "id": "identity-templates/whale-max",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ]
+    },
+    {
+      "id": "group-templates/hikoo-code-review-squad",
+      "type": "group_template",
+      "market_group": "people",
+      "name": "Hikoo-独立代码审查团（3席）",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "专攻高质量代码审查与防过度防御裁剪的 3 席审查团：审校负责界定 diff 与契约、无记忆缺陷深挖席排查根因与安全隐患、无记忆常识裁判按「能复现 ≠ 有道理 ≠ 必须修」收口定级。",
+      "categories": [
+        "研发",
+        "审校",
+        "架构"
+      ],
+      "tags": [
+        "代码审查",
+        "无记忆审裁",
+        "反过度防御",
+        "常识裁判",
+        "跨厂商把关"
+      ],
+      "license": "MIT",
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "dependencies": {
+        "identity_templates": [
+          "identity-templates/saintess",
+          "identity-templates/neko-carbon",
+          "identity-templates/dragon-astra",
+          "identity-templates/neko",
+          "identity-templates/whale-max",
+          "identity-templates/neko-high"
+        ]
+      },
+      "entrypoints": {
+        "group": "group.json",
+        "readme": "readme.md"
+      },
+      "path": "group-templates/hikoo-code-review-squad",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "5aae055ef02eb0963939f17df76b5d7d19ebb9527f4ef6ae719078ab99ba48c1",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/dragon-astra",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "62fe7a488941df98808cd20e5ff9c0b3e496430cb599fb2913d5b6aea32339e0"
+        },
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.3",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "4ae5a1089a7e151c7a137355aef29ae56b9e6f75b967d6e348f1f66ccb8f6247"
+        },
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.1",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6eff0192489d3be3f69ad474e8b95898b0038ff2cebd37137e9871e26854f698"
+        },
+        {
+          "id": "identity-templates/neko-high",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "e527248eedec9241314746a97b518a338f1719190e75fcf112d0f708fe00abcd"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
         },
         {
           "id": "identity-templates/whale-max",
@@ -457,6 +539,157 @@
           "version": "1.0.2",
           "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
           "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ]
+    },
+    {
+      "id": "group-templates/hikoo-research-writing-team",
+      "type": "group_template",
+      "market_group": "people",
+      "name": "Hikoo-深度调研与写作组（4席）",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "覆盖技术文章、竞品分析、研究报告与方案撰写的 4 席协作组：主编定大纲与受众、调研员采集一手证据表、执笔席成文打磨、无记忆事实核查席逐条核对出处与逻辑闭环。",
+      "categories": [
+        "知识沉淀",
+        "内容运营",
+        "协作管理",
+        "审校"
+      ],
+      "tags": [
+        "深度调研",
+        "长文写作",
+        "事实核查",
+        "无记忆核查",
+        "竞品分析"
+      ],
+      "license": "MIT",
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "dependencies": {
+        "identity_templates": [
+          "identity-templates/whale-max",
+          "identity-templates/neko-carbon",
+          "identity-templates/neko",
+          "identity-templates/saintess-ag",
+          "identity-templates/saintess",
+          "identity-templates/neko-high"
+        ]
+      },
+      "entrypoints": {
+        "group": "group.json",
+        "readme": "readme.md"
+      },
+      "path": "group-templates/hikoo-research-writing-team",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "4ceb6f80e4294421601a51dd50189edc22186c036e4b76c4d5c4636ba8d05792",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.3",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "4ae5a1089a7e151c7a137355aef29ae56b9e6f75b967d6e348f1f66ccb8f6247"
+        },
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.1",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6eff0192489d3be3f69ad474e8b95898b0038ff2cebd37137e9871e26854f698"
+        },
+        {
+          "id": "identity-templates/neko-high",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "e527248eedec9241314746a97b518a338f1719190e75fcf112d0f708fe00abcd"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
+        },
+        {
+          "id": "identity-templates/saintess-ag",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45"
+        },
+        {
+          "id": "identity-templates/whale-max",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ]
+    },
+    {
+      "id": "group-templates/hikoo-solo-pair",
+      "type": "group_template",
+      "market_group": "people",
+      "name": "Hikoo-轻协作二人组（2席）",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "面向单人日常任务。1 席执行并自检，1 席独立核查。默认猫猫（Gemini）与中圣女（Claude）跨厂商无记忆核查，单席切换候补后为同厂商无记忆独立会话核查。",
+      "categories": [
+        "协作管理",
+        "研发",
+        "审校"
+      ],
+      "tags": [
+        "二人组",
+        "单人日常",
+        "执行加核查",
+        "无记忆核查",
+        "新手友好"
+      ],
+      "license": "MIT",
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "dependencies": {
+        "identity_templates": [
+          "identity-templates/neko",
+          "identity-templates/saintess",
+          "identity-templates/saintess-ag",
+          "identity-templates/neko-high"
+        ]
+      },
+      "entrypoints": {
+        "group": "group.json",
+        "readme": "readme.md"
+      },
+      "path": "group-templates/hikoo-solo-pair",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "fe7da6a695c20557905b98e1bf97655a72cca5e388fa499af1bf935d7f9122c8",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.3",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "4ae5a1089a7e151c7a137355aef29ae56b9e6f75b967d6e348f1f66ccb8f6247"
+        },
+        {
+          "id": "identity-templates/neko-high",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "e527248eedec9241314746a97b518a338f1719190e75fcf112d0f708fe00abcd"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
+        },
+        {
+          "id": "identity-templates/saintess-ag",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45"
         }
       ]
     },
@@ -3466,6 +3699,61 @@
       "dependency_lock": []
     },
     {
+      "id": "secretary-templates/code-reviewer-advisor",
+      "type": "secretary_template",
+      "market_group": "people",
+      "name": "Hikoo-独立代码审校与架构顾问（大圣女 · 碳猫猫）",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "专注只读审 diff、抓根因与性能安全真隐患的独立代码审校与架构顾问：坚持「能复现 ≠ 有道理 ≠ 必须修」反过度防御；主用大圣女、跨厂商候补碳猫猫，默认只读安全配置。",
+      "categories": [
+        "秘书",
+        "研发",
+        "审校",
+        "架构"
+      ],
+      "tags": [
+        "只读审校",
+        "架构顾问",
+        "反过度防御",
+        "大圣女",
+        "根因排查"
+      ],
+      "license": "MIT",
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "dependencies": {
+        "identity_templates": [
+          "identity-templates/saintess",
+          "identity-templates/neko-carbon"
+        ]
+      },
+      "entrypoints": {
+        "secretary": "secretary.json",
+        "readme": "readme.md"
+      },
+      "path": "secretary-templates/code-reviewer-advisor",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "9f419accd3b585a198b83f5d1e9baa222e8025d573ef7c61c76b37fe47aa9829",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.1",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6eff0192489d3be3f69ad474e8b95898b0038ff2cebd37137e9871e26854f698"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
+        }
+      ]
+    },
+    {
       "id": "secretary-templates/neko-secretary",
       "type": "secretary_template",
       "market_group": "people",
@@ -3503,6 +3791,167 @@
       "updated_at": "2026-12-25T06:18:20-05:00",
       "source": "official",
       "content_sha256": "0238d591300ec5513cdb9d8f2a420d12b2347c9b74889d0231e3c2785341b904",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.3",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "4ae5a1089a7e151c7a137355aef29ae56b9e6f75b967d6e348f1f66ccb8f6247"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
+        }
+      ]
+    },
+    {
+      "id": "secretary-templates/ops-oncall-watcher",
+      "type": "secretary_template",
+      "market_group": "people",
+      "name": "Hikoo-日常运维与告警值班秘书（碳猫猫 · 中圣女）",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "面向单人服务维护的日常运维与告警值班秘书：专注日志排查、服务健康巡检与事故时间线复盘；主用碳猫猫、跨厂商候补中圣女，默认只读与逐条强确认审批防误触生产环境。",
+      "categories": [
+        "秘书",
+        "工程",
+        "审校"
+      ],
+      "tags": [
+        "运维值班",
+        "日志排查",
+        "健康巡检",
+        "事故复盘",
+        "强确认防误触"
+      ],
+      "license": "MIT",
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "dependencies": {
+        "identity_templates": [
+          "identity-templates/neko-carbon",
+          "identity-templates/saintess-ag"
+        ]
+      },
+      "entrypoints": {
+        "secretary": "secretary.json",
+        "readme": "readme.md"
+      },
+      "path": "secretary-templates/ops-oncall-watcher",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "cedc3f6edb3e0c0f890004fed6ad9f51044aa7c6c016cf144841a4d33087ebe2",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.1",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6eff0192489d3be3f69ad474e8b95898b0038ff2cebd37137e9871e26854f698"
+        },
+        {
+          "id": "identity-templates/saintess-ag",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45"
+        }
+      ]
+    },
+    {
+      "id": "secretary-templates/personal-assistant",
+      "type": "secretary_template",
+      "market_group": "people",
+      "name": "Hikoo-个人效率与日程助理（猫猫 · 大圣女）",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "面向单人日常办公的个人效率与日程助理：专注待办拆解、会议纪要提炼、每日晨报与周复盘；主用猫猫、跨厂商候补大圣女，默认只读与人工确认的低风险保守权限。",
+      "categories": [
+        "秘书",
+        "协作管理"
+      ],
+      "tags": [
+        "日程待办",
+        "会议纪要",
+        "晨报周复盘",
+        "猫猫",
+        "低风险默认"
+      ],
+      "license": "MIT",
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "dependencies": {
+        "identity_templates": [
+          "identity-templates/neko",
+          "identity-templates/saintess"
+        ]
+      },
+      "entrypoints": {
+        "secretary": "secretary.json",
+        "readme": "readme.md"
+      },
+      "path": "secretary-templates/personal-assistant",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "3d69522c5713d96c9308d90e4e4143cfff4a81ea4db7b84157592587daf3b1b4",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.3",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "4ae5a1089a7e151c7a137355aef29ae56b9e6f75b967d6e348f1f66ccb8f6247"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
+        }
+      ]
+    },
+    {
+      "id": "secretary-templates/research-writer",
+      "type": "secretary_template",
+      "market_group": "people",
+      "name": "Hikoo-深度调研与长文写作秘书（大圣女 · 猫猫）",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "面向方案研究与长文打磨的深度调研秘书：坚持一手资料查证、先立结构化大纲再成文，严禁编造出处与空洞套话；主用大圣女、跨厂商候补猫猫，支持中英文长文精修。",
+      "categories": [
+        "秘书",
+        "知识沉淀",
+        "内容运营"
+      ],
+      "tags": [
+        "深度调研",
+        "一手查证",
+        "长文写作",
+        "大圣女",
+        "结构化表达"
+      ],
+      "license": "MIT",
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "dependencies": {
+        "identity_templates": [
+          "identity-templates/saintess",
+          "identity-templates/neko"
+        ]
+      },
+      "entrypoints": {
+        "secretary": "secretary.json",
+        "readme": "readme.md"
+      },
+      "path": "secretary-templates/research-writer",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "59dcbbe4b372c31723ae61549d8ae3d43911513a71894b33b59c640c01a868de",
       "dependency_lock": [
         {
           "id": "identity-templates/neko",
@@ -3650,6 +4099,137 @@
       "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "724bc4891aabdff61bc76a2c84ea501b32cbdf6fb65f339fac78f1e9a24221d8",
+      "dependency_lock": []
+    },
+    {
+      "id": "skills/doc-distill",
+      "type": "skill",
+      "market_group": "gear",
+      "name": "长文与会议纪要提炼",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "将长讨论、会议记录或杂乱笔记提炼为结论先行、待办明确的结构化简报。",
+      "categories": [
+        "知识沉淀",
+        "协作管理",
+        "秘书"
+      ],
+      "tags": [
+        "结论先行",
+        "会议纪要",
+        "结构化简报",
+        "待办提取"
+      ],
+      "license": "Apache-2.0",
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "permissions": {
+        "shell": false,
+        "network": false,
+        "filesystem": "none",
+        "env": []
+      },
+      "dependencies": {},
+      "entrypoints": {
+        "readme": "readme.md",
+        "skill": "payload/SKILL.md"
+      },
+      "path": "skills/doc-distill",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "3d2e3d8e0f83d69b1feb705d04e972592945152337dce3e0abc63b61073fd127",
+      "dependency_lock": []
+    },
+    {
+      "id": "skills/minimal-bug-triage",
+      "type": "skill",
+      "market_group": "gear",
+      "name": "最小复现与故障分诊",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "先收集真实日志与最小复现证据再定位根因，杜绝无证据盲改与症状掩盖。",
+      "categories": [
+        "工程",
+        "研发",
+        "审校"
+      ],
+      "tags": [
+        "故障排查",
+        "最小复现",
+        "日志取证",
+        "禁盲改"
+      ],
+      "license": "Apache-2.0",
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "permissions": {
+        "shell": false,
+        "network": false,
+        "filesystem": "none",
+        "env": []
+      },
+      "dependencies": {},
+      "entrypoints": {
+        "readme": "readme.md",
+        "skill": "payload/SKILL.md"
+      },
+      "path": "skills/minimal-bug-triage",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "6a375dfee8786f7159780675ad12f4bb9580893a41f1c5a89b9a937fa9e2c079",
+      "dependency_lock": []
+    },
+    {
+      "id": "skills/pr-diff-summary",
+      "type": "skill",
+      "market_group": "gear",
+      "name": "PR 差异摘要与风险清单",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "基于真实 git diff 快速输出改动影响面、破坏性风险点与遗漏测试清单。",
+      "categories": [
+        "研发",
+        "审校"
+      ],
+      "tags": [
+        "git-diff",
+        "影响面",
+        "风险评估",
+        "测试核查"
+      ],
+      "license": "Apache-2.0",
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "permissions": {
+        "shell": false,
+        "network": false,
+        "filesystem": "none",
+        "env": []
+      },
+      "dependencies": {},
+      "entrypoints": {
+        "readme": "readme.md",
+        "skill": "payload/SKILL.md"
+      },
+      "path": "skills/pr-diff-summary",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "dbaf03441ad9dadb17652594d1f9938129728b5739f06ee38b8c70a00d97ed73",
       "dependency_lock": []
     },
     {
@@ -3802,6 +4382,50 @@
       "updated_at": "2026-12-15T07:37:21-05:00",
       "source": "official",
       "content_sha256": "c7c7d990f0ef85d6801f2a05d858fa54b8d6ffb0a4728673681d9e3f5565b311",
+      "dependency_lock": []
+    },
+    {
+      "id": "skills/spec-acceptance-checklist",
+      "type": "skill",
+      "market_group": "gear",
+      "name": "需求边界与验收清单收敛",
+      "version": "1.0.0",
+      "owner_github": "official",
+      "summary": "把模糊口头需求收敛为清晰实施边界、明确不做项与可逐条验证的验收清单。",
+      "categories": [
+        "产品",
+        "工程",
+        "协作管理"
+      ],
+      "tags": [
+        "需求收敛",
+        "不做清单",
+        "验收标准",
+        "边界对齐"
+      ],
+      "license": "Apache-2.0",
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "permissions": {
+        "shell": false,
+        "network": false,
+        "filesystem": "none",
+        "env": []
+      },
+      "dependencies": {},
+      "entrypoints": {
+        "readme": "readme.md",
+        "skill": "payload/SKILL.md"
+      },
+      "path": "skills/spec-acceptance-checklist",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "updated_at": "2026-12-26T16:49:33+08:00",
+      "source": "official",
+      "content_sha256": "602d85eec3c3567a9de6311a7b2124ef876a96a0ec2cc2154b5c3a19c548acb1",
       "dependency_lock": []
     }
   ],
@@ -4220,6 +4844,55 @@
           "version": "1.0.2",
           "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
           "content_sha256": "163cff7cbdbf7c1c6d1fa2efafe05329b5f0671249b00c8805e5516f69cf494d"
+        },
+        {
+          "id": "identity-templates/whale-max",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
+      "id": "group-templates/hikoo-code-review-squad",
+      "version": "1.0.0",
+      "path": "group-templates/hikoo-code-review-squad",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "5aae055ef02eb0963939f17df76b5d7d19ebb9527f4ef6ae719078ab99ba48c1",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/dragon-astra",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "62fe7a488941df98808cd20e5ff9c0b3e496430cb599fb2913d5b6aea32339e0"
+        },
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.3",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "4ae5a1089a7e151c7a137355aef29ae56b9e6f75b967d6e348f1f66ccb8f6247"
+        },
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.1",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6eff0192489d3be3f69ad474e8b95898b0038ff2cebd37137e9871e26854f698"
+        },
+        {
+          "id": "identity-templates/neko-high",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "e527248eedec9241314746a97b518a338f1719190e75fcf112d0f708fe00abcd"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
         },
         {
           "id": "identity-templates/whale-max",
@@ -5523,6 +6196,92 @@
           "version": "1.0.2",
           "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
           "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
+      "id": "group-templates/hikoo-research-writing-team",
+      "version": "1.0.0",
+      "path": "group-templates/hikoo-research-writing-team",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "4ceb6f80e4294421601a51dd50189edc22186c036e4b76c4d5c4636ba8d05792",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.3",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "4ae5a1089a7e151c7a137355aef29ae56b9e6f75b967d6e348f1f66ccb8f6247"
+        },
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.1",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6eff0192489d3be3f69ad474e8b95898b0038ff2cebd37137e9871e26854f698"
+        },
+        {
+          "id": "identity-templates/neko-high",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "e527248eedec9241314746a97b518a338f1719190e75fcf112d0f708fe00abcd"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
+        },
+        {
+          "id": "identity-templates/saintess-ag",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45"
+        },
+        {
+          "id": "identity-templates/whale-max",
+          "version": "1.0.2",
+          "commit_sha": "9f3ca815f25f1dd9b30ab093aaf217d63029db93",
+          "content_sha256": "1cdb00f0c3e908a1b64083ddc06f3197c8def05624d2e99bb8fb8ed7d258a435"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
+      "id": "group-templates/hikoo-solo-pair",
+      "version": "1.0.0",
+      "path": "group-templates/hikoo-solo-pair",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "fe7da6a695c20557905b98e1bf97655a72cca5e388fa499af1bf935d7f9122c8",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.3",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "4ae5a1089a7e151c7a137355aef29ae56b9e6f75b967d6e348f1f66ccb8f6247"
+        },
+        {
+          "id": "identity-templates/neko-high",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "e527248eedec9241314746a97b518a338f1719190e75fcf112d0f708fe00abcd"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
+        },
+        {
+          "id": "identity-templates/saintess-ag",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45"
         }
       ],
       "compat": {
@@ -8457,6 +9216,31 @@
       "source": "official"
     },
     {
+      "id": "secretary-templates/code-reviewer-advisor",
+      "version": "1.0.0",
+      "path": "secretary-templates/code-reviewer-advisor",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "9f419accd3b585a198b83f5d1e9baa222e8025d573ef7c61c76b37fe47aa9829",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.1",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6eff0192489d3be3f69ad474e8b95898b0038ff2cebd37137e9871e26854f698"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
       "id": "secretary-templates/neko-secretary",
       "version": "1.0.0",
       "path": "secretary-templates/neko-secretary",
@@ -8601,6 +9385,81 @@
       "source": "official"
     },
     {
+      "id": "secretary-templates/ops-oncall-watcher",
+      "version": "1.0.0",
+      "path": "secretary-templates/ops-oncall-watcher",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "cedc3f6edb3e0c0f890004fed6ad9f51044aa7c6c016cf144841a4d33087ebe2",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko-carbon",
+          "version": "1.0.1",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6eff0192489d3be3f69ad474e8b95898b0038ff2cebd37137e9871e26854f698"
+        },
+        {
+          "id": "identity-templates/saintess-ag",
+          "version": "1.0.1",
+          "commit_sha": "3559d4524897a00acb53f2e993071020c2d5061e",
+          "content_sha256": "a7b4d84db6cab42f47835b820c69d601f22d0c246a44ad943dfb9996e6019d45"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
+      "id": "secretary-templates/personal-assistant",
+      "version": "1.0.0",
+      "path": "secretary-templates/personal-assistant",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "3d69522c5713d96c9308d90e4e4143cfff4a81ea4db7b84157592587daf3b1b4",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.3",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "4ae5a1089a7e151c7a137355aef29ae56b9e6f75b967d6e348f1f66ccb8f6247"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
+      "id": "secretary-templates/research-writer",
+      "version": "1.0.0",
+      "path": "secretary-templates/research-writer",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "59dcbbe4b372c31723ae61549d8ae3d43911513a71894b33b59c640c01a868de",
+      "dependency_lock": [
+        {
+          "id": "identity-templates/neko",
+          "version": "1.0.3",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "4ae5a1089a7e151c7a137355aef29ae56b9e6f75b967d6e348f1f66ccb8f6247"
+        },
+        {
+          "id": "identity-templates/saintess",
+          "version": "1.0.2",
+          "commit_sha": "b38a8cbde10e67938c3b15d638de58a610446b79",
+          "content_sha256": "6e3ba80af1defb24d67617ac6e9c7eba1f04eadb55b53a8eb025bad6f0521132"
+        }
+      ],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
       "id": "skills/agent-browser",
       "version": "1.0.0",
       "path": "skills/agent-browser",
@@ -8660,11 +9519,56 @@
       "source": "official"
     },
     {
+      "id": "skills/doc-distill",
+      "version": "1.0.0",
+      "path": "skills/doc-distill",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "3d2e3d8e0f83d69b1feb705d04e972592945152337dce3e0abc63b61073fd127",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "source": "official"
+    },
+    {
       "id": "skills/hikoo-group-lead",
       "version": "1.0.0",
       "path": "skills/hikoo-group-lead",
       "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
       "content_sha256": "66e52eda7bc097367aaa9363a6e30380353207b1582478d4ff47b5fd82963067",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "source": "official"
+    },
+    {
+      "id": "skills/minimal-bug-triage",
+      "version": "1.0.0",
+      "path": "skills/minimal-bug-triage",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "6a375dfee8786f7159780675ad12f4bb9580893a41f1c5a89b9a937fa9e2c079",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "source": "official"
+    },
+    {
+      "id": "skills/pr-diff-summary",
+      "version": "1.0.0",
+      "path": "skills/pr-diff-summary",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "dbaf03441ad9dadb17652594d1f9938129728b5739f06ee38b8c70a00d97ed73",
       "dependency_lock": [],
       "compat": {
         "desktop_min": "0.1.0",
@@ -8733,10 +9637,25 @@
         ]
       },
       "source": "official"
+    },
+    {
+      "id": "skills/spec-acceptance-checklist",
+      "version": "1.0.0",
+      "path": "skills/spec-acceptance-checklist",
+      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "content_sha256": "602d85eec3c3567a9de6311a7b2124ef876a96a0ec2cc2154b5c3a19c548acb1",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0",
+        "external_clients": [
+          "claude-code"
+        ]
+      },
+      "source": "official"
     }
   ],
   "rollbacks": [],
-  "catalog_revision": 18,
-  "head_sha": "8c7550ec23c1934af66e5a010f08d86889edb7db",
-  "generated_at": "2026-12-25T06:18:20-05:00"
+  "catalog_revision": 19,
+  "head_sha": "df8b6501b116582516e52f9828d140ca55ae6f06",
+  "generated_at": "2026-12-26T16:53:18+08:00"
 }
