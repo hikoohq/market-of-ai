@@ -35,8 +35,8 @@ import { desktopQuotaExhausted, quotaUpdateFromError } from "./quota.js";
 import { readAntigravityTurnEvidence, type AntigravityTurnEvidence } from "./turn-evidence.js";
 import {
   backgroundTaskId, extractAntigravityMetrics, matchesBackgroundTaskId, matchesTranscriptPayload, mergeAntigravityMetrics, parseAntigravityTranscript,
-  readAsyncCallbackTurns, readTranscriptHistory, scanBackgroundTaskFile, transcriptEndOffsetSync, transcriptFile, transcriptReplyState,
-  type AntigravityTurnInput, type AsyncCallbackTurn, type BackgroundTaskScan, type PendingToolCall, type TranscriptRange, type TranscriptTurnScope,
+  readAsyncCallbackTurns, readSteeredTaskHandoffs, readTranscriptHistory, scanBackgroundTaskFile, transcriptEndOffsetSync, transcriptFile, transcriptReplyState,
+  type AntigravityTurnInput, type AsyncCallbackTurn, type BackgroundTaskScan, type PendingToolCall, type SteerTaskCursor, type TranscriptRange, type TranscriptTurnScope,
 } from "./transcript-file.js";
 
 const METRICS_THROTTLE_MS = 500;
@@ -109,6 +109,7 @@ export class AntigravityDesktopSession implements HarnessSession {
   private idleRescanRequested = false;
   private readonly emittedAsyncReplyIds = new Set<string>();
   private readonly taskOriginByTaskId = new Map<string, string>();
+  private readonly steerTaskCursors = new Map<string, { file: string; cursor: SteerTaskCursor }>();
   private lastHandedOffMessageId?: string;
   private runStateCache?: RunStateSample;
   private runStateInFlight?: RunStateFlight;
@@ -777,9 +778,17 @@ export class AntigravityDesktopSession implements HarnessSession {
       if (range.size < scanOffset) scanOffset = beforeOffset;
       else if (range.size > scanOffset) scanOffset = range.size;
       const start = range.start ?? readOffset;
-      return !!range.content && range.size >= beforeOffset && start >= beforeOffset
+      const matched = !!range.content && range.size >= beforeOffset && start >= beforeOffset
         && parseAntigravityTranscript(range.content, undefined, start).some(message =>
           message.role === "user" && message.parts.some(part => part.type === "text" && matchesTranscriptPayload(part.text, payload)));
+      if (matched && options.messageId) {
+        const file = transcriptFile(conversationId, this.transcriptDir, cursor.full);
+        this.steerTaskCursors.set(options.messageId, {
+          file, cursor: { offset: beforeOffset, input: { payload, confirmedEnd: range.size } },
+        });
+        this.scheduleIdleScan();
+      }
+      return matched;
     };
     const accepted = { accepted: true, mode: "native" } as const;
     while (Date.now() < deadline) {
@@ -999,13 +1008,12 @@ export class AntigravityDesktopSession implements HarnessSession {
       if (turn.metrics.tokensPerSec === undefined) this.lastMetrics = stripSpeed(this.lastMetrics);
     }
     const originMessageIds = this.asyncReplyOrigins(turn.taskIds);
-    const originMessageId = originMessageIds[0] ?? this.lastHandedOffMessageId;
+    if (!originMessageIds.length && this.lastHandedOffMessageId) originMessageIds.push(this.lastHandedOffMessageId);
     this.emit({
       type: "async-reply",
       replyId,
       text,
-      ...(originMessageId && { originMessageId }),
-      ...(originMessageIds.length > 1 && { originMessageIds }),
+      ...(originMessageIds.length && { originMessageIds }),
       ...(turn.servedModel ? { servedModel: turn.servedModel } : {}),
       ...(turn.metrics ? { metrics: this.lastMetrics ?? turn.metrics } : {}),
     });
@@ -1035,7 +1043,20 @@ export class AntigravityDesktopSession implements HarnessSession {
     if (!isCurrent()) return;
     if (scan.shrank) {
       this.lastSyncedOffset = scan.safeSkipOffset;
+      for (const [messageId, steer] of this.steerTaskCursors) {
+        if (steer.file === currentFile) this.steerTaskCursors.delete(messageId);
+      }
       return;
+    }
+    // A subsequent send can move the reply cursor past these handoffs before the idle watcher runs.
+    for (const [messageId, steer] of this.steerTaskCursors) {
+      if (steer.file !== currentFile || steer.cursor.offset >= scan.size) continue;
+      const handoffs = await readSteeredTaskHandoffs(currentFile, steer.cursor, scan.size);
+      if (!isCurrent()) return;
+      if (this.steerTaskCursors.get(messageId) !== steer) continue;
+      for (const taskId of handoffs.taskIds) this.rememberTaskOrigin(taskId, messageId);
+      if (handoffs.cursor) steer.cursor = handoffs.cursor;
+      else this.steerTaskCursors.delete(messageId);
     }
     if (scan.turns.length === 0) {
       if (scan.safeSkipOffset > this.lastSyncedOffset) this.lastSyncedOffset = scan.safeSkipOffset;

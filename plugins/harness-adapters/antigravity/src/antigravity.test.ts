@@ -1235,11 +1235,46 @@ test("Antigravity attributes merged callbacks to the distinct turns that started
     backgroundCallback("No task ID after the human turn"), doneReply("Unknown origin"),
   ]));
   await waitForAsyncReply(() => replies().length >= 4);
-  assert.deepEqual(replies().map(({ text, originMessageId, originMessageIds }) => [text, originMessageId, originMessageIds]), [
-    ["Merged result", "earlier-turn", ["earlier-turn", "later-turn"]],
-    ["Adjacent result", "later-turn", undefined],
-    ["Delayed result", "earlier-turn", undefined],
-    ["Unknown origin", undefined, undefined],
+  assert.deepEqual(replies().map(({ text, originMessageIds }) => [text, originMessageIds]), [
+    ["Merged result", ["earlier-turn", "later-turn"]],
+    ["Adjacent result", ["later-turn"]],
+    ["Delayed result", ["earlier-turn"]],
+    ["Unknown origin", undefined],
+  ]);
+});
+
+test("Antigravity retains confirmed steer origins across a later human task", { timeout: 5000 }, async t => {
+  const task = (id: string) => [
+    { type: "PLANNER_RESPONSE", status: "RUNNING", tool_calls: [{ id, name: "run_command" }] },
+    { type: "GENERIC", tool_call_id: id, status: "RUNNING", content: `Tool is running as a background task with task id: ${id}.` },
+  ];
+  const { session, desktop, file, events } = await activeCallbackFixture(t, text => {
+    if (text === "Later human input") {
+      desktop.runState = "RUN_STATE_IDLE";
+      return jsonl(task("human-task"));
+    }
+    return "";
+  }, true);
+  const started = deferred<void>();
+  desktop.runState = "RUN_STATE_RUNNING";
+  desktop.beforeRead = () => started.resolve();
+  const original = session.send("First human input", { messageId: "first" });
+  await started.promise;
+  assert.deepEqual(await session.steer("Internal input", { messageId: "dispatch" }), { accepted: true, mode: "native" });
+  assert.equal((await original).complete, true);
+  await appendFile(file, jsonl([...task("internal-one"), ...task("internal-two")]));
+  await session.send("Later human input", { messageId: "human" });
+  await appendFile(file, jsonl([
+    backgroundCallback('Task id "internal-one" finished'), doneReply("Internal result"),
+    backgroundCallback('Task id "human-task" finished'), backgroundCallback('Task id "internal-two" finished'), doneReply("Mixed result"),
+    backgroundCallback('Task id "human-task" completed'), doneReply("Human result"),
+  ]));
+  const replies = () => events.filter(event => event.type === "async-reply");
+  await waitForAsyncReply(() => replies().length >= 3);
+  assert.deepEqual(replies().map(({ text, originMessageIds }) => [text, originMessageIds]), [
+    ["Internal result", ["dispatch"]],
+    ["Mixed result", ["human", "dispatch"]],
+    ["Human result", ["human"]],
   ]);
 });
 

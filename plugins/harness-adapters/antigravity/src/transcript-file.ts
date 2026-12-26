@@ -476,6 +476,42 @@ async function readCompleteTranscriptWindow(fh: FileHandle, size: number, offset
   return { read, start, first, end: read.lastIndexOf(10) + 1 };
 }
 
+export type SteerTaskCursor = { offset: number; input?: { payload: string; confirmedEnd: number } };
+
+export async function readSteeredTaskHandoffs(file: string, cursor: SteerTaskCursor, throughOffset: number) {
+  const taskIds: string[] = [];
+  const fh = await open(file, "r");
+  try {
+    const size = Math.min((await fh.stat()).size, throughOffset);
+    if (size < cursor.offset) return { taskIds };
+    const { read, start, end } = await readCompleteTranscriptWindow(fh, size, cursor.offset);
+    if (start > cursor.offset) return { taskIds };
+    let { input } = cursor;
+    for (let position = 0; position < end;) {
+      const nl = read.indexOf(10, position);
+      const row = parseRow(read.subarray(position, nl).toString("utf8"));
+      position = nl + 1;
+      if (input && start + position > input.confirmedEnd) return { taskIds };
+      if (!row) continue;
+      const content = string(row.content) ?? string(row.text) ?? "";
+      if (!isInternalSystemMessage(row, content) && (isAntigravityTurnInput(row.type) || row.role === "user")) {
+        // The next external input starts a separate turn, even when the transcript grew during a later send.
+        if (!input) return { taskIds };
+        const submitted = row.type === "SYSTEM_MESSAGE" ? antigravitySubmittedText(row) : undefined;
+        if (submitted !== undefined && matchesTranscriptPayload(submitted, input.payload)) input = undefined;
+        continue;
+      }
+      if (!input && (row.type === "GENERIC" || row.type === "TOOL_OUTPUT" || row.type === "TOOL_INVOCATION")) {
+        const taskId = backgroundTaskFromResult(row);
+        if (taskId) taskIds.push(taskId);
+      }
+    }
+    return { taskIds, cursor: { offset: start + end, input } };
+  } finally {
+    await fh.close();
+  }
+}
+
 type BackgroundTaskCall = { id?: string; daemon: boolean };
 export interface BackgroundTaskScan {
   file: string;
