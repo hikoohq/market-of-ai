@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir, rm, rmdir, writeFile } from 'node:fs/promises
 import { temporaryHome } from './testing/home.js';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { isVortexError, toJsonRpcError, type PluginHostBridge, type RpcCallContext } from '@hikoo-core/ai-law-contracts';
+import { conflict, isVortexError, toJsonRpcError, unavailable, type PluginHostBridge, type RpcCallContext } from '@hikoo-core/ai-law-contracts';
 import { writeResource, type Document } from '@hikoo-core/ai-scroll-spec';
 import { hash, lockedPin, mcpDocument, pendingReceiptPath, receiptPath, templateReceiptKey, workspaceMarker, type MarketInstallOptions, type MarketInstallResult, type MarketPreview,
   type MarketPreviewRequest, type MarketProtocol, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
@@ -335,6 +335,46 @@ test('W4-17 mismatched local contents and recreated tools remain collisions afte
   await assert.rejects(readFile(pending), { code: 'ENOENT' });
   await writeFile(path, content);
   assert.equal(await collision(), true);
+});
+
+test('BULL-04 a confirmed create conflict leaves the matching local Skill unowned', async t => {
+  const content = '---\nname: notes\ndescription: Take notes.\n---\n';
+  const pkg = fixtureRelease(commit, { id: 'skills/notes', name: 'Notes', type: 'skill',
+    market_group: 'tooling', entrypoints: { skill: 'SKILL.md' } }, { 'SKILL.md': content });
+  for (const outcome of ['conflict before any market write', 'response lost after writing'] as const) await t.test(outcome, async t => {
+    const home = await temporaryHome(t), pending = pendingReceiptPath(home), path = join(home, 'skills', 'notes');
+    let writes = 0;
+    const host = { async callCapability<T>(_: string, method: string, params: unknown) {
+      if (method !== 'market.skills.apply') return await ownerRpc(home, method, params) as T;
+      assert.ok(JSON.parse(await readFile(pending, 'utf8'))['skill:notes']);
+      if (outcome === 'conflict before any market write') {
+        await mkdir(path, { recursive: true });
+        await writeFile(join(path, 'SKILL.md'), content);
+        throw conflict('Skill changed in the tooling library.');
+      }
+      await ownerRpc(home, method, params);
+      writes++;
+      throw unavailable('The owner response was lost.');
+    } } as PluginHostBridge;
+    const installer = () => new MarketInstaller(home, fixtureCatalog(1, [pkg]), host);
+    const request = pin(pkg), first = installer();
+    const failed = await first.install({ ...request, previewId: (await first.preview(request)).previewId });
+    const retry = installer();
+    const reviewed = await retry.preview(request);
+    if (outcome === 'conflict before any market write') {
+      assert.equal(!failed.ok && failed.error.code, 'CONFLICT');
+      assert.equal(writes, 0);
+      assert.deepEqual([reviewed.ready, reviewed.changes[0]?.collision], [false, true]);
+      await assert.rejects(readFile(pending), { code: 'ENOENT' });
+      await assert.rejects(readFile(receiptPath(home)), { code: 'ENOENT' });
+    } else {
+      assert.equal(!failed.ok && failed.error.code, 'UNAVAILABLE');
+      assert.equal(reviewed.ready, true, JSON.stringify(reviewed.issues));
+      assert.equal((await retry.install({ ...request, previewId: reviewed.previewId })).ok, true);
+      assert.equal(writes, 1);
+    }
+    assert.equal(await readFile(join(path, 'SKILL.md'), 'utf8'), content);
+  });
 });
 
 for (const profile of ['empty', 'populated', 'unsafe']) {

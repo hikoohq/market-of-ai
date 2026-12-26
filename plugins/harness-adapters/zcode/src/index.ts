@@ -1,5 +1,5 @@
 import { tuiMcpServers, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
-import { mkdtemp, realpath, rm, stat } from "node:fs/promises";
+import { lstat, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
@@ -524,7 +524,7 @@ export class ZcodeAdapter implements HarnessAdapter {
         const time = asRecord(rec?.time);
         const protocolUpdate = dateTime(time?.updated ?? rec?.updatedAt);
         const file = rollout && join(rollout, `model-io-${sessionId}.jsonl`);
-        const info = file ? await realpath(file).then(path => path === file ? stat(file) : undefined).catch(() => undefined) : undefined;
+        const info = file ? await lstat(file).catch(() => undefined) : undefined;
         const fileUpdate = info?.isFile() ? info.mtime.toISOString() : undefined;
         const updatedAt = protocolUpdate && (!fileUpdate || protocolUpdate > fileUpdate) ? protocolUpdate : fileUpdate;
         const createdAt = dateTime(time?.created ?? rec?.createdAt) ?? (info?.isFile() ? info.birthtime.toISOString() : undefined);

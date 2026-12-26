@@ -352,6 +352,19 @@ test("W4-35 Claude history retains pure attachments and preserves mixed parts wi
   assert.ok(!JSON.stringify(messages).includes(data));
 });
 
+test("BEAR-L1 Claude history lists an attachment conversation alongside filtered usage-only records", async t => {
+  const configDir = await realpath(await temporary(t)), adapter = new ClaudeCodeAdapter();
+  const project = join(configDir, "projects", "fixture");
+  await mkdir(project, { recursive: true });
+  const user = (content: unknown) => JSON.stringify({ type: "user", message: { content } });
+  const usage = user("<command-name>/usage</command-name>");
+  await writeFile(join(project, "usage-only.jsonl"), usage + "\n");
+  const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "AA==" } };
+  await writeFile(join(project, "attachment.jsonl"), usage + "\n" + user([image]) + "\n");
+  const listed = await adapter.listNativeSessions({ entryPath: process.execPath, environment: { configDir } });
+  assert.deepEqual(listed.map(row => row.nativeSessionId), ["attachment"]);
+});
+
 test("Claude refuses a linked workspace materials directory before modifying its target", async t => {
   const root = await realpath(await temporary(t));
   const managed = join(root, "managed"), outside = join(root, "outside");

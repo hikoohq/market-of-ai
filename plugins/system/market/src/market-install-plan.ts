@@ -269,7 +269,9 @@ export class MarketInstallPlan {
     await this.writePending(resourceType, localId, { ...row, createdAt: new Date().toISOString() });
     try { return await apply(); }
     catch (cause) {
-      if (!await exists().catch(() => true)) await this.writePending(resourceType, localId).catch(() => undefined);
+      const rejectedBeforeWrite = isVortexError(cause) && cause.code === 'CONFLICT';
+      if (rejectedBeforeWrite || !await exists().catch(() => true))
+        await this.writePending(resourceType, localId).catch(() => undefined);
       throw cause;
     }
   }

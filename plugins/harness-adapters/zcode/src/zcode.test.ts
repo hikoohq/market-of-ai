@@ -105,6 +105,18 @@ test("W4-34 ZCode exposes the newer rollout mtime and keeps protocol-only timest
   const resumed = new Date("2026-01-03T00:00:00.000Z");
   await utimes(file, resumed, resumed);
   assert.equal((await list())[0]?.updatedAt, resumed.toISOString());
+
+  await t.test("BEAR-L2 reads rollout metadata once without following a symlink", async t => {
+    const linked = join(await realpath(rollout), "model-io-undated.jsonl");
+    await symlink(file, linked, "file");
+    const fs = createRequire(import.meta.url)("node:fs/promises") as typeof import("node:fs/promises");
+    const observed = t.mock.method(fs, "lstat");
+    syncBuiltinESMExports();
+    t.after(() => { observed.mock.restore(); syncBuiltinESMExports(); });
+    const listed = await list();
+    assert.equal(listed.find(row => row.nativeSessionId === "undated")?.updatedAt, undefined);
+    assert.equal(observed.mock.calls.filter(call => call.arguments[0] === linked).length, 1);
+  });
 });
 
 test("ZCode history binds a real macOS socket through a short temporary directory", { skip: process.platform !== "darwin", timeout: 10_000 }, async t => {

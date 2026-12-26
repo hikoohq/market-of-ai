@@ -1,14 +1,14 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { unavailable, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { marketCatalogCacheDir, marketStateDir } from '@hikoo-core/ai-scroll-spec';
 import { verifyCommunityRevocations, writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import {
-  currentMarketRepo, fingerprint, hash, localSlug, lockedPin, receiptPath, receiptState, resourceSnapshot,
+  currentMarketRepo, fingerprint, hash, localSlug, lockedPin, pendingReceiptPath, receiptPath, receiptState, resourceSnapshot,
   type MarketInstallResult, type MarketPreview, type MarketPreviewRequest, type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
 import { DEFAULT_MARKET_PACKAGES, resolveDefaultMarketPackages, type DefaultMarketPackageSpec } from './default-packages.js';
@@ -168,6 +168,48 @@ test('preserves a manually created same-name skill', async t => {
   assert.deepEqual((await readState(home)).seededIds, []);
   assert.equal(await readFile(local, 'utf8'), 'Personal skill');
   await assert.rejects(readFile(receiptPath(home)), { code: 'ENOENT' });
+});
+
+test('BULL-06 default sync resumes an exact pending MCP receipt while preserving locally changed content', async t => {
+  const pkg = release(playwright), next = release(playwright, '2.0.0', 'b'.repeat(40));
+  const { home, host, view, installer, sync } = await setup(t, [pkg, next], { packages: [playwright] });
+  const [originalItem, newItem] = view.items;
+  view.items = [originalItem];
+  const hostCall = host.callCapability;
+  let applies = 0;
+  t.mock.method(host, 'callCapability', async (name: string, method: string, params?: Record<string, unknown>) => {
+    const result = await hostCall(name, method, params);
+    if (method === 'market.mcps.apply' && ++applies === 1) await mkdir(receiptPath(home), { recursive: true });
+    return result;
+  });
+  const install = t.mock.method(installer, 'install');
+  const file = toolFile(home, playwright), pendingPath = pendingReceiptPath(home);
+  await sync.sync();
+  const failed = await install.mock.calls[0].result;
+  assert.ok(failed);
+  assert.equal(!failed.ok && failed.error.code, 'RECEIPT_COMMIT_FAILED');
+  await rmdir(receiptPath(home));
+  const candidate = await readFile(file), pending = await readFile(pendingPath);
+  assert.deepEqual((await readState(home)).seededIds, []);
+
+  view.items = [newItem];
+  await sync.sync();
+  view.items = [originalItem];
+  const changed = { ...JSON.parse(candidate.toString()), args: ['local change'] };
+  await writeJsonAtomic(file, changed);
+  await sync.sync();
+  assert.equal(install.mock.callCount(), 1);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), changed);
+  assert.deepEqual(await readFile(pendingPath), pending);
+  await assert.rejects(readFile(receiptPath(home)), { code: 'ENOENT' });
+
+  await writeFile(file, candidate);
+  await sync.sync();
+  assert.equal(install.mock.callCount(), 2);
+  assert.equal(applies, 1);
+  assert.equal((await receipts(home)).mcpInstances[localSlug(playwright.id)].marketId, playwright.id);
+  assert.deepEqual((await readState(home)).seededIds, [playwright.id]);
+  await assert.rejects(readFile(pendingPath), { code: 'ENOENT' });
 });
 
 test('remembers direct deletion and forget with or without files, and allows a later manual reinstall', async t => {

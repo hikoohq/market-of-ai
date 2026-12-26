@@ -602,12 +602,6 @@ async function scanClaudeSession(file: FileHandle, cwd: string | undefined, size
     if ((entry.type === "user" || entry.type === "assistant") && entry.parent_tool_use_id == null) {
       const body = asRecord(entry.message);
       const conversational = entry.isMeta !== true && (entry.type === "user" || body?.model !== "<synthetic>");
-      if (conversational && Array.isArray(body?.content)) {
-        sawConversation ||= body.content.some(raw => {
-          const type = asRecord(raw)?.type;
-          return type === "image" || type === "document";
-        });
-      }
       for (const part of extractParts(body?.content)) {
         if (part.type !== "text") {
           sawConversation ||= conversational;

@@ -3,7 +3,8 @@ import type { PluginHostBridge, PluginLogger } from '@hikoo-core/ai-law-contract
 import { marketStateDir } from '@hikoo-core/ai-scroll-spec';
 import { writeJsonAtomic, z } from '@hikoo-core/ai-tide-core';
 import {
-  compareVersion, localSlug, packageId, receiptPath, receiptState, resourceSnapshot, withdrawn, type MarketPreviewRequest,
+  compareVersion, localSlug, packageId, pendingReceiptKey, pendingReceiptPath, pendingReceiptState, receiptPath, receiptState,
+  resourceSnapshot, withdrawn, type MarketPreviewRequest,
 } from '@hikoo-plugins/system-shared';
 import { resolveDefaultMarketPackages, type DefaultMarketPackageSpec } from './default-packages.js';
 import type { MarketCatalog } from './market-catalog.js';
@@ -213,14 +214,11 @@ export class MarketDefaultSync {
     const liveCopies = copies.filter(copy => exports.get(copy.localId) === true);
     const wasSeeded = state.seededIds.includes(spec.id);
     const upgrading = liveCopies.length > 0;
+    const recovering = !upgrading && exports.get(slug) === true;
     if (!upgrading) {
       if (wasSeeded || copies.length > 0) {
         state.dismissedIds.push(spec.id);
         await this.saveState(state);
-        return false;
-      }
-      if (exports.get(slug)) {
-        this.options.logger?.debug('已跳过本地同名资源。', { packageId: spec.id });
         return false;
       }
     } else {
@@ -239,7 +237,16 @@ export class MarketDefaultSync {
     }
 
     const request: MarketPreviewRequest = { id: item.id, version: item.version, commit: item.commit_sha };
-    if (upgrading) {
+    if (recovering) {
+      const pending = pendingReceiptState(await resourceSnapshot(this.home, pendingReceiptPath(this.home)));
+      const row = pending[pendingReceiptKey(spec.type, slug)];
+      if (row?.resourceType !== spec.type || row.localId !== slug || row.marketId !== item.id ||
+        row.base?.version !== item.version || row.base.commit !== item.commit_sha || row.base.content_sha256 !== item.content_sha256) {
+        this.options.logger?.debug('已跳过本地同名资源。', { packageId: spec.id });
+        return false;
+      }
+      request.options = { localIds: { [spec.id]: slug } };
+    } else if (upgrading) {
       const copy = liveCopies.find(row => row.localId === slug) ?? (liveCopies.length === 1 ? liveCopies[0] : undefined);
       if (!copy || compareVersion(item.version, copy.base.version) <= 0) return false;
       if (copy.localId !== slug || liveCopies.length > 1) request.options = { localIds: { [spec.id]: copy.localId } };
@@ -254,12 +261,15 @@ export class MarketDefaultSync {
     }
     const upgrades = preview.upgrades ?? [];
     const target = upgrades.find(row => row.packageId === spec.id);
+    // A ready recovery plan has verified the pending content and can commit without applying any resource changes.
+    const canRecover = recovering && target?.localId === slug && target.status === 'fast-forward' &&
+      preview.changes.every(change => change.action === 'reuse');
     const canApply = target !== undefined
       && preview.packages.every(pkg => pkg.type === 'skill' || pkg.type === 'mcp')
       && (upgrading
         ? upgrades.every(row => (row.status === 'fast-forward' || row.status === 'up-to-date')
           && row.fields.every(field => field.kind === 'upstream'))
-        : target.status === 'install');
+        : recovering ? canRecover : target.status === 'install');
     if (!canApply || this.disposed) return false;
 
     const result = await this.trackWrite(async () => {
