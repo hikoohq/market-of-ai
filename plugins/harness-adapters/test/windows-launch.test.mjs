@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { ChildProcess, spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -33,7 +33,15 @@ test("Pi, Amp and OpenCode MCP forward multiline arguments through a Windows Nod
   const pi = await createPiCliAdapter().openSession({ ...options, systemPrompt: prompt });
   try { assert.equal(pi.nativeSessionId, prompt); } finally { await pi.close(); }
   const amp = await createAmpCliAdapter().openSession(options);
-  try { assert.equal((await amp.send(prompt)).text, prompt); } finally { await amp.close(); }
+  try {
+    const launches = t.mock.method(ChildProcess.prototype, "spawn");
+    const pending = amp.send(prompt);
+    await amp.interrupt();
+    assert.equal((await pending).complete, false);
+    assert.equal(launches.mock.callCount(), 0);
+    assert.equal((await amp.send(prompt)).text, prompt);
+    assert.equal(launches.mock.callCount(), 1);
+  } finally { await amp.close(); }
 
   const { local } = buildOpenCodeMcpConfig({ cwd, mcpServers: [
     { name: "local", transport: "stdio", command: entryPath, args: ["-y", prompt], env: { OWN: "allowed" } },
