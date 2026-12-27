@@ -110,7 +110,6 @@ export class AntigravityDesktopSession implements HarnessSession {
   private readonly emittedAsyncReplyIds = new Set<string>();
   private readonly taskOriginByTaskId = new Map<string, string>();
   private readonly steerTaskCursors = new Map<string, { file: string; cursor: SteerTaskCursor }>();
-  private lastHandedOffMessageId?: string;
   private runStateCache?: RunStateSample;
   private runStateInFlight?: RunStateFlight;
   private runStateRequestId = 0;
@@ -311,7 +310,6 @@ export class AntigravityDesktopSession implements HarnessSession {
     if (this.activeTurnSteers) throw conflict("Antigravity Desktop session already has an active turn.");
 
     const messageId = options.messageId ?? randomUUID();
-    this.lastHandedOffMessageId = undefined;
     const activeTurnSteers = this.activeTurnSteers = new Set<string>();
     this.turnGeneration++;
     const controller = new AbortController();
@@ -441,7 +439,6 @@ export class AntigravityDesktopSession implements HarnessSession {
       const lastTextReply = (messages: HarnessMessage[]) =>
         messages.filter(({ role, parts }) => role === "assistant" && parts.some(part => part.type === "text")).at(-1);
       let finalTurnMetrics: HarnessSessionMetrics | undefined;
-      let confirmedHandoff = false;
       const beforeOffset = cursor.offset;
       let streamOffset = beforeOffset;
       const streamed = new Map<string, string>();
@@ -593,7 +590,6 @@ export class AntigravityDesktopSession implements HarnessSession {
               }
             }
             if (steered || confirmedWhileIdle || confirmedFromTranscript) {
-              confirmedHandoff = Boolean(confirmedWhileIdle && handedOff);
               finalTurnMetrics = extractAntigravityMetrics(appended.content, { start, observedAtByStep });
               const syncedOffset = appended.turnState === "ended" ? appended.end ?? appended.size : appended.size;
               syncedCursor = { file: transcriptFile(conversationId, this.transcriptDir, cursor.full), offset: syncedOffset };
@@ -643,10 +639,7 @@ export class AntigravityDesktopSession implements HarnessSession {
       };
       if (!reachedNextInput) this.lastKnownRunState = { conversationId, state: "idle" };
       if (failure) emitFailure(failure, result.turnUsage, result.servedModel ?? turnModel);
-      else {
-        if (confirmedHandoff) this.lastHandedOffMessageId = messageId;
-        this.emit({ type: "turn-completed", result });
-      }
+      else this.emit({ type: "turn-completed", result });
       if (turnQuota) this.emitQuota(turnQuota);
       return result;
     } catch (error) {
@@ -1008,7 +1001,6 @@ export class AntigravityDesktopSession implements HarnessSession {
       if (turn.metrics.tokensPerSec === undefined) this.lastMetrics = stripSpeed(this.lastMetrics);
     }
     const originMessageIds = this.asyncReplyOrigins(turn.taskIds);
-    if (!originMessageIds.length && this.lastHandedOffMessageId) originMessageIds.push(this.lastHandedOffMessageId);
     this.emit({
       type: "async-reply",
       replyId,
