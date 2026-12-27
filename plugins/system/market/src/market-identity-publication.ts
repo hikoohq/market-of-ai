@@ -1,4 +1,5 @@
-import type { PluginHostBridge } from '@hikoo-core/ai-law-contracts';
+import { isValidHikooId, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
+import { resolveTools, type Selection, type Resource } from '@hikoo-core/ai-scroll-spec';
 import { z } from '@hikoo-core/ai-tide-core';
 import { MarketInstallError } from '@hikoo-plugins/system-shared';
 import type { MarketIdentities } from './market-identity-lifecycle.js';
@@ -8,7 +9,7 @@ import { publicTemplateValue } from '@hikoo-plugins/system-shared';
 import { sealedPurposeTemplate } from '@hikoo-plugins/system-shared';
 import type { MarketCatalog } from './market-catalog.js';
 import { publicationPurpose, revisionPurpose } from './market-publication-purpose.js';
-import { readIdentityCatalog } from '@hikoo-plugins/system-shared';
+import { readIdentityCatalog, receiptPath, receiptState, resourceSnapshot } from '@hikoo-plugins/system-shared';
 import { resolveOrUploadPublicAvatar, resolvePublishableAvatar } from './market-avatar-publish.js';
 
 const toolRefSchema = z.strictObject({ kind: z.enum(['skill', 'mcp']), id: z.string() });
@@ -27,7 +28,10 @@ export const identityPublicationForm = z.preprocess(value => {
   tools: z.array(toolRefSchema).optional(),
 }));
 export type IdentityPublicationForm = z.infer<typeof identityPublicationForm>;
+type OmittedTool = Pick<Selection, 'kind' | 'id'> & { reason: 'missing' | 'local-only' | 'conflict' };
 export interface IdentityPublicationDraft extends PublicationDraft {
+  omittedTools?: OmittedTool[];
+  toolCatalogUnavailable?: true;
   localId?: string;
   form: IdentityPublicationForm;
 }
@@ -58,10 +62,56 @@ export class MarketIdentityPublication extends MarketPublication<IdentityPublica
     });
   }
 
+  private async publishedTools() {
+    const data = await this.intakeData('market.submissions.templateIdentities').catch(() => undefined) as
+      { skills?: string[]; mcps?: string[] } | undefined;
+    const ids = (list: unknown, prefix: string) => new Set(Array.isArray(list)
+      ? list.filter((id): id is string => typeof id === 'string').map(id => id.startsWith(prefix) ? id.slice(prefix.length) : id)
+        .filter(isValidHikooId) : []);
+    const skill = ids(data?.skills, 'skills/'), mcp = ids(data?.mcps, 'mcps/');
+    return skill.size || mcp.size ? { skill, mcp } : undefined;
+  }
+
+  private async selectedTools(resources: Resource[], selections: Selection[]) {
+    const tools: NonNullable<IdentityPublicationForm['tools']> = [], omittedTools: OmittedTool[] = [];
+    if (!selections.length) return { tools };
+    const published = await this.publishedTools();
+    if (!published) return { tools, toolCatalogUnavailable: true as const };
+    const { skillInstances, mcpInstances } = receiptState(await resourceSnapshot(this.home, receiptPath(this.home)));
+    const resolved = resolveTools(resources, selections);
+    const conflicts = new Set<string>();
+    function omit(kind: Selection['kind'], id: string, reason: OmittedTool['reason']) {
+      if (!omittedTools.some(row => row.kind === kind && row.id === id)) omittedTools.push({ kind, id, reason });
+    }
+    for (const { code, details } of resolved.issues) {
+      if (code === 'TOOL_NOT_FOUND') omit(details.kind as Selection['kind'], String(details.id), 'missing');
+      if (code === 'TOOL_CONFLICT' && Array.isArray(details.sources)) {
+        for (const source of details.sources) conflicts.add(source);
+      }
+    }
+    const add = (kind: 'skill' | 'mcp', localId: string) => {
+      const copies = kind === 'skill' ? skillInstances : mcpInstances;
+      const copy = Object.hasOwn(copies, localId) ? copies[localId] : undefined;
+      const prefix = kind + 's/';
+      const id = copy ? copy.localId === localId && copy.marketId?.startsWith(prefix) && copy.marketId.slice(prefix.length) : localId;
+      if (!id || !published[kind].has(id)) return omit(kind, localId, 'local-only');
+      if (!tools.some(row => row.kind === kind && row.id === id)) tools.push({ kind, id });
+    };
+    // Sources identify both direct selections and the originating combination for each resolved target.
+    const sources = new Set([...resolved.tools.flatMap(row => row.sources), ...conflicts]);
+    for (const source of sources) {
+      const [kind, id] = source.split('/').at(-1)!.split(':');
+      if (kind !== 'skill' && kind !== 'mcp') continue;
+      if (conflicts.has(source)) omit(kind, id, 'conflict');
+      else add(kind, id);
+    }
+    return { tools, ...(omittedTools.length && { omittedTools }) };
+  }
+
   select(localId: string) {
     return this.change(async (draft, slot) => {
       if (draft.remote) throw invalid('请先返回草稿再更换本机身份。');
-      const { resources } = await readIdentityCatalog(this.home, ['identity', 'harness']);
+      const { resources } = await readIdentityCatalog(this.home, ['identity', 'harness', 'combination', 'skill', 'mcp']);
       const identity = resources.find(row => row.kind === 'identity' && row.id === localId);
       if (identity?.kind !== 'identity') throw invalid('找不到所选的本机身份。');
       const harness = resources.find(row => row.kind === 'harness' && row.id === identity.harness);
@@ -69,17 +119,8 @@ export class MarketIdentityPublication extends MarketPublication<IdentityPublica
       const model = publicText(identity.model);
       const reasoningEffort = typeof identity.reasoningEffort === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(identity.reasoningEffort.trim())
         ? identity.reasoningEffort.trim() : '';
-      const publishedTools = await this.intakeData('market.submissions.templateIdentities').catch(() => undefined) as { skills?: string[]; mcps?: string[] } | undefined;
-      const publishedSkills = new Set((publishedTools?.skills ?? []).map(s => s.replace(/^skills\//, '')));
-      const publishedMcps = new Set((publishedTools?.mcps ?? []).map(m => m.replace(/^mcps\//, '')));
-      const tools = (identity.tools ?? []).flatMap((ref) => {
-        if (ref.kind !== 'skill' && ref.kind !== 'mcp') return [];
-        const allowed = ref.kind === 'skill'
-          ? (publishedSkills.size === 0 || publishedSkills.has(ref.id))
-          : (publishedMcps.size === 0 || publishedMcps.has(ref.id));
-        return allowed ? [{ kind: ref.kind, id: ref.id }] : [];
-      });
-      return this.save(slot, { localId, form: {
+      const { tools, ...status } = await this.selectedTools(resources, identity.tools ?? []);
+      return this.save(slot, { localId, ...status, form: {
         slug: /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(localId) ? localId : '',
         name: publicText(identity.name), summary: publicText(identity.description), license: draft.form.license,
         categories: (identity.categories ?? []).filter(publicTemplateValue), tags: identity.tags.filter(publicTemplateValue),
@@ -108,6 +149,11 @@ export class MarketIdentityPublication extends MarketPublication<IdentityPublica
       const reasoningEffort = form.reasoningEffort?.trim() || undefined;
       const rawAvatar = form.includeAvatar === false ? undefined : (form.avatar?.trim() || undefined);
       const cleanTools = (tools ?? []).filter(t => (t.kind === 'skill' || t.kind === 'mcp') && t.id.trim());
+      if (cleanTools.length) {
+        const published = await this.publishedTools();
+        if (!published || cleanTools.some(tool => !published[tool.kind].has(tool.id)))
+          throw invalid('请核对公开工具目录并移除无法确认的依赖。');
+      }
       let avatar: string | undefined;
       if (rawAvatar) {
         try {

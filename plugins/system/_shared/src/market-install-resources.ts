@@ -2,7 +2,7 @@ import { lstat, mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile 
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { checkId, isProviderGateway, object, putSkill, type Document, type GatewayEntryKind,
+import { checkId, isProviderGateway, isPublicMarketSkillPath, object, putSkill, type Document, type GatewayEntryKind,
   type ModelGroupGateway, type ProviderGateway } from '@hikoo-core/ai-scroll-spec';
 import type { VerifiedMarketPackage } from './market-catalog-format.js';
 import type { MarketInstallErrorCode } from './error-registry.js';
@@ -47,9 +47,10 @@ export async function prepareSkill(pkg: VerifiedMarketPackage, manifest: Documen
   try {
     const source = join(temp, 'source'), native = join(temp, 'native');
     for (const file of pkg.files) {
-      if (!file.path.startsWith(prefix)) continue;
+      if (file.path === 'manifest.json' || !file.path.startsWith(prefix)) continue;
       const local = file.path.slice(prefix.length);
       if (!safePackagePath(local)) throw error('INVALID_PACKAGE_ENTRY', 'Skill 含有不支持的附件路径。');
+      if (!isPublicMarketSkillPath(local)) continue;
       const path = join(source, ...local.split('/'));
       await mkdir(dirname(path), { recursive: true, mode: 0o700 });
       if (file.mode === '120000') await symlink(file.bytes.toString('utf8'), path);

@@ -1,8 +1,8 @@
 import { posix } from 'node:path';
 import { isExecutionPermissionMode, JSON_RPC_ERRORS, type IdentityMarketRecommendations, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
-import { checkId, GATEWAY_PROTOCOL_ORDER, type Document } from '@hikoo-core/ai-scroll-spec';
+import { checkId, GATEWAY_PROTOCOL_ORDER, isPublicMarketSkillPath, type Document } from '@hikoo-core/ai-scroll-spec';
 import {
-  error, fields, identityMarketId, localOnly, packageDocument, qualify, templateSource, text,
+  error, fields, identityMarketId, packageDocument, qualify, templateSource, text,
   type MarketSecretaryGovernance, type TemplateType, type VerifiedMarketPackage,
 } from '@hikoo-plugins/system-shared';
 
@@ -18,6 +18,7 @@ export const marketResourceKind = (type: ResourceType) => owners[type][2];
 export type IdentityBindings = { harness?: string; targetId?: string; gateway?: string; accountId?: string };
 
 export interface MarketResourceExportResult {
+  danglingCombinations?: { id: string; name: string }[];
   exists: boolean;
   revision: string | null;
   document: Document | null;
@@ -28,6 +29,7 @@ export interface MarketResourceExportResult {
 }
 export interface MarketResourceApplyResult { revision: string; warning?: string; secretKeys?: string[] }
 export type ResourceApplyOptions = {
+  confirmedCombinationIds?: string[];
   initialBindings?: { harness: string; gateway?: string; accountId?: string };
   marketRecommendations?: IdentityMarketRecommendations;
   initialMemberHarnesses?: Record<string, string>;
@@ -87,7 +89,7 @@ export function skillPackageFiles(pkg: VerifiedMarketPackage) {
   const prefix = posix.dirname(entry) === '.' ? '' : posix.dirname(entry) + '/';
   return pkg.files.filter(file => file.path.startsWith(prefix)).flatMap(file => {
     const path = file.path.slice(prefix.length);
-    if (localOnly(path) || path.split('/').some(part => part.startsWith('.env')) || path === 'manifest.json') return [];
+    if (file.path === 'manifest.json' || !isPublicMarketSkillPath(path)) return [];
     return [{ ...file, path }];
   });
 }

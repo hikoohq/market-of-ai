@@ -196,16 +196,17 @@ export class MarketInstallPlan {
   }
 
   change(pkg: Package, target: MarketResourceRef, action: MarketChange['action'], updates: MarketChange['fields'] = []) {
-    this.changes.push({ packageId: pkg.id, target, action, confirmed: true, fields: updates });
+    const change: MarketChange = { packageId: pkg.id, target, action, confirmed: true, fields: updates };
+    this.changes.push(change);
+    return change;
   }
 
   review(pkg: Package, target: string, kind: MarketReview['kind'], label: string, value: string, scope?: unknown) {
     const confirmationId = fingerprint([pkg.id, pkg.commit, target, kind, value, scope]);
     const confirmed = this.options.confirmations?.includes(confirmationId) ?? false;
-    if (!this.reviews.some(row => row.confirmationId === confirmationId)) {
-      this.reviews.push({ confirmationId, packageId: pkg.id, kind, label, value, confirmed });
-    }
-    return confirmed;
+    const row = { confirmationId, packageId: pkg.id, kind, label, value, confirmed };
+    if (!this.reviews.some(item => item.confirmationId === confirmationId)) this.reviews.push(row);
+    return row;
   }
 
   private snapshot(type: ResourceType, id: string) {
@@ -349,7 +350,7 @@ export class MarketInstallPlan {
     }
     const needsInstall = !native.same || native.recoveryPending;
     const confirmed = !needsInstall || !native.community || this.review(pkg, target.id, 'auth', '允许执行该社区插件',
-      info.pluginId + ' @ ' + info.version, [native.expectedActive, info.archiveSha256, native.community.catalogPublisherSpkiSha256]);
+      info.pluginId + ' @ ' + info.version, [native.expectedActive, info.archiveSha256, native.community.catalogPublisherSpkiSha256]).confirmed;
     this.change(pkg, target, native.same ? 'reuse' : native.expectedActive ? 'replace' : 'create',
       native.same ? [] : documentDifferences({ version: info.activeVersion, target: info.activeTarget }, { version: info.version, target: info.target }));
     if (!needsInstall && sameRelease(this.state.packages[pkg.id], pkg)) {
@@ -907,7 +908,8 @@ export class MarketInstallPlan {
   }
 
   private async occupied(type: ResourceType, id: string) {
-    if ((await this.snapshot(type, id)).exists) return true;
+    const local = await this.snapshot(type, id);
+    if (local.exists || local.danglingCombinations?.length) return true;
     return type === 'identity_template' && await identityProfileState(this.home, id) !== 'none';
   }
 
@@ -1077,7 +1079,19 @@ export class MarketInstallPlan {
       changed = !equal(applyOptions.marketRecommendations, prior);
     }
     if (changed && (local.readOnlyNative || local.localMeta?.readOnlyNative)) throw error('HARNESS_ASSET_READONLY', '原生只读资源请另装一个副本。');
-    this.change(pkg, ref, install ? 'create' : changed ? 'replace' : 'reuse', appliedFieldChanges(merge.fields, provisional, candidate));
+    const change = this.change(pkg, ref, install ? 'create' : changed ? 'replace' : 'reuse',
+      appliedFieldChanges(merge.fields, provisional, candidate));
+    if (install && (type === 'skill' || type === 'mcp') && local.danglingCombinations?.length) {
+      const combinations = [...local.danglingCombinations].sort((a, b) => a.id.localeCompare(b.id));
+      const combinationIds = combinations.map(row => row.id);
+      const review = this.review(pkg, ref.id, 'tools', '恢复工具组合中的缺失引用',
+        combinations.map(row => row.name).join('、'), { combinationIds });
+      change.danglingCombinations = combinations;
+      change.suggestedLocalId = await this.alternative(ref, id => this.occupied(type, id));
+      change.confirmationId = review.confirmationId;
+      change.confirmed = review.confirmed;
+      if (review.confirmed) applyOptions.confirmedCombinationIds = combinationIds;
+    }
     if (!changed && !baseReceipt?.pendingCommit && sameRelease(baseReceipt?.base, pkg) && equal(omitted, oldOmitted)) {
       item.status = 'up-to-date';
       this.step(pkg, ref, 'reuse', baseReceipt?.base.version);
