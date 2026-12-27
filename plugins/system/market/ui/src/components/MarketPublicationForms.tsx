@@ -19,7 +19,13 @@ import type { SkillContributionDraft } from "../../../src/market-skill-contribut
 
 import type { MarketPin } from "@hikoo-plugins/system-shared/browser";
 import { templatePurpose } from "@hikoo-plugins/system-shared/browser";
-import { MARKET_PUBLICATION_SLUG_OPTS } from "../market-model.js";
+import {
+  MARKET_PUBLICATION_SLUG_OPTS,
+  formatOmittedToolKind,
+  formatOmittedToolReason,
+  summarizeIdentityPublicationTools,
+  type IdentityPublicationOmittedTool,
+} from "../market-model.js";
 import { MarketPurposeField, type PurposeFieldContext } from "./MarketPurposeField.js";
 
 type Metadata = Pick<SkillPublicationForm, "slug" | "name" | "summary" | "license" | "categories">;
@@ -432,12 +438,17 @@ export function PublishAvatarField({ avatar, includeAvatar, name, disabled, onTo
 }
 
 export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signedIn, slugConflict, onSelect, onChange, onPreview, draftKey, publishedPin }: {
-  draft: IdentityPublicationDraft; sources: IdentityPublicationSource[]; taxonomy?: PublicationTaxonomy; busy: boolean; signedIn: boolean; slugConflict?: boolean;
+  draft: IdentityPublicationDraft & {
+    omittedTools?: readonly IdentityPublicationOmittedTool[];
+    toolCatalogUnavailable?: boolean;
+  };
+  sources: IdentityPublicationSource[]; taxonomy?: PublicationTaxonomy; busy: boolean; signedIn: boolean; slugConflict?: boolean;
   draftKey: string; publishedPin?: MarketPin;
   onSelect: (localId: string) => void; onChange: (form: IdentityPublicationForm) => void; onPreview: () => void;
 }) {
   const en = useUiLocale().startsWith("en");
   const { form } = draft;
+  const toolsView = summarizeIdentityPublicationTools(draft);
   const idPrefix = useId();
   const [showErrors, setShowErrors] = useState(false);
   const nameId = `${idPrefix}-name`;
@@ -477,7 +488,7 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
               ...targets.map(target => ({ value: target, label: resolveAccountEngineName(target, target) }))]}/>
         }
         purpose={{ draftKey, formVersion: form, publishedPin, publicTemplate: { type: "identity_template", name: form.name,
-          categories: form.categories, tags: form.tags, systemPrompt: form.systemPrompt, description: form.summary, tools: [] } }}/>
+          categories: form.categories, tags: form.tags, systemPrompt: form.systemPrompt, description: form.summary, tools: (form.tools ?? []).slice(0, 64) } }}/>
       {taxonomy && !targets.length && <p role="status">{en ? "The Market engine catalog is not ready yet." : "市场的引擎目录尚未就绪。"}</p>}
       <PublishAvatarField avatar={form.avatar} includeAvatar={form.includeAvatar} name={form.name || form.slug} disabled={busy}
         onToggle={includeAvatar => edit({ includeAvatar })}/>
@@ -494,20 +505,77 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
             { value: "max", label: en ? "max (maximum)" : "max（最高）" },
           ]}/>
       </div>
-      {Boolean(form.tools?.length) && (
-        <div className="sp-field">
+      {toolsView.visible && (
+        <div className="sp-field market-pub-tools-section">
           <span className="sp-field-label">
-            {en ? "Bundled public tool dependencies (Market Skills / MCP only)" : "附带的公开工具依赖（仅保留市场已上架的 Skill / MCP）"}
+            {en ? "Public tool dependencies" : "附带的公开工具依赖"}
           </span>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {form.tools!.map((tool, i) => (
-              <span key={`${tool.kind}:${tool.id}`} className="sp-tag" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <span>{tool.kind === "mcp" ? "MCP" : "Skill"} · {tool.id}</span>
-                <button type="button" disabled={busy} style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0 }}
-                  onClick={() => edit({ tools: form.tools!.filter((_, idx) => idx !== i) })}>×</button>
-              </span>
-            ))}
-          </div>
+          {toolsView.included.length > 0 && (
+            <>
+              <p className="market-field-note market-pub-tools-hint">
+                {en
+                  ? "Only verified public Market Skills / MCPs will be published; click × to remove any you do not want to include."
+                  : "以下已核验的公开 Skill / MCP 将随身份模板发布；点击 × 可按需移除不公开的依赖。"}
+              </p>
+              <div className="market-pub-tool-chips">
+                {toolsView.included.map((tool, i) => (
+                  <span key={`${tool.kind}:${tool.id}`} className="sp-tag market-pub-tool-chip">
+                    <span>{tool.kind === "mcp" ? "MCP" : "Skill"} · {tool.id}</span>
+                    <button
+                      type="button"
+                      className="market-pub-tool-remove"
+                      disabled={busy}
+                      aria-label={en ? `Remove ${tool.id}` : `移除 ${tool.id}`}
+                      onClick={() => edit({ tools: toolsView.included.filter((_, idx) => idx !== i) })}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
+          {toolsView.catalogUnavailable && (
+            <div className="market-pub-tool-notice" role="status">
+              <p>
+                {en
+                  ? "The public tool catalog is currently unavailable, so mounted tools could not be verified. No unverified tool dependencies were added."
+                  : "公开工具目录当前不可用，本次未完成挂载工具的公开核验；为避免误发未确认或私有工具，暂未自动带入工具依赖。"}
+              </p>
+              {draft.localId && (
+                <Button size="small" variant="quiet" disabled={busy} onClick={() => onSelect(draft.localId!)}>
+                  {en ? "Reload & verify tools" : "重新预填并核验"}
+                </Button>
+              )}
+            </div>
+          )}
+          {toolsView.omitted.length > 0 && (
+            <div className="market-pub-omitted-box">
+              <p className="market-pub-omitted-title">
+                {en
+                  ? `${toolsView.omitted.length} local mount(s) omitted from public dependencies`
+                  : `已自动省略 ${toolsView.omitted.length} 项未纳入公开依赖的本机挂载`}
+              </p>
+              {toolsView.included.length === 0 && !toolsView.catalogUnavailable && (
+                <p className="market-field-note market-pub-tools-hint">
+                  {en ? "No public tool dependencies will be bundled." : "当前无随模板公开的工具依赖。"}
+                </p>
+              )}
+              <ul className="market-pub-omitted-list">
+                {toolsView.omitted.map((item, idx) => (
+                  <li key={`${item.kind}:${item.id}:${item.reason}:${idx}`} className="market-pub-omitted-row">
+                    <span className="market-pub-omitted-name">
+                      <span>{formatOmittedToolKind(item.kind, en)}</span>
+                      <code>{item.id}</code>
+                    </span>
+                    <span className="market-pub-omitted-reason" data-reason={item.reason}>
+                      {formatOmittedToolReason(item.reason, en)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
       <label className="sp-field"><span className="sp-field-label">{en ? "System Prompt" : "系统提示词"}</span>
