@@ -58,7 +58,12 @@
     {
       "id": "hk",
       "label": "中国香港",
-      "upstreamUrl": "https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1"
+      "upstreamUrl": "https://cn-hongkong.maas.aliyuncs.com/compatible-mode/v1",
+      "protocolUpstreamUrls": {
+        "openai-chat": "https://cn-hongkong.maas.aliyuncs.com/compatible-mode/v1",
+        "openai-responses": "https://cn-hongkong.maas.aliyuncs.com/compatible-mode/v1",
+        "anthropic-messages": "https://cn-hongkong.maas.aliyuncs.com/apps/anthropic"
+      }
     }
   ],
   "defaultAuthMode": "api-key",
@@ -78,7 +83,8 @@
       "dashscope.aliyuncs.com",
       "dashscope-intl.aliyuncs.com",
       "dashscope-us.aliyuncs.com",
-      "cn-hongkong.dashscope.aliyuncs.com"
+      "cn-hongkong.dashscope.aliyuncs.com",
+      "*.cn-hongkong.maas.aliyuncs.com"
     ]
   },
   "adapter": "dashscope"

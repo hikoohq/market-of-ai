@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   CliAuthManager,
   clearIsolatedAuthArtifacts,
@@ -15,7 +16,7 @@ import {
   type HarnessAuthStartOptions,
   type HarnessAuthStartResult,
 } from "@hikoo-core/ai-law-contracts";
-import { hasDshCredentialsFile } from "./location.js";
+import { readDshCredentials } from "./location.js";
 import { DSH_TARGET_ID, dshEnv, nativeDshHome } from "./shared.js";
 
 const DSH_AUTH_ARTIFACTS = [".credentials.yaml", ".credentials.yaml.lock"] as const;
@@ -43,6 +44,7 @@ export class DshAuthController {
     const env = dshEnv(environment);
     const dir = await ensureIsolatedAuthDir(env.DSH_HOME, nativeDshHome());
     const credsPath = join(dir, ".credentials.yaml");
+    const baseline = await readDshCredentials(credsPath);
     return this.manager.startProcessFlow({
       command: installation.entryPath,
       args: ["--profile", "web", "--host", "127.0.0.1", "--port", "0", "--no-open"],
@@ -52,7 +54,10 @@ export class DshAuthController {
       browserLauncherPath,
       openCapturedUrl: true,
       readyTimeoutMs: 20_000,
-      isAuthenticated: () => hasDshCredentialsFile(credsPath),
+      isAuthenticated: async () => {
+        const current = await readDshCredentials(credsPath);
+        return Object.entries(current).some(([key, value]) => !isDeepStrictEqual(value, baseline[key]));
+      },
       onCompleted: () => hardenSecretFiles(dir, DSH_AUTH_ARTIFACTS),
     });
   }

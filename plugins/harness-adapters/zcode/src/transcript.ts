@@ -1,4 +1,6 @@
-import type { HarnessMessage, HarnessMessagePart } from "@hikoo-core/ai-law-contracts";
+import { pageHistory } from "@hikoo-core/ai-tide-core/adapter";
+import type { ZcodeProtocolClient } from "./protocol.js";
+import type { HarnessHistoryOptions, HarnessMessage, HarnessMessagePart } from "@hikoo-core/ai-law-contracts";
 import { asRecord, asString } from "./shared.js";
 import { wireText } from "./turn-evidence.js";
 
@@ -50,4 +52,27 @@ export function mapZcodeMessages(rawMessages: unknown[]): HarnessMessage[] {
     }
   }
   return messages;
+}
+
+export async function readZcodeHistory(
+  client: ZcodeProtocolClient, sessionId: string, options: HarnessHistoryOptions, timeoutMs?: number,
+) {
+  const { limit, beforeId } = options;
+  const maxWindow = 4096;
+  let window = Math.min(maxWindow, limit ? limit * (beforeId ? 2 : 1) + 1 : maxWindow);
+  let previous = 0;
+  // session/messages returns the newest rows. Include the cursor and an extra visible row.
+  for (let attempt = 1; ; attempt++) {
+    const res = asRecord(await client.call("session/messages", { sessionId, limit: window }, timeoutMs));
+    const rows = Array.isArray(res?.messages) ? res.messages : [];
+    const messages = mapZcodeMessages(rows);
+    const end = beforeId ? messages.findIndex(message => message.id === beforeId) : messages.length;
+    const more = res?.truncated ?? res?.hasMore ?? (rows.length >= window);
+    const canGrow = rows.length > previous && window < maxWindow && attempt < 4;
+    if (!more || !canGrow || (limit && end > limit)) {
+      return pageHistory(messages, options, Boolean(more && end > 0 && (!beforeId || canGrow)));
+    }
+    previous = rows.length;
+    window = Math.min(maxWindow, window * 4);
+  }
 }

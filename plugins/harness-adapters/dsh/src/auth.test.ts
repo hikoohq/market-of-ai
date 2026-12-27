@@ -86,3 +86,25 @@ if (process.argv.includes("--profile") && process.argv.includes("web")) {
   await adapter.authLogout({ installation, environment: loc.environment });
   assert.equal((await adapter.loginStatus({ installation, environment: loc.environment })).state, "logged-out");
 });
+
+test("W10-35 dsh re-login requires changed records even on a clean exit", { timeout: 10000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "dsh-relogin-")), entryPath = join(root, "dsh");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const adapter = createDshAdapter(), dir = join(root, "account"), creds = join(dir, ".credentials.yaml");
+  const installation: HarnessInstallation = { targetId: DSH_TARGET_ID, displayName: "dsh", kind: "cli", entryPath, version: "0.2.2-rc.5", available: true };
+  await mkdir(dir);
+  const { environment } = await adapter.resolveLocation({ installation, identityProfileDir: dir });
+  const record = (token: string) => "records: {default: {token: " + token + "}}";
+  await writeFile(creds, record("old"));
+  for (const change of [false, true]) {
+    await writeFile(entryPath, `#!/usr/bin/env node
+console.log("http://127.0.0.1:43210/login");
+setTimeout(() => ${change} && require("node:fs").writeFileSync(${JSON.stringify(creds)}, ${JSON.stringify(record("new"))}), 300);
+`, { mode: 0o755 });
+    const done = new Promise<HarnessAuthEvent>(resolve => { const off = adapter.onAuthEvent(e => { off(); resolve(e); }); });
+    const { flowId } = await adapter.authStart({ installation, environment });
+    const event = await done;
+    assert.deepEqual([event.flowId, event.state], [flowId, change ? "completed" : "failed"]);
+    assert.equal(await readFile(creds, "utf8"), record(change ? "new" : "old"));
+  }
+});

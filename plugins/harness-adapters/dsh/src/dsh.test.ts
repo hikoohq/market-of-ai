@@ -289,3 +289,20 @@ test("dsh history withholds a conflicting model and leaves unverified tool resul
   assert.equal(verified.type === "tool" && verified.status, "error");
   assert.equal(ambiguous.type === "tool" && ambiguous.status, "pending");
 });
+
+test("W10-32 dsh rebinds the same identity directory and preserves a conflicting file", async t => {
+  const root = await temporary(t), harnessDir = join(root, "identities", "dsh", "work");
+  const [a, b] = ["a", "b"].map(id => join(root, "harness-accounts", "dsh", id));
+  const file = (dir: string) => join(dir, ".credentials.yaml");
+  const share = (identityProfileDir: string) => createDshAdapter().shareLogin({ nativeDir: root, harnessDir, identityProfileDir });
+  for (const dir of [a, b]) {
+    await mkdir(dir, { recursive: true });
+    await writeFile(file(dir), "records: {default: {token: fixture}}");
+    await share(dir);
+  }
+  assert.equal(await readlink(file(harnessDir)), await realpath(file(b)));
+  await rm(file(harnessDir));
+  await writeFile(file(harnessDir), "local");
+  await assert.rejects(share(a), { code: "FAILED_PRECONDITION" });
+  assert.ok((await lstat(file(harnessDir))).isFile());
+});

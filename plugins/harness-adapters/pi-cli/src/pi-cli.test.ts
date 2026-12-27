@@ -83,6 +83,16 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   if (type === "get_state") return reply({ sessionId: "legacy-session" });
   if (type === "get_commands") return reply({ commands: [{ name: "verify", source: "prompt" }, { name: "local-status", source: "extension" }] });
   if (type === "compact") return reply({ summary: "Compacted" });
+  if (message === "/recover" || message === "/exhaust") {
+    reply({ disposition: "started" });
+    send({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "stale" } });
+    send({ type: "message_end", message: { ...assistant("partial"), errorMessage: "429" } });
+    send({ type: "agent_end", willRetry: true });
+    send({ type: "auto_retry_start", attempt: 1 });
+    if (message === "/recover") send({ type: "message_end", message: assistant("Retried") });
+    send({ type: "auto_retry_end", attempt: 1, success: message === "/recover", finalError: message === "/exhaust" ? "503" : undefined });
+    return send({ type: "agent_settled" });
+  }
   if (message === "/retry") {
     reply({ disposition: "started" });
     send({ type: "agent_end", willRetry: true });
@@ -112,6 +122,9 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   t.after(() => session.close());
   assert.equal((await session.invokeCommand!("compact")).text, "Compacted");
   assert.equal((await session.send("/retry")).text, "Retried");
+  const recovered = await session.send("/recover");
+  assert.deepEqual([recovered.complete, recovered.text, recovered.error], [true, "Retried", undefined]);
+  assert.equal((await session.send("/exhaust")).error, "503");
   assert.equal((await session.send("/reject")).error, "Legacy rejection");
 
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -319,4 +332,14 @@ process.stdin.on("data", async (chunk) => {
   assert.equal(usage.scannedFiles[0]?.records[0]?.inputTokens, 500);
   assert.equal(usage.scannedFiles[0]?.records[0]?.outputTokens, 120);
   assert.equal(usage.scannedFiles[0]?.records[0]?.cacheReadTokens, 200);
+});
+
+test("W10-33 Pi rejects MCP before spawning RPC", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-mcp-")), entryPath = join(cwd, "pi"), marker = join(cwd, "spawned");
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(entryPath, `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(marker)}, "yes");`, { mode: 0o755 });
+  await assert.rejects(createPiCliAdapter().openSession({ entryPath, cwd, action: "new", environment: { configDir: cwd, homeDir: cwd },
+    mcpServers: [{ name: "hikoo-group-chat", transport: "stdio", command: "fixture" }] }),
+    { code: "NOT_SUPPORTED", details: { code: "ADAPTER_MCP_UNSUPPORTED" } });
+  await assert.rejects(readFile(marker), { code: "ENOENT" });
 });

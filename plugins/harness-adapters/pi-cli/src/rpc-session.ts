@@ -86,6 +86,7 @@ interface ActiveTurn {
   messageId: string;
   textParts: string[];
   finalText?: string;
+  previousError?: string;
   error?: string;
   watchdog: ActivityWatchdog;
   interrupted?: boolean;
@@ -426,7 +427,13 @@ export class PiRpcSession implements HarnessSession {
       turn.agentEndTimer = undefined;
     }
 
-    if (rec.type === "message_update") {
+    if (rec.type === "auto_retry_start" || (rec.type === "agent_end" && rec.willRetry === true)) {
+      turn.previousError = turn.error ?? turn.previousError;
+      turn.error = turn.finalText = undefined;
+      turn.textParts.length = 0;
+    } else if (rec.type === "auto_retry_end" && rec.success === false) {
+      turn.error = nonempty(rec.finalError) ? rec.finalError : turn.error ?? turn.previousError ?? "Pi retry failed.";
+    } else if (rec.type === "message_update") {
       const ev = asRecord(rec.assistantMessageEvent);
       if (!ev) return;
       if (ev.type === "text_delta" && typeof ev.delta === "string" && ev.delta) {
@@ -471,7 +478,7 @@ export class PiRpcSession implements HarnessSession {
         if (extracted) turn.finalText = extracted;
       }
     } else if (rec.type === "agent_settled") {
-      const err = turn.error ?? (rec.aborted === true ? "Pi turn aborted." : undefined);
+      const err = turn.error ?? (rec.aborted === true || turn.interrupted ? "Pi turn aborted." : undefined);
       this.finishTurn(turn, err);
     } else if (rec.type === "agent_end" && rec.willRetry !== true) {
       // A legacy agent_end can precede continuation on this untagged stream.

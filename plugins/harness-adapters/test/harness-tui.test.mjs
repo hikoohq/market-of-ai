@@ -40,7 +40,13 @@ async function fixture(t, name) {
   const options = { cwd: root, entryPath, action: "new",
     environment: { homeDir, configDir, tempDir,
       env: { TMPDIR: tempDir, TMP: tempDir, TEMP: tempDir, ...(name === "goose-cli" && { GOOSE_PATH_ROOT: configDir }) } } };
-  const prepare = (values = {}, params = {}, caller = chase) => instance.methods[methods[0]]({ options: { ...options, ...values }, ...params }, caller);
+  const prepare = async (values = {}, params = {}, caller = chase) => {
+    if (name === "opencode" && !params.connection && !values.modelEndpoint) {
+      await mkdir(dirname(entryPath), { recursive: true });
+      await writeFile(entryPath, "#!/bin/sh\necho 1.19.5\n", { mode: 0o755 });
+    }
+    return instance.methods[methods[0]]({ options: { ...options, ...values }, ...params }, caller);
+  };
   const cleanup = prepared => instance.methods[methods[1]]({ token: prepared.cleanupToken }, chase);
   return { root, options, manifest, plugin, instance, prepare, cleanup, configDir, tempDir };
 }
@@ -197,7 +203,7 @@ for (const { name } of dirs.filter(entry => entry.isDirectory())) {
       if (resumed.cleanupToken) await f.cleanup(resumed);
     }
   });
-  if (manifest.adapterInfo.capabilities.openTui && manifest.adapterInfo.capabilities.mcp) {
+  if (manifest.adapterInfo.capabilities.openTui && (manifest.adapterInfo.capabilities.mcp || name === "pi-cli")) {
     test(name + " mounts the requested MCP servers or explicitly rejects isolated TUI MCP", async t => {
       const f = await fixture(t, name);
       if (noIsolatedMcp.has(name)) {
@@ -205,6 +211,11 @@ for (const { name } of dirs.filter(entry => entry.isDirectory())) {
           .map(name => ({ name, transport: "stdio", command: "fixture-host-mcp" }));
         const resume = { action: "resume", nativeSessionId: sessionId };
         for (const server of hostMcp) {
+          if (name === "pi-cli") {
+            await assert.rejects(f.prepare({ ...resume, mcpServers: [server] }),
+              { code: "NOT_SUPPORTED", details: { code: "TUI_MCP_UNSUPPORTED" } });
+            continue;
+          }
           const prepared = await f.prepare({ ...resume, mcpServers: [server] });
           assert.equal(prepared.nativeSessionId, sessionId);
           if (prepared.cleanupToken) await f.cleanup(prepared);

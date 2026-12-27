@@ -665,7 +665,7 @@
         "evidence": "pi-mono docs/rpc-commands.md 与 v0.57.1 rpc-mode.ts / agent/types.ts 实查：compact 通过原生 RPC compact（含 customInstructions）真实派发，扩展/模板/Skills 经 get_commands 动态发现并经 prompt 执行，并兼容 v0.57.1 agent_end 终态与无终态超时兜底。"
       },
       "capabilities": {
-        "mcp": true,
+        "mcp": false,
         "skills": true,
         "openTui": true,
         "openDesktop": false,
@@ -676,6 +676,7 @@
         "fileSize": true
       },
       "unsupportedReasons": {
+        "mcp": "Pi RPC 与独立终端均未实现会话 MCP 服务器装载或扩展桥接。",
         "openDesktop": "纯终端 CLI 引擎（pi --mode rpc），无独立桌面 GUI 应用入口。",
         "contextWindowOverride": "Pi RPC 启动参数与协议未暴露会话级上下文窗口覆盖选项。"
       }
