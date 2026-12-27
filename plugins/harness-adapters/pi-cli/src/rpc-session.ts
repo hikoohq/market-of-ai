@@ -437,8 +437,8 @@ export class PiRpcSession implements HarnessSession {
       const ev = asRecord(rec.assistantMessageEvent);
       if (!ev) return;
       if (ev.type === "text_delta" && typeof ev.delta === "string" && ev.delta) {
+        // Text deltas are append-only. Pi can still discard this attempt and retry.
         turn.textParts.push(ev.delta);
-        this.emit({ type: "text-delta", messageId: turn.messageId, delta: ev.delta });
       } else if (ev.type === "thinking_delta" && typeof ev.delta === "string" && ev.delta) {
         this.emit({ type: "reasoning-delta", messageId: turn.messageId, delta: ev.delta });
       } else if (ev.type === "error") {
@@ -513,8 +513,9 @@ export class PiRpcSession implements HarnessSession {
       });
       return;
     }
-    if (!turn.textParts.length && text) {
-      this.emit({ type: "text-delta", messageId: turn.messageId, delta: text });
+    if (!turn.textParts.length && text) turn.textParts.push(text);
+    for (const delta of turn.textParts) {
+      this.emit({ type: "text-delta", messageId: turn.messageId, delta });
     }
     const assistantMessage: HarnessMessage = {
       id: `${turn.messageId}:assistant`,

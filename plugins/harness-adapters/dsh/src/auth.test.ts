@@ -107,4 +107,16 @@ setTimeout(() => ${change} && require("node:fs").writeFileSync(${JSON.stringify(
     assert.deepEqual([event.flowId, event.state], [flowId, change ? "completed" : "failed"]);
     assert.equal(await readFile(creds, "utf8"), record(change ? "new" : "old"));
   }
+  await t.test("W10-35 an empty DSh token neither completes the watcher nor signs in", async () => {
+    await writeFile(entryPath, `#!/usr/bin/env node
+require("node:fs").writeFileSync(${JSON.stringify(creds)}, ${JSON.stringify(record('""'))});
+console.log("http://127.0.0.1:43210/login");
+setTimeout(() => {}, 650);
+`, { mode: 0o755 });
+    const done = new Promise<HarnessAuthEvent>(resolve => { const off = adapter.onAuthEvent(e => { off(); resolve(e); }); });
+    const { flowId } = await adapter.authStart({ installation, environment });
+    const event = await done;
+    assert.deepEqual([event.flowId, event.state, (await adapter.loginStatus({ installation, environment })).state],
+      [flowId, "failed", "logged-out"]);
+  });
 });

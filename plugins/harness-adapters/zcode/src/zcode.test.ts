@@ -39,6 +39,10 @@ test("ZCode reuses history workers, recovers from a hot exit and isolates storag
     '  if (method === "session/messages" && params.sessionId === "crash-once" && !existsSync(' + JSON.stringify(crash) + ')) {',
     '    writeFileSync(' + JSON.stringify(crash) + ', "1"); process.exit(1);',
     '  }',
+    '  if (method === "session/messages" && params.sessionId === "long") {',
+    '    const rows = Array.from({ length: 322 }, (_, i) => ({ id: "m" + (i + 1), role: "user", parts: [{ type: "text", text: "row" }] }));',
+    '    return console.log(JSON.stringify({ id, result: { messages: rows.slice(-params.limit), truncated: params.limit < rows.length } }));',
+    '  }',
     '  const rows = ["m1","m2","hidden","m3","m4"].map(id => ({ id, role: "user", synthetic: id === "hidden", parts: [{ type: "text", text: id }] }));',
     '  const result = method === "session/messages" && params.sessionId === "paged" ? { messages: rows.slice(-params.limit), truncated: params.limit < rows.length }',
     '    : method === "session/list" ? { sessions: [{ id: "existing", title: storage }] }',
@@ -91,6 +95,16 @@ test("ZCode reuses history workers, recovers from a hot exit and isolates storag
           [["m3", "m4"], true, ["m1", "m2"], false]);
       }
     } finally { await session.close(); }
+  });
+
+  await t.test("W10-36 ZCode reaches the first two rows of 322 with small pages", async sub => {
+    const adapter = new ZcodeAdapter();
+    sub.after(() => adapter.dispose());
+    const read = (beforeId: string) => adapter.readHistory({ ...options("account-a"), nativeSessionId: "long", limit: 2, beforeId });
+    const page = await read("m5");
+    assert.deepEqual([page.messages.map(m => m.id), page.truncated], [["m3", "m4"], true]);
+    const first = await read(page.oldestId!);
+    assert.deepEqual([first.messages.map(m => m.id), first.truncated], [["m1", "m2"], false]);
   });
 });
 

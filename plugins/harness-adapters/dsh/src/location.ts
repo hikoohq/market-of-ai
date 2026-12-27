@@ -179,8 +179,11 @@ export async function readDshCredentials(path: string): Promise<Record<string, u
     const entries = records || refs
       ? [...Object.entries(asRecord(records) ?? {}), ...Object.entries(asRecord(refs) ?? {}).map(([key, val]) => ["ref:" + key, val])]
       : Object.entries(legacy);
-    return Object.fromEntries(entries.filter(([, value]) =>
-      typeof value === "string" ? value.trim() : value && typeof value === "object" && Object.keys(value).length));
+    return Object.fromEntries(entries.filter(([, value]) => {
+      const token = asRecord(value)?.token;
+      if (typeof token === "string" && !token.trim()) return false;
+      return typeof value === "string" ? value.trim() : value && typeof value === "object" && Object.keys(value).length;
+    }));
   } catch {
     return {};
   }

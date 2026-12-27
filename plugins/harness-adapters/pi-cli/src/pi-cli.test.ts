@@ -122,8 +122,12 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   t.after(() => session.close());
   assert.equal((await session.invokeCommand!("compact")).text, "Compacted");
   assert.equal((await session.send("/retry")).text, "Retried");
+  const deltas: { messageId: string; delta: string }[] = [];
+  const off = session.onEvent(event => { if (event.type === "text-delta") deltas.push(event); });
   const recovered = await session.send("/recover");
+  off();
   assert.deepEqual([recovered.complete, recovered.text, recovered.error], [true, "Retried", undefined]);
+  assert.equal(deltas.filter(e => e.messageId === recovered.messageId).map(e => e.delta).join(""), recovered.text);
   assert.equal((await session.send("/exhaust")).error, "503");
   assert.equal((await session.send("/reject")).error, "Legacy rejection");
 
