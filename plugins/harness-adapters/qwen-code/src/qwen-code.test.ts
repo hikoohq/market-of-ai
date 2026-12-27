@@ -38,7 +38,9 @@ const { peer, on, replay, prompt } = await serveAcp(${JSON.stringify(import.meta
 if (!process.argv.includes("--acp")) process.exit(2);
 const mode = (value) => configOption("mode", value, ["default", "plan", "auto", "yolo"], "mode"), calls = [];
 const model = "qwen3-coder-plus";
-on("new", () => ({ sessionId: "fresh", ...configOption("model", model, [model]) }));
+on("new", () => process.argv.includes("same")
+  ? { sessionId: "providers", ...configOption("model", "same(openai)", ["same(openai)", "same(anthropic)"]) }
+  : { sessionId: "fresh", ...configOption("model", model, [model]) });
 on("load", ({ sessionId }) => { replay(sessionId, "pong from qwen"); return mode("default"); });
 on("set_config_option", ({ value }) => { calls.push(value); return mode(value); });
 prompt(async sessionId => {
@@ -336,4 +338,14 @@ test("Qwen projects gateway flags, authorizes MCP once, and replays with the eff
     try { assert.deepEqual(JSON.parse((await resumed.send("hi")).text ?? ""), [nativeMode]); }
     finally { await resumed.close(); }
   }
+});
+
+test("Qwen opens the selected native provider for equal model IDs", async t => {
+  const cwd = await temporary(t), entryPath = await fakeCli(cwd);
+  await json(join(cwd, "settings.json"), { ...security("anthropic"),
+    modelProviders: { openai: [{ id: "same" }], anthropic: [{ id: "same" }] } });
+  const session = await createQwenCodeAdapter().openSession({ entryPath, cwd, action: "new", model: "same",
+    environment: { env: { QWEN_HOME: cwd } } });
+  t.after(() => session.close());
+  assert.deepEqual(JSON.parse((await session.send("ping")).text!), ["same(anthropic)"]);
 });
