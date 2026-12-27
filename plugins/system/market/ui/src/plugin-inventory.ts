@@ -85,7 +85,28 @@ export interface PluginVerifyResult {
   digestStatus: "skipped" | "pending-download" | "matched" | "mismatch" | "unreadable";
   actualSha256?: string;
   digestError?: string;
+  requiresMarket?: boolean;
+  reason?: string;
   reasons: string[];
+}
+
+export function isOfflineVerifyInstallable(result: PluginVerifyResult | null | undefined): boolean {
+  return Boolean(result?.ok && !result.requiresMarket && result.signature);
+}
+
+export function isRequiresMarketError(failure: unknown): boolean {
+  if (!failure || typeof failure !== "object") return false;
+  const rec = failure as {
+    details?: { requiresMarket?: unknown };
+    data?: { details?: { requiresMarket?: unknown }; requiresMarket?: unknown };
+    cause?: { details?: { requiresMarket?: unknown } };
+  };
+  return Boolean(
+    rec.details?.requiresMarket === true ||
+      rec.data?.details?.requiresMarket === true ||
+      rec.data?.requiresMarket === true ||
+      rec.cause?.details?.requiresMarket === true,
+  );
 }
 
 export interface ShellToolEntry {
@@ -353,10 +374,14 @@ export function mergeDiscoverCatalog(
     }
 
     let localStatus = item.local_status;
-    if (matchedPlugin && matchedPlugin.source !== "available") {
-      const hasNewerOnline =
-        matchedPlugin.activeVersion && compareVersion(item.version, matchedPlugin.activeVersion) > 0;
-      localStatus = hasNewerOnline ? "updatable" : "installed";
+    if (matchedPlugin) {
+      if (matchedPlugin.source === "available") {
+        localStatus = undefined;
+      } else {
+        const hasNewerOnline =
+          matchedPlugin.activeVersion && compareVersion(item.version, matchedPlugin.activeVersion) > 0;
+        localStatus = hasNewerOnline ? "updatable" : "installed";
+      }
     }
 
     rows.push({

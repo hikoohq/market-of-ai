@@ -9,7 +9,11 @@ import {
   useUiLocale,
 } from "@hikoo-core/ai-weaver-ui/react";
 import { errorText } from "../identity-model.js";
-import type { PluginVerifyResult } from "../plugin-inventory.js";
+import {
+  isOfflineVerifyInstallable,
+  isRequiresMarketError,
+  type PluginVerifyResult,
+} from "../plugin-inventory.js";
 import { PluginVerifyCard } from "./PluginVerifyCard.js";
 
 export interface OfflinePluginInstallDrawerProps {
@@ -18,6 +22,7 @@ export interface OfflinePluginInstallDrawerProps {
   onClose: () => void;
   onInstalled: (pluginId?: string) => Promise<void> | void;
   onRequestTrustPublisher: (pluginId: string) => void;
+  onOpenMarket?: (pluginId?: string) => void;
 }
 
 type SignatureMode = "sibling" | "file" | "inline";
@@ -28,6 +33,7 @@ export function OfflinePluginInstallDrawer({
   onClose,
   onInstalled,
   onRequestTrustPublisher,
+  onOpenMarket,
 }: OfflinePluginInstallDrawerProps) {
   const bridge = useUiBridge();
   const toast = usePaperToast();
@@ -36,11 +42,11 @@ export function OfflinePluginInstallDrawer({
   const [sigMode, setSigMode] = useState<SignatureMode>("sibling");
   const [signaturePath, setSignaturePath] = useState("");
   const [signatureJson, setSignatureJson] = useState("");
-  const [allowAdapter, setAllowAdapter] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [verifyResult, setVerifyResult] = useState<PluginVerifyResult | null>(null);
   const [formError, setFormError] = useState("");
+  const [marketRequiredPluginId, setMarketRequiredPluginId] = useState<string | null>(null);
   const lastReverifyRef = useRef(reverifyToken);
   const verifySeqRef = useRef(0);
   const inputSnapshot = JSON.stringify([source.trim(), sigMode, signaturePath.trim(), signatureJson.trim()]);
@@ -54,7 +60,7 @@ export function OfflinePluginInstallDrawer({
     setVerifying(false);
     setVerifyResult(null);
     setFormError("");
-    setAllowAdapter(false);
+    setMarketRequiredPluginId(null);
   }, []);
 
   const runVerify = useCallback(async () => {
@@ -86,6 +92,7 @@ export function OfflinePluginInstallDrawer({
     const expectedSnapshot = inputSnapshotRef.current;
     setVerifying(true);
     setFormError("");
+    setMarketRequiredPluginId(null);
     try {
       const next = await bridge.invoke<PluginVerifyResult>("throne.plugins.verify", params);
       if (seq !== verifySeqRef.current || expectedSnapshot !== inputSnapshotRef.current) return;
@@ -137,14 +144,14 @@ export function OfflinePluginInstallDrawer({
   }
 
   async function handleInstall() {
-    if (!bridge || busy || !verifyResult?.ok || !verifyResult.signature) return;
+    if (!bridge || busy || !isOfflineVerifyInstallable(verifyResult) || !verifyResult?.signature) return;
     setInstalling(true);
     setFormError("");
+    setMarketRequiredPluginId(null);
     try {
       await bridge.invoke("throne.plugins.install", {
         source: source.trim(),
         signature: verifyResult.signature,
-        ...(allowAdapter ? { allowAdapter: true } : {}),
       });
       const installedPluginId = verifyResult.signature.pluginId;
       toast.push({
@@ -158,17 +165,26 @@ export function OfflinePluginInstallDrawer({
       setSignaturePath("");
       setSignatureJson("");
       setVerifyResult(null);
-      setAllowAdapter(false);
+      setMarketRequiredPluginId(null);
       await onInstalled(installedPluginId);
       onClose();
     } catch (failure) {
-      setFormError(errorText(failure));
+      if (isRequiresMarketError(failure)) {
+        setMarketRequiredPluginId(verifyResult.signature.pluginId);
+        setFormError(
+          en
+            ? "This plugin requires Market-approved isolation and cannot be installed offline. Open Discover to install it."
+            : "该插件需在市场批准的隔离策略下运行，不支持离线安装；请前往在线「发现」市场安装。",
+        );
+      } else {
+        setFormError(errorText(failure));
+      }
     } finally {
       setInstalling(false);
     }
   }
 
-  const canInstall = Boolean(verifyResult?.ok && verifyResult.signature && !busy && bridge);
+  const canInstall = Boolean(isOfflineVerifyInstallable(verifyResult) && !busy && bridge);
 
   return (
     <Drawer
@@ -209,8 +225,8 @@ export function OfflinePluginInstallDrawer({
       <div className="market-drawer-stack">
         <p className="market-field-note">
           {en
-            ? "Import a signed .tar.gz plugin archive from local disk or an HTTPS release URL. Every archive is verified against a trusted Ed25519 key before extraction."
-            : "支持导入本地 .tar.gz 签名归档包或 HTTPS 发布地址。安装前将严格执行 Ed25519 验签与 SHA-256 完整性核对。"}
+            ? "Import a signed .tar.gz plugin archive from local disk or an HTTPS release URL. Every archive is verified against a trusted Ed25519 key before extraction. Community plugins and third-party adapters requiring isolation must be installed from Discover."
+            : "支持导入本地 .tar.gz 签名归档包或 HTTPS 发布地址。安装前将严格执行 Ed25519 验签与 SHA-256 完整性核对；社区插件及需隔离运行的第三方适配器请通过在线「发现」市场安装。"}
         </p>
 
         <Field
@@ -304,27 +320,30 @@ export function OfflinePluginInstallDrawer({
           </p>
         )}
 
+        {marketRequiredPluginId !== null && onOpenMarket && (
+          <div className="market-verify-trust-cta" role="status">
+            <span>
+              {en
+                ? `Install “${marketRequiredPluginId}” from Discover with its approved isolation policy.`
+                : `请前往在线「发现」市场安装「${marketRequiredPluginId}」。`}
+            </span>
+            <Button
+              size="small"
+              variant="primary"
+              data-action="offline-install-open-market"
+              onClick={() => onOpenMarket(marketRequiredPluginId)}
+            >
+              {en ? "Install from Discover →" : "前往发现市场安装 →"}
+            </Button>
+          </div>
+        )}
+
         {verifyResult && (
           <PluginVerifyCard
             result={verifyResult}
             onTrustPublisher={(pluginId) => onRequestTrustPublisher(pluginId)}
+            onOpenMarket={onOpenMarket}
           />
-        )}
-
-        {verifyResult?.ok && verifyResult.isOfficial === false && (
-          <label className="market-check">
-            <input
-              type="checkbox"
-              checked={allowAdapter}
-              disabled={busy}
-              onChange={(e) => setAllowAdapter(e.target.checked)}
-            />
-            <span>
-              {en
-                ? "Approve native Harness adapter execution if this third-party package declares kind: harness-adapter"
-                : "若该第三方签名包声明为本机 AI 引擎适配器（harness-adapter），授权允许安装"}
-            </span>
-          </label>
         )}
       </div>
     </Drawer>
