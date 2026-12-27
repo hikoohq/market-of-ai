@@ -727,9 +727,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
     if (autoSelectedKeyRef.current === targetKey) return;
     const skillDraft = mode === "skill" ? (draft as SkillPublicationDraft) : undefined;
     const hasValidSkillSelection = Boolean(
-      skillDraft?.selected?.id &&
-        Array.isArray(skillDraft.selected.files) &&
-        skillDraft.selected.files.length > 0,
+      skillDraft?.selected?.id && skillDraft.selected.files.length > 0,
     );
     const params = resolvePublicationAutoSelectParams({
       mode,
