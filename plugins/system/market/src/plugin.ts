@@ -268,6 +268,7 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
           removeBrowsers: z.boolean().optional(),
           confirmedChannels: z.array(z.strictObject({
             pluginId: z.string().min(1), accountId: z.string().min(1), label: z.string().optional(), reassignedToSecretaryId: hikooIdSchema.nullable(),
+            chatBindingsOnly: z.literal(true).optional(),
           })).optional(),
         }),
         handler: (params, caller) => lifecycleRpc(() => market.uninstall(params, caller?.marketCaller)),

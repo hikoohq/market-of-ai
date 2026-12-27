@@ -71,6 +71,7 @@ function readUnboundChannels(raw: unknown): MarketUnboundChannelAccount[] | unde
       accountId: rec.accountId,
       ...(typeof rec.label === 'string' ? { label: rec.label } : {}),
       reassignedToSecretaryId: typeof rec.reassignedToSecretaryId === 'string' ? rec.reassignedToSecretaryId : null,
+      ...(rec.chatBindingsOnly === true && { chatBindingsOnly: true }),
     });
   }
   return parsed.length ? parsed : undefined;

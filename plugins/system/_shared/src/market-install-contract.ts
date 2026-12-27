@@ -66,6 +66,8 @@ export interface MarketUnboundChannelAccount {
   accountId: string;
   label?: string;
   reassignedToSecretaryId: string | null;
+  /** Only matching chat bindings are cleared. Account ownership is unchanged. */
+  chatBindingsOnly?: true;
 }
 
 export interface MarketUninstallResult {
