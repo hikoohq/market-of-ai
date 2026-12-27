@@ -254,3 +254,46 @@ read((msg) => {
   assert.equal(result.text, "ok");
   assert.deepEqual(JSON.parse(await readFile(callsFile, "utf8")), [true, null]);
 });
+
+test("W5-32 Codex pairs large out-of-order results across pages and truncates UTF-8 safely", async t => {
+  const root = await temporary(t), dir = join(root, "sessions");
+  await mkdir(dir);
+  const items = [
+    { type: "message", role: "user", content: [{ text: "start" }] },
+    { type: "function_call", call_id: "a" }, { type: "custom_tool_call", call_id: "b" },
+    { type: "message", role: "assistant", content: [{ text: "newer" }] },
+    { type: "custom_tool_call_output", call_id: "b", output: "第二".repeat(200_000) },
+    { type: "function_call_output", call_id: "a", output: "第一".repeat(200_000) },
+  ];
+  await writeFile(join(dir, "rollout-test-big.jsonl"), items.map(payload =>
+    JSON.stringify({ type: "response_item", payload })).join("\r\n"));
+  const last = await readCodexRollout(root, "big", { limit: 1 });
+  const older = await readCodexRollout(root, "big", { limit: 2, beforeId: last.oldestId });
+  const first = await readCodexRollout(root, "big", { limit: 1, beforeId: older.oldestId });
+  assert.equal(new Set([...first.messages, ...older.messages, ...last.messages].map(m => m.id)).size, 4);
+  assert.deepEqual(first.messages[0].parts, [{ type: "text", text: "start" }]);
+  for (const [index, message] of older.messages.entries()) {
+    const tool = message.parts[0];
+    assert.ok(tool.type === "tool");
+    assert.deepEqual([tool.callId, tool.status], [index ? "b" : "a", "completed"]);
+    assert.match(tool.output!, index ? /^第二.*\n\[已截断 / : /^第一.*\n\[已截断 /);
+    assert.ok(!tool.output!.includes("�") && Buffer.byteLength(tool.output!) <= 16 * 1024);
+  }
+});
+
+test("W5-32 Codex distinguishes a capped search from real EOF with an unfinished call", async t => {
+  const root = await temporary(t), dir = join(root, "sessions");
+  await mkdir(dir);
+  const row = (payload: unknown) => JSON.stringify({ type: "response_item", payload }) + "\n";
+  const call = row({ type: "function_call", call_id: "waiting" });
+  const beforeId = "rollout-" + Buffer.byteLength(call);
+  for (const capped of [false, true]) {
+    const output = capped ? row({ type: "function_call_output", call_id: "waiting", output: "x".repeat(8 * 1024 * 1024) }) : "";
+    await writeFile(join(dir, "rollout-test-" + capped + ".jsonl"), call + row({ type: "function_call", call_id: "other" }) + output);
+    const part = (await readCodexRollout(root, String(capped), { beforeId, limit: 1 })).messages[0].parts[0];
+    assert.ok(part.type === "tool");
+    assert.equal(part.status, "running");
+    if (capped) assert.match(part.output!, /读取已截断，结果未知/);
+    else assert.equal(part.output, undefined);
+  }
+});

@@ -1,8 +1,8 @@
-import { lstat, open, readdir, stat } from "node:fs/promises";
+import { lstat, open, readdir, stat, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import type { HarnessEnvironmentSpec, HarnessHistoryOptions, HarnessHistoryResult, HarnessListNativeSessionsOptions, HarnessMessage, HarnessMessagePart } from "@hikoo-core/ai-law-contracts";
-import { isPathWithin, readJsonlWindow } from "@hikoo-core/ai-tide-core";
+import { isPathWithin, limitToolFields, readJsonlWindow } from "@hikoo-core/ai-tide-core";
 import { checkNativeSessionId, pageHistory } from "@hikoo-core/ai-tide-core/adapter";
 
 import { readCodexTurnModels } from "./turn-models.js";
@@ -130,7 +130,18 @@ export function codexRolloutOffset(id?: string): number | undefined {
   return Number.isSafeInteger(offset) ? offset : undefined;
 }
 
-function rolloutMessages(lines: { offset: number; text: string }[], beforeOffset = Infinity) {
+function applyToolResult(item: Record<string, unknown>, pending: Map<string, ToolPart>) {
+  if (item.type !== "function_call_output" && item.type !== "custom_tool_call_output") return false;
+  const id = string(item.call_id) ?? "";
+  const tool = pending.get(id);
+  if (tool) {
+    Object.assign(tool, limitToolFields({ ...tool, status: "completed", output: display(item.output) }));
+    pending.delete(id);
+  }
+  return true;
+}
+
+function rolloutMessages(lines: { offset: number; text: string }[]) {
   const messages: HarnessMessage[] = [];
   const tools = new Map<string, ToolPart>();
   for (const { offset, text: line } of lines) {
@@ -138,12 +149,7 @@ function rolloutMessages(lines: { offset: number; text: string }[], beforeOffset
     if (row?.type !== "response_item") continue;
     const item = record(row.payload);
     if (!item) continue;
-    if (item.type === "function_call_output" || item.type === "custom_tool_call_output") {
-      const tool = tools.get(string(item.call_id) ?? "");
-      if (tool) { tool.status = "completed"; tool.output = display(item.output); }
-      continue;
-    }
-    if (offset >= beforeOffset) continue;
+    if (applyToolResult(item, tools)) continue;
     const id = string(item.id) ?? `rollout-${offset}`, createdAt = string(row.timestamp);
     if (item.type === "message" && (item.role === "user" || item.role === "assistant")) {
       const parts = textParts(item.content);
@@ -154,12 +160,29 @@ function rolloutMessages(lines: { offset: number; text: string }[], beforeOffset
     } else {
       const tool = codexTool(item);
       if (tool) {
-        if (tool.callId) tools.set(tool.callId, tool);
+        if (tool.callId && (item.type === "function_call" || item.type === "custom_tool_call")) tools.set(tool.callId, tool);
         messages.push({ id, createdAt, role: "assistant", parts: [tool] });
       }
     }
   }
-  return messages;
+  return { messages, tools };
+}
+
+// Only look beyond the cursor for calls on the returned page, never for newer messages.
+async function completeToolPage(fd: FileHandle, start: number, size: number, page: HarnessHistoryResult, tools: Map<string, ToolPart>) {
+  const pending = new Map<string, ToolPart>();
+  for (const message of page.messages) for (const part of message.parts) {
+    if (part.type === "tool" && part.callId && tools.get(part.callId) === part) pending.set(part.callId, part);
+  }
+  if (!pending.size) return;
+  const end = Math.min(size, start + 8 * 1024 * 1024);
+  for await (const line of fd.readLines({ autoClose: false, start, end: end - 1 })) {
+    const row = parse(line);
+    const item = row?.type === "response_item" && record(row.payload);
+    if (item) applyToolResult(item, pending);
+    if (!pending.size) return;
+  }
+  if (end < size) for (const tool of pending.values()) tool.output = "读取已截断，结果未知";
 }
 
 export async function findCodexRolloutFile(home: string, nativeSessionId: string): Promise<string | null> {
@@ -209,19 +232,19 @@ export async function readCodexRollout(home: string, nativeSessionId: string, op
   let latest: HarnessHistoryResult | undefined;
   try {
     const { size } = await fd.stat();
-    const lookaheadBytes = 1024 * 1024;
-    // A call before the cursor may finish after it. Keep its result without paging newer messages twice.
-    const later = beforeOffset !== undefined && beforeOffset < size
-      ? (await readJsonlWindow(fd, Math.min(size, beforeOffset + lookaheadBytes), lookaheadBytes)).lines
-        .filter(({ offset }) => offset >= beforeOffset)
-      : [];
     for (let end = Math.min(beforeOffset ?? size, size); end > 0;) {
       const { lines, previousEnd } = await readJsonlWindow(fd, end, 8 * 1024 * 1024);
-      const messages = rolloutMessages(lines.concat(later), beforeOffset).map(message => withObservedModel(message, models.items));
+      const { messages: batch, tools } = rolloutMessages(lines);
+      const messages = batch.map(message => withObservedModel(message, models.items));
       const cursor = beforeId === undefined ? messages.length : messages.findIndex(({ id }) => id === beforeId);
       if (cursor >= 0) {
         beforeId = undefined;
-        if (cursor > 0) return pageHistory(messages.slice(0, cursor), { limit }, previousEnd > 0);
+        if (cursor > 0) {
+          const page = pageHistory(messages.slice(0, cursor), { limit }, previousEnd > 0);
+          if (beforeOffset !== undefined && beforeOffset < size && tools.size)
+            await completeToolPage(fd, beforeOffset, size, page, tools);
+          return page;
+        }
       } else if (!latest && messages.length) {
         latest = pageHistory(messages, { limit }, previousEnd > 0);
       }
