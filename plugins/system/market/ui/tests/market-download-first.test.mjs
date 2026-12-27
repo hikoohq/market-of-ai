@@ -17,6 +17,12 @@ const bundle = await build({
       'import { MarketCatalogList } from "./src/components/MarketCatalogList.tsx";',
       'import { MarketInstallPanel } from "./src/components/MarketInstallPanel.tsx";',
       'import { MarketBrowsePanel } from "./src/components/MarketBrowsePanel.tsx";',
+      'export {',
+      '  describeSecretaryUninstallPreview,',
+      '  normalizeConfirmedChannels,',
+      '  parseSecretaryChannelConfirmationDetails,',
+      '  parseSecretaryIdentityInUseDetails,',
+      '} from "./src/secretary-uninstall-preview.ts";',
       'export const capturedSharedProps = [];',
       'function makeBridge(invokeImpl) {',
       '  return {',
@@ -80,7 +86,17 @@ const bundle = await build({
   define: { "process.env.NODE_ENV": '"production"' },
 });
 
-const { renderAdopted, renderCatalogList, renderInstallPanel, renderBrowsePanel, renderNode } = await import(
+const {
+  renderAdopted,
+  renderCatalogList,
+  renderInstallPanel,
+  renderBrowsePanel,
+  renderNode,
+  describeSecretaryUninstallPreview,
+  normalizeConfirmedChannels,
+  parseSecretaryChannelConfirmationDetails,
+  parseSecretaryIdentityInUseDetails,
+} = await import(
   "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64")
 );
 
@@ -421,6 +437,85 @@ test("MarketBrowsePanel keeps active decoupled from list loading and returns a r
     await readbackPromise;
     assert.equal(notifiedParent, 1);
     assert.deepEqual(listCalls, [{ refresh: false }]);
+  } finally {
+    delete globalThis.__capturedSharedInstallProps;
+  }
+});
+
+test("secretary uninstall preview helpers parse identity-in-use and channel handover plans and guard unconfirmed uninstall", async () => {
+  const inUse = parseSecretaryIdentityInUseDetails({
+    code: "FAILED_PRECONDITION",
+    details: {
+      code: "SECRETARY_IDENTITY_IN_USE",
+      identityId: "neko",
+      secretaries: [
+        { id: "sec-a", name: "大秘书", match: "primary" },
+        { id: "sec-b", name: "副秘书", match: "both" },
+      ],
+    },
+  });
+  assert.deepEqual(inUse, {
+    identityId: "neko",
+    secretaries: [
+      { id: "sec-a", name: "大秘书", match: "primary" },
+      { id: "sec-b", name: "副秘书", match: "both" },
+    ],
+  });
+
+  const preview = parseSecretaryChannelConfirmationDetails({
+    code: "FAILED_PRECONDITION",
+    details: {
+      code: "SECRETARY_CHANNEL_CONFIRMATION_REQUIRED",
+      takeoverSecretary: { id: "chief", name: "秘书长" },
+      affectedChannels: [
+        { pluginId: "hikoo.channel-telegram", accountId: "bot-1", label: "主群 Bot", reassignedToSecretaryId: "chief" },
+        { pluginId: "hikoo.channel-lark", accountId: "lark-2", reassignedToSecretaryId: null },
+      ],
+    },
+  });
+  assert.ok(preview);
+  assert.deepEqual(normalizeConfirmedChannels(preview.affectedChannels), [
+    { pluginId: "hikoo.channel-telegram", accountId: "bot-1", reassignedToSecretaryId: "chief" },
+    { pluginId: "hikoo.channel-lark", accountId: "lark-2", reassignedToSecretaryId: null },
+  ]);
+  const zhCopy = describeSecretaryUninstallPreview(preview, "普通秘书", false);
+  assert.equal(zhCopy.hasAffected, true);
+  assert.equal(zhCopy.hasReassigned, true);
+  assert.match(zhCopy.accountLines[0], /主群 Bot.*秘书长/);
+  assert.match(zhCopy.accountLines[1], /仅清理会话级绑定/);
+
+  const unbindCopy = describeSecretaryUninstallPreview(
+    { takeoverSecretary: null, affectedChannels: [{ pluginId: "hikoo.channel-telegram", accountId: "bot-1", reassignedToSecretaryId: null }] },
+    "唯一秘书",
+    true,
+  );
+  assert.equal(unbindCopy.hasReassigned, false);
+  assert.match(unbindCopy.summaryText, /unbound/i);
+
+  const captured = [];
+  globalThis.__capturedSharedInstallProps = captured;
+  const calls = [];
+  try {
+    renderInstallPanel({
+      pin: { id: "secretary-templates/assistant", version: "1.0.0", commit: "a".repeat(40) },
+      subjectMeta: { id: "secretary-templates/assistant", name: "普通秘书", type: "secretary_template" },
+      versions: [],
+      active: true,
+      onSelect: () => {},
+      onCancel: () => {},
+      onInstalled: () => {},
+      onBusy: () => {},
+    }, async (method, payload) => {
+      calls.push({ method, payload });
+      if (method === "market.secretaries.previewDelete") return preview;
+      return undefined;
+    });
+    const shared = captured.at(-1);
+    await assert.rejects(
+      () => shared.onUninstallLocal({ kind: "secretary", id: "sec-bound" }),
+      (err) => err?.details?.code === "SECRETARY_CHANNEL_CONFIRMATION_REQUIRED",
+    );
+    assert.deepEqual(calls, [{ method: "market.secretaries.previewDelete", payload: { id: "sec-bound" } }]);
   } finally {
     delete globalThis.__capturedSharedInstallProps;
   }

@@ -6,6 +6,13 @@ import {
   ListDetailLayout,
   SearchInput,
   StatusBadge,
+  usePaperToast,
+  useUiBridge,
+  useUiLocale,
+  useViewportTier,
+  type ListDetailMode,
+} from "@hikoo-core/ai-weaver-ui/react";
+import {
   describeSecretaryUninstallPreview,
   formatSecretaryIdentityMatchLabel,
   isNotFoundMarketError,
@@ -13,14 +20,9 @@ import {
   parseSecretaryChannelConfirmationDetails,
   parseSecretaryDeletePreview,
   parseSecretaryIdentityInUseDetails,
-  usePaperToast,
-  useUiBridge,
-  useUiLocale,
-  useViewportTier,
-  type ListDetailMode,
   type MarketSecretaryDeletePreview,
   type MarketSecretaryIdentityInUseDetails,
-} from "@hikoo-core/ai-weaver-ui/react";
+} from "../secretary-uninstall-preview.js";
 import {
   assessmentSubjectType,
   type MarketAdoptedCopy,

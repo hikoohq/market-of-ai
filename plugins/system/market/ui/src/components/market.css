@@ -1496,3 +1496,54 @@
 :root[data-sp-reduced-motion="true"] .market-relation-chip:active {
   transform: none;
 }
+
+.market-uninstall-preview {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--sp-tone-waiting-border, var(--sp-line-strong));
+  border-radius: var(--sp-radius-m, 6px);
+  background: var(--sp-tone-waiting-soft, var(--sp-paper-raised));
+  color: var(--sp-ink);
+  font-size: var(--sp-text-data-small);
+  line-height: 1.5;
+  text-align: left;
+  min-width: 0;
+}
+.market-uninstall-preview.is-error {
+  border-color: var(--sp-tone-error-border, var(--sp-line-strong));
+  background: var(--sp-tone-error-soft, var(--sp-paper-raised));
+}
+.market-uninstall-preview-note {
+  display: block;
+  color: var(--sp-ink-2);
+}
+.market-uninstall-preview-stale {
+  display: block;
+  color: var(--sp-tone-waiting-ink, var(--sp-ink));
+  font-weight: 600;
+}
+.market-uninstall-preview-list {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.market-uninstall-preview-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 5px 8px;
+  border-radius: var(--sp-radius-s, 4px);
+  border: 1px solid var(--sp-line);
+  background: var(--sp-paper);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.market-uninstall-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
