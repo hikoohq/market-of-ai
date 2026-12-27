@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { isValidHikooId } from "@hikoo-core/ai-law-contracts";
 import { slugifyHikooId, validateHikooIdInput } from "@hikoo-core/ai-weaver-ui";
 import { MARKET_PUBLICATION_SLUG_OPTS } from "../src/market-model.ts";
+import { resolvePublicationAutoSelectParams } from "../src/market-validation.ts";
 
 test("publication slug validation enforces 3–64 characters and rejects a trailing hyphen", () => {
   for (const [slug, expected] of [
@@ -27,4 +28,35 @@ test("Chinese and short publication names produce deterministic legal slugs", ()
     assert.equal(validateHikooIdInput(slug, MARKET_PUBLICATION_SLUG_OPTS).code, "ok", name);
     assert.equal(slugifyHikooId(name, MARKET_PUBLICATION_SLUG_OPTS), slug, name);
   }
+});
+
+test("M-09: reopening same skill localId preserves saved draft while explicit dir or new localId reselects", () => {
+  assert.equal(
+    resolvePublicationAutoSelectParams({
+      mode: "skill",
+      draftLocalId: "skill-a",
+      hasValidSkillSelection: true,
+      initialLocalId: "skill-a",
+    }),
+    null,
+  );
+  assert.deepEqual(
+    resolvePublicationAutoSelectParams({
+      mode: "skill",
+      draftLocalId: "skill-a",
+      hasValidSkillSelection: true,
+      initialLocalId: "skill-a",
+      initialSkillDir: "/tmp/reselected-skill",
+    }),
+    { directory: "/tmp/reselected-skill" },
+  );
+  assert.deepEqual(
+    resolvePublicationAutoSelectParams({
+      mode: "skill",
+      draftLocalId: "skill-a",
+      hasValidSkillSelection: true,
+      initialLocalId: "skill-b",
+    }),
+    { localId: "skill-b" },
+  );
 });
