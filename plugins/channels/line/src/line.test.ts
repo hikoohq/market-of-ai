@@ -41,8 +41,8 @@ async function fixture(t: TestContext, webhookPort = 0) {
   const downloads: string[] = [], pushes: { type: string; text?: string; originalContentUrl?: string; previewImageUrl?: string }[] = [];
   const vault = new Map<unknown, unknown>();
   const remote: {
-    endpoint?: string; active?: boolean;
-    probe?: { success: boolean; statusCode?: number; reason?: string };
+    endpoint?: string; active?: boolean; botAvailable?: boolean;
+    probe?: { success: boolean; statusCode?: number; reason?: string } | null;
   } = {};
   t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
     if (url.pathname.endsWith("/content")) {
@@ -60,6 +60,7 @@ async function fixture(t: TestContext, webhookPort = 0) {
       return Response.json({ sentMessages: messages.map((_: unknown, index: number) => ({ id: "out-" + (start + index) })) });
     }
     if (url.pathname.endsWith("/reply")) replies.push(JSON.parse(String(init.body)).replyToken);
+    if (url.pathname.endsWith("/info") && remote.botAvailable) return Response.json({ userId, displayName: "LINE Tester" });
     if (url.pathname.endsWith("/info")) return Response.json({ message: `${accessToken} ${channelSecret} ${accessToken}` }, { status: 401 });
     if (url.pathname.endsWith("/webhook/endpoint")) {
       if (init?.method === "PUT") {
@@ -68,7 +69,8 @@ async function fixture(t: TestContext, webhookPort = 0) {
       }
       return Response.json({ endpoint: remote.endpoint, active: remote.active });
     }
-    if (url.pathname.endsWith("/webhook/test")) return Response.json(remote.probe ?? { success: true, statusCode: 200 });
+    if (url.pathname.endsWith("/webhook/test")) return remote.probe === null ? Response.json({}, { status: 400 })
+      : Response.json(remote.probe ?? { success: true, statusCode: 200 });
     return Response.json({ displayName: "LINE Tester" });
   });
   const host: PluginContext["host"] = {
@@ -192,6 +194,27 @@ test("Webhook sync writes LINE's endpoint, probes it, and only then reports conn
   const snapshot = await f.snapshot();
   assert.equal(snapshot.state, "connected");
   assert.equal(snapshot.fields.find(row => row.key === "webhookPublicUrl")?.value, endpoint);
+});
+
+test("W16-M27 LINE distinguishes API success from a dropped tunnel and recovers after a new probe", async t => {
+  const f = await fixture(t);
+  await until(f.listening);
+  f.remote.botAvailable = true;
+  await f.call("channel.auth.action", { action: "webhookSync", params: { endpoint: "https://tunnel.example.test/webhook/line" } });
+  assert.equal((await f.snapshot()).state, "connected");
+  const check = () => f.call<{ ok: boolean; verified: boolean }>("channel.auth.action", { action: "test" });
+  f.remote.probe = { success: false, statusCode: 502 };
+  const result = await check(), snapshot = await f.snapshot();
+  assert.deepEqual([result.ok, result.verified, snapshot.state], [true, false, "connecting"]);
+  assert.match(snapshot.lastError ?? "", /重试/);
+  f.remote.probe = { success: true };
+  assert.deepEqual([(await check()).verified, (await f.snapshot()).state], [true, "connected"]);
+  f.remote.probe = null;
+  await assert.rejects(f.call("channel.auth.action", { action: "webhookSync" }), /探测未通过/);
+  assert.equal((await f.snapshot()).state, "connecting");
+  f.remote.probe = { success: true };
+  f.remote.active = false;
+  assert.equal((await check()).verified, false);
 });
 
 test("a failed LINE probe keeps the channel off connected and explains why", async (t) => {

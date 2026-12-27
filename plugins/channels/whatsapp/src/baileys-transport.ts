@@ -317,7 +317,7 @@ export class BaileysTransport implements WhatsAppTransport {
       for (const message of messages) incoming = incoming.then(() => forward(message)).catch(() => undefined);
     });
 
-    const send = async (jid: string, content: AnyMessageContent, replyTo?: string, options?: WhatsAppSendOptions, requireAck = false) => {
+    const send = async (jid: string, content: AnyMessageContent, replyTo?: string, options?: WhatsAppSendOptions) => {
       const active = options ? AbortSignal.any([signal, options.signal]) : signal;
       active.throwIfAborted();
       const messageId = generateMessageIDV2(socket.user?.id);
@@ -329,9 +329,10 @@ export class BaileysTransport implements WhatsAppTransport {
           ...content, ...(replyTo ? { contextInfo: { stanzaId: replyTo, participant: jid } } : {}),
         }, { messageId, mediaUploadTimeoutMs: 60_000 }).then(result => {
           if (!result?.key.id) throw unavailable("WhatsApp 未返回发送回执。");
-          if (pendingAcks.has(messageId)) timer = setTimeout(() => settleAck(messageId, requireAck
-            ? unavailable("WhatsApp 未确认附件送达。", { deliveryUncertain: true }) : undefined), ACK_TIMEOUT_MS);
-          return result.key.id;
+          const externalMessageId = result.key.id;
+          if (pendingAcks.has(messageId)) timer = setTimeout(() => settleAck(messageId,
+            unavailable("WhatsApp 未确认消息送达。", { deliveryUncertain: true, externalMessageId })), ACK_TIMEOUT_MS);
+          return externalMessageId;
         });
         const [id] = await abortable(Promise.all([sent, ack]), active);
         return id;
@@ -356,7 +357,7 @@ export class BaileysTransport implements WhatsAppTransport {
         const content: AnyMessageContent = rasterAttachment(attachment, data) ? { image: data, mimetype, caption }
           : attachment.kind === "audio" && mimetype.startsWith("audio/") ? { audio: data, mimetype, ptt: false }
           : { document: data, mimetype, fileName: sanitizeFilename(attachment.filename, mimetype), caption };
-        return send(jid, content, replyTo, options, true);
+        return send(jid, content, replyTo, options);
       },
       async logout() {
         if (state.creds.registered || state.creds.account) await socket.logout();

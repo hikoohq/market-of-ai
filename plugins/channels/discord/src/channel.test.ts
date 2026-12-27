@@ -8,6 +8,30 @@ const secrets = { botToken: token, allowedGuilds: "101", allowedChannels: "201",
 const bot = "399", dm = "202", thread = "203";
 const blobs = [Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from("OggS audio"), Buffer.from("%PDF- file")];
 
+test("W16-M24 Discord rediscovers the gateway and identifies after three failed resume connections", async t => {
+  let identifies = 0;
+  const f: Awaited<ReturnType<typeof mockChannel>> = await mockChannel(t, {
+    http: () => ({ body: { url: f.gatewayUrl } }),
+    connect(socket) {
+      if (f.upgrades.at(-1)?.pathname === "/stale") return socket.terminate();
+      frame(socket, { op: 10, d: { heartbeat_interval: 30_000 } });
+      socket.on("message", raw => {
+        if (JSON.parse(raw.toString()).op !== 2) return;
+        frame(socket, { op: 0, t: "READY", s: 1, d: { user: { id: bot }, session_id: "old",
+          resume_gateway_url: new URL("/stale", f.gatewayUrl).href } });
+        identifies++;
+      });
+    },
+  });
+  await f.activate(createDiscordPlugin({ apiBaseUrl: f.apiBaseUrl, gatewayUrl: f.gatewayUrl, reconnectMs: 10 }), secrets);
+  await f.call("channel.auth.action", { action: "test" });
+  frame(f.current(), { op: 7 });
+  await until(() => identifies === 2 || f.upgrades.filter(url => url.pathname === "/stale").length > 3);
+  assert.equal(identifies, 2);
+  assert.equal(f.upgrades.filter(url => url.pathname === "/stale").length, 3);
+  assert.equal(f.requests.filter(row => row.url.pathname.endsWith("/gateway/bot")).length, 2);
+});
+
 test("Discord Gateway identifies, heartbeats and resumes, routes bound DM and Thread, and sends quoted multipart approvals", async t => {
   let missHeartbeat = false, messageCount = 0, rateLimitAt = 0;
   const states: number[] = [], resumes: object[] = [];
