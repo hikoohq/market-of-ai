@@ -91,7 +91,7 @@ function ReleaseNotice({
   );
 }
 
-function resolveCardStatus(
+export function resolveCardStatus(
   item: CatalogItemWithUpstream,
   en: boolean,
 ): { tone: "ok" | "waiting" | "error" | "info" | "idle"; label: string } | undefined {
@@ -102,6 +102,17 @@ function resolveCardStatus(
     return { tone: "waiting", label: en ? "Update available" : "可更新" };
   }
   if (item.local_status === "installed") {
+    const slug = item.id.includes("/") ? item.id.slice(item.id.indexOf("/") + 1) : item.id;
+    const copyIds = item.local_copy_ids ?? [];
+    if (copyIds.length > 0 && !copyIds.includes(slug)) {
+      return {
+        tone: "info",
+        label:
+          copyIds.length === 1
+            ? en ? `Copy: ${copyIds[0]}` : `已装副本：${copyIds[0]}`
+            : en ? `Copies (${copyIds.length})` : `已装副本 (${copyIds.length})`,
+      };
+    }
     return {
       tone: "ok",
       label:

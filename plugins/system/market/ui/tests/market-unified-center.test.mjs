@@ -18,7 +18,7 @@ const bundle = await build({
       'export { isManagementDeniedError } from "./src/usePluginInventory.ts";',
       'export { buildMajorGroupOptions, buildFineTypeOptions, filterCatalogItems } from "./src/components/market-catalog-filter.ts";',
       'import { renderDiscoverCardComposition } from "./src/components/MarketBrowsePanel.tsx";',
-      'import { MarketCatalogList } from "./src/components/MarketCatalogList.tsx";',
+      'import { MarketCatalogList, resolveCardStatus } from "./src/components/MarketCatalogList.tsx";',
       'import { MarketAdopted } from "./src/components/MarketAdopted.tsx";',
       'import { PluginDetailPanel, BundledPluginDetail } from "./src/components/BundledPluginDetail.tsx";',
       'import { PluginVerifyCard } from "./src/components/PluginVerifyCard.tsx";',
@@ -34,7 +34,7 @@ const bundle = await build({
       'export function renderWithBridge(node) {',
       '  return renderToStaticMarkup(createElement(UiBridgeProvider, { bridge: makeBridge(), scrollbars: "native" }, node));',
       '}',
-      'export { createElement, renderDiscoverCardComposition, MarketCatalogList, MarketAdopted, PluginDetailPanel, BundledPluginDetail, PluginVerifyCard };',
+      'export { createElement, renderDiscoverCardComposition, MarketCatalogList, resolveCardStatus, MarketAdopted, PluginDetailPanel, BundledPluginDetail, PluginVerifyCard };',
     ].join("\n"),
     resolveDir: uiRoot,
     loader: "ts",
@@ -538,4 +538,23 @@ test("PluginVerifyCard distinguishes untrusted keys from invalid signatures, loc
   );
   assert.equal(missingSigHtml.includes("缺少发布签名文件"), true);
   assert.equal(missingSigHtml.includes("Release signature is missing."), false);
+});
+
+test("resolveCardStatus marks alternate-copy installs distinctly from canonical ID installs (P1-5)", () => {
+  const merged = mod.mergeDiscoverCatalog(
+    {
+      ...sampleOnlineCatalog,
+      items: [{
+        id: "skills/release-handoff", version: "1.0.0", commit_sha: "a".repeat(40), content_sha256: "b".repeat(64),
+        dependency_lock: [], type: "skill", market_group: "tools", name: "发布交接", summary: "desc",
+        source: "official", local_status: "installed", local_copies: 1,
+      }],
+    },
+    undefined,
+    [{ type: "skill", localId: "release-handoff-2", base: { id: "skills/release-handoff", version: "1.0.0", commit: "a".repeat(40) } }],
+  );
+  const altRow = merged.items[0];
+  assert.deepEqual(mod.resolveCardStatus(altRow, true), { tone: "info", label: "Copy: release-handoff-2" });
+  assert.deepEqual(mod.resolveCardStatus(altRow, false), { tone: "info", label: "已装副本：release-handoff-2" });
+  assert.deepEqual(mod.resolveCardStatus({ ...altRow, local_copy_ids: ["release-handoff"] }, true), { tone: "ok", label: "Installed" });
 });

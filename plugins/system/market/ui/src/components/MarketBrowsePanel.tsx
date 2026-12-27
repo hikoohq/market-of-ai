@@ -148,6 +148,7 @@ interface Props {
   onBusy: (busy: boolean) => void;
   onInstalled: () => void;
   updates: MarketAdoptedCopy[];
+  adoptedCopies?: readonly MarketAdoptedCopy[];
   onAdopted: (itemId?: string) => void;
   reloadAdopted: (refresh: boolean) => Promise<void>;
   inventory?: PluginInventory;
@@ -183,6 +184,7 @@ export function MarketBrowsePanel({
   onBusy,
   onInstalled,
   updates,
+  adoptedCopies,
   onAdopted,
   reloadAdopted,
   inventory,
@@ -244,7 +246,7 @@ export function MarketBrowsePanel({
   const toastRef = useRef(toast);
   toastRef.current = toast;
 
-  const mergedCatalog = useMemo(() => mergeDiscoverCatalog(catalog, inventory), [catalog, inventory]);
+  const mergedCatalog = useMemo(() => mergeDiscoverCatalog(catalog, inventory, adoptedCopies), [adoptedCopies, catalog, inventory]);
 
   const handleBusy = useCallback((value: boolean) => {
     busyRef.current = value;

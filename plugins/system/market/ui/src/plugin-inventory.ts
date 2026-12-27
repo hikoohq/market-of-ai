@@ -298,6 +298,7 @@ export interface DiscoverCatalogRow extends Omit<MarketCatalogItem, "type"> {
   isShippedBundled: boolean;
   nativePluginId?: string;
   runtimePlugin?: PluginInventoryItem;
+  local_copy_ids?: string[];
 }
 
 export interface MergedDiscoverCatalog {
@@ -336,11 +337,18 @@ export function discoverCardBadge(
 export function mergeDiscoverCatalog(
   catalog?: MarketCatalogView,
   inventory?: PluginInventory,
+  adoptedCopies?: readonly MarketAdoptedCopy[],
 ): MergedDiscoverCatalog | undefined {
   if (!catalog && !inventory) return undefined;
   const inventoryById = new Map<string, PluginInventoryItem>();
   for (const plugin of inventory?.plugins ?? []) {
     inventoryById.set(plugin.id, plugin);
+  }
+  const copiesByMarketId = new Map<string, string[]>();
+  for (const copy of adoptedCopies ?? []) {
+    const list = copiesByMarketId.get(copy.base.id) ?? [];
+    if (!list.includes(copy.localId)) list.push(copy.localId);
+    copiesByMarketId.set(copy.base.id, list);
   }
   const claimedPluginIds = new Set<string>();
   const rows: DiscoverCatalogRow[] = [];
@@ -358,6 +366,7 @@ export function mergeDiscoverCatalog(
         matchedPlugin.activeVersion && compareVersion(item.version, matchedPlugin.activeVersion) > 0;
       localStatus = hasNewerOnline ? "updatable" : "installed";
     }
+    const localCopyIds = copiesByMarketId.get(item.id);
 
     rows.push({
       ...item,
@@ -368,6 +377,7 @@ export function mergeDiscoverCatalog(
       isShippedBundled: isShippedBundledPlugin(matchedPlugin),
       ...(nativeId ? { nativePluginId: nativeId } : {}),
       ...(matchedPlugin ? { runtimePlugin: matchedPlugin } : {}),
+      ...(localCopyIds?.length ? { local_copy_ids: localCopyIds } : {}),
     });
   }
 

@@ -3,6 +3,7 @@ import {
   AvatarBadge,
   Button,
   Field,
+  Notice,
   ResourceIdField,
   Select,
   TokenListInput,
@@ -107,7 +108,11 @@ export function PublicationMetadata({ value, taxonomy, onChange, slugHint, disab
         maxQuickPresets={Math.max(16, categories.length)}
         allowCustom={false}
         onChange={next => onChange({ categories: next })}
-        placeholder={en ? "Pick catalog categories below (at least 1)…" : "点选下方货架分类（至少 1 项）…"}
+        placeholder={
+          categories.length > 0
+            ? (en ? "Select catalog categories (at least 1)…" : "选择货架分类（至少 1 项）…")
+            : (en ? "Catalog categories will load after sign-in…" : "登录后可选择货架分类（至少 1 项）…")
+        }
         ariaLabel={en ? "Market Categories" : "市场分类"}
         maxItems={16}
         disabled={disabled}
@@ -170,9 +175,13 @@ export function PublicTagsField({ values, userTags = [], onChange, disabled }: {
       label={en ? "Public Search Keywords (Optional)" : "公开检索关键词（选填）"}
       htmlFor={id}
       hint={
-        en
-          ? "Helps others discover this entry. Private local tags are never included automatically; click below to opt in."
-          : "仅供他人搜索；默认不自动带入本机「我的标签」以防泄露私密信息，如需公开可一键点选。"
+        availableUserTags.length > 0
+          ? (en
+              ? "Helps others discover this entry. Private local tags are never included automatically; click below to opt in."
+              : "仅供他人搜索；默认不自动带入本机「我的标签」以防泄露私密信息，如需公开可一键点选。")
+          : (en
+              ? "Helps others discover this entry. Private local tags are never included automatically."
+              : "仅供他人搜索；默认不自动带入本机「我的标签」以防泄露私密信息。")
       }
     >
       <TokenListInput
@@ -183,7 +192,11 @@ export function PublicTagsField({ values, userTags = [], onChange, disabled }: {
         maxQuickPresets={12}
         allowCustom
         onChange={onChange}
-        placeholder={en ? "Type public keywords or click your local tags below…" : "输入公开关键词或点选下方我的标签…"}
+        placeholder={
+          availableUserTags.length > 0
+            ? (en ? "Type public keywords or click your local tags below…" : "输入公开关键词或点选下方我的标签…")
+            : (en ? "Type public search keywords and press Enter…" : "输入公开检索关键词，按回车添加…")
+        }
         ariaLabel={en ? "Public Search Keywords" : "公开检索关键词"}
         maxItems={16}
         disabled={disabled}
@@ -437,14 +450,14 @@ export function PublishAvatarField({ avatar, includeAvatar, name, disabled, onTo
   );
 }
 
-export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signedIn, slugConflict, onSelect, onChange, onPreview, draftKey, publishedPin }: {
+export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signedIn, slugConflict, onSelect, onVerifyTools, onChange, onPreview, draftKey, publishedPin }: {
   draft: IdentityPublicationDraft & {
     omittedTools?: readonly IdentityPublicationOmittedTool[];
     toolCatalogUnavailable?: boolean;
   };
   sources: IdentityPublicationSource[]; taxonomy?: PublicationTaxonomy; busy: boolean; signedIn: boolean; slugConflict?: boolean;
   draftKey: string; publishedPin?: MarketPin;
-  onSelect: (localId: string) => void; onChange: (form: IdentityPublicationForm) => void; onPreview: () => void;
+  onSelect: (localId: string) => void; onVerifyTools?: (localId: string) => void; onChange: (form: IdentityPublicationForm) => void; onPreview: () => void;
 }) {
   const en = useUiLocale().startsWith("en");
   const { form } = draft;
@@ -510,20 +523,19 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
           <span className="sp-field-label">
             {en ? "Public tool dependencies" : "附带的公开工具依赖"}
           </span>
-          {toolsView.included.length > 0 && (
+          {toolsView.included.length > 0 ? (
             <>
               <p className="market-field-note market-pub-tools-hint">
                 {en
                   ? "Only verified public Market Skills / MCPs will be published; click × to remove any you do not want to include."
                   : "以下已核验的公开 Skill / MCP 将随身份模板发布；点击 × 可按需移除不公开的依赖。"}
               </p>
-              <div className="market-pub-tool-chips">
+              <div className="market-pub-fallback-chips">
                 {toolsView.included.map((tool, i) => (
-                  <span key={`${tool.kind}:${tool.id}`} className="sp-tag market-pub-tool-chip">
+                  <span key={`${tool.kind}:${tool.id}`} className="sp-tag market-pub-fallback-chip">
                     <span>{tool.kind === "mcp" ? "MCP" : "Skill"} · {tool.id}</span>
                     <button
                       type="button"
-                      className="market-pub-tool-remove"
                       disabled={busy}
                       aria-label={en ? `Remove ${tool.id}` : `移除 ${tool.id}`}
                       onClick={() => edit({ tools: toolsView.included.filter((_, idx) => idx !== i) })}
@@ -534,20 +546,27 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
                 ))}
               </div>
             </>
+          ) : !toolsView.catalogUnavailable && (
+            <p className="market-field-note market-pub-tools-hint">
+              {en ? "No public tool dependencies will be bundled." : "当前无随模板公开的工具依赖。"}
+            </p>
           )}
           {toolsView.catalogUnavailable && (
-            <div className="market-pub-tool-notice" role="status">
-              <p>
-                {en
+            <Notice
+              tone="warn"
+              text={
+                en
                   ? "The public tool catalog is currently unavailable, so mounted tools could not be verified. No unverified tool dependencies were added."
-                  : "公开工具目录当前不可用，本次未完成挂载工具的公开核验；为避免误发未确认或私有工具，暂未自动带入工具依赖。"}
-              </p>
-              {draft.localId && (
-                <Button size="small" variant="quiet" disabled={busy} onClick={() => onSelect(draft.localId!)}>
-                  {en ? "Reload & verify tools" : "重新预填并核验"}
-                </Button>
-              )}
-            </div>
+                  : "公开工具目录当前不可用，本次未完成挂载工具的公开核验；为避免误发未确认或私有工具，暂未自动带入工具依赖。"
+              }
+              actions={
+                draft.localId ? (
+                  <Button size="small" disabled={busy} onClick={() => (onVerifyTools ?? onSelect)(draft.localId!)}>
+                    {en ? "Re-verify tools" : "重新核验工具"}
+                  </Button>
+                ) : undefined
+              }
+            />
           )}
           {toolsView.omitted.length > 0 && (
             <div className="market-pub-omitted-box">
@@ -556,11 +575,6 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
                   ? `${toolsView.omitted.length} local mount(s) omitted from public dependencies`
                   : `已自动省略 ${toolsView.omitted.length} 项未纳入公开依赖的本机挂载`}
               </p>
-              {toolsView.included.length === 0 && !toolsView.catalogUnavailable && (
-                <p className="market-field-note market-pub-tools-hint">
-                  {en ? "No public tool dependencies will be bundled." : "当前无随模板公开的工具依赖。"}
-                </p>
-              )}
               <ul className="market-pub-omitted-list">
                 {toolsView.omitted.map((item, idx) => (
                   <li key={`${item.kind}:${item.id}:${item.reason}:${idx}`} className="market-pub-omitted-row">
@@ -568,7 +582,7 @@ export function IdentityPublicationForm({ draft, sources, taxonomy, busy, signed
                       <span>{formatOmittedToolKind(item.kind, en)}</span>
                       <code>{item.id}</code>
                     </span>
-                    <span className="market-pub-omitted-reason" data-reason={item.reason}>
+                    <span className="market-pub-omitted-reason">
                       {formatOmittedToolReason(item.reason, en)}
                     </span>
                   </li>

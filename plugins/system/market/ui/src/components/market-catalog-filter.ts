@@ -24,6 +24,7 @@ export type CatalogItemWithUpstream = Omit<MarketCatalogRow, "card_profile"> & {
   isShippedBundled?: boolean;
   nativePluginId?: string;
   runtimePlugin?: PluginInventoryItem;
+  local_copy_ids?: readonly string[];
   card_profile?: MarketCardProfile;
 };
 
