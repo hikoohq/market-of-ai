@@ -12,12 +12,8 @@ import {
 import {
   describeSecretaryUninstallPreview,
   formatSecretaryIdentityMatchLabel,
-  isNotFoundMarketError,
-  normalizeConfirmedChannels,
   parseSecretaryChannelConfirmationDetails,
-  parseSecretaryDeletePreview,
   parseSecretaryIdentityInUseDetails,
-  type MarketSecretaryConfirmedChannel,
   type MarketSecretaryDeletePreview,
   type MarketSecretaryIdentityInUseDetails,
 } from "../secretary-uninstall-preview.js";
@@ -121,10 +117,12 @@ export function MarketInstallPanel({
   const [latestPreview, setLatestPreview] = useState<MarketPreview>();
   const [installingBundled, setInstallingBundled] = useState(false);
   const [sharedBusy, setSharedBusy] = useState(false);
-  const [secretaryChannelPreviews, setSecretaryChannelPreviews] = useState<
-    Record<string, { preview: MarketSecretaryDeletePreview; staleChanged?: boolean }>
-  >({});
-  const [armedSecretaryUninstallId, setArmedSecretaryUninstallId] = useState<string | null>(null);
+  const [pendingSecretaryUninstall, setPendingSecretaryUninstall] = useState<{
+    targetId: string;
+    displayName: string;
+    preview: MarketSecretaryDeletePreview;
+    staleChanged?: boolean;
+  } | null>(null);
   const [uninstallingSecretaryId, setUninstallingSecretaryId] = useState<string | null>(null);
   const [identityInUseBlock, setIdentityInUseBlock] = useState<{
     targetId: string;
@@ -371,61 +369,21 @@ export function MarketInstallPanel({
   };
 
   useEffect(() => {
-    setSecretaryChannelPreviews({});
-    setArmedSecretaryUninstallId(null);
+    setPendingSecretaryUninstall(null);
     setIdentityInUseBlock(null);
   }, [pin.id, pin.version, pin.commit, refreshKey]);
 
-  const installedSecretaryIdsKey =
-    currentTarget?.type === "secretary_template"
-      ? (currentTarget.templateInstances ?? [])
-          .filter((row) => row.resourceType === "secretary_template")
-          .map((row) => row.localId)
-          .join("\0")
-      : "";
-
-  useEffect(() => {
-    if (!bridge || !active || !installedSecretaryIdsKey) return;
-    let cancelled = false;
-    const ids = installedSecretaryIdsKey.split("\0").filter(Boolean);
-    void Promise.all(
-      ids.map(async (localId) => {
-        try {
-          const raw = await bridge.invoke<unknown>("market.secretaries.previewDelete", { id: localId });
-          const parsed = parseSecretaryDeletePreview(raw);
-          return parsed && parsed.affectedChannels.length > 0 ? ([localId, parsed] as const) : null;
-        } catch {
-          return null;
-        }
-      }),
-    ).then((rows) => {
-      if (cancelled) return;
-      const next: Record<string, { preview: MarketSecretaryDeletePreview }> = {};
-      for (const row of rows) {
-        if (row) next[row[0]] = { preview: row[1] };
-      }
-      setSecretaryChannelPreviews(next);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [active, bridge, installedSecretaryIdsKey, refreshKey]);
-
   const handleConfirmSecretaryChannelUninstall = useCallback(
-    async (localId: string, displayName: string, preview: MarketSecretaryDeletePreview) => {
-      if (!bridge || anyInstallBusy) return;
+    async () => {
+      if (!bridge || !pendingSecretaryUninstall || anyInstallBusy) return;
+      const { targetId: localId, displayName, preview } = pendingSecretaryUninstall;
       setUninstallingSecretaryId(localId);
       updateBusy("uninstall", true);
       try {
         const result = await uninstallAdoptedResource(bridge, "secretary_template", localId, {
-          confirmedChannels: normalizeConfirmedChannels(preview.affectedChannels),
+          confirmedChannels: preview.affectedChannels,
         });
-        setSecretaryChannelPreviews((prev) => {
-          const next = { ...prev };
-          delete next[localId];
-          return next;
-        });
-        setArmedSecretaryUninstallId((prev) => (prev === localId ? null : prev));
+        setPendingSecretaryUninstall(null);
         if (result.receiptPending) {
           toast.push({
             id: "market-uninstall-receipt-pending",
@@ -465,11 +423,12 @@ export function MarketInstallPanel({
       } catch (failure) {
         const stalePreview = parseSecretaryChannelConfirmationDetails(failure);
         if (stalePreview) {
-          setSecretaryChannelPreviews((prev) => ({
-            ...prev,
-            [localId]: { preview: stalePreview, staleChanged: true },
-          }));
-          setArmedSecretaryUninstallId(localId);
+          setPendingSecretaryUninstall({
+            targetId: localId,
+            displayName: stalePreview.secretaryName || displayName,
+            preview: stalePreview,
+            staleChanged: true,
+          });
           toast.push({ tone: "warn", text: errorText(failure) });
           return;
         }
@@ -479,13 +438,13 @@ export function MarketInstallPanel({
         updateBusy("uninstall", false);
       }
     },
-    [anyInstallBusy, bridge, en, onInstalled, toast, updateBusy],
+    [anyInstallBusy, bridge, en, onInstalled, pendingSecretaryUninstall, toast, updateBusy],
   );
 
   const handleUninstallLocal = useCallback(
     async (
       target: MarketTarget,
-      uninstallOptions?: { removeBrowsers?: boolean; confirmedChannels?: readonly MarketSecretaryConfirmedChannel[] },
+      uninstallOptions?: { removeBrowsers?: boolean },
     ) => {
       if (!bridge) return;
       if (target.kind === "plugin") {
@@ -499,27 +458,6 @@ export function MarketInstallPanel({
               : "暂不支持在此卸载该资源类型。",
           );
         }
-        if (target.kind === "secretary" && !uninstallOptions?.confirmedChannels) {
-          let previewRaw: unknown;
-          try {
-            previewRaw = await bridge.invoke<unknown>("market.secretaries.previewDelete", { id: target.id });
-          } catch (failure) {
-            if (!isNotFoundMarketError(failure)) throw failure;
-          }
-          const preview = parseSecretaryDeletePreview(previewRaw);
-          if (preview && preview.affectedChannels.length > 0) {
-            setSecretaryChannelPreviews((prev) => ({ ...prev, [target.id]: { preview } }));
-            setArmedSecretaryUninstallId(target.id);
-            throw Object.assign(new Error("Secretary channel confirmation required"), {
-              code: "FAILED_PRECONDITION",
-              details: {
-                code: "SECRETARY_CHANNEL_CONFIRMATION_REQUIRED",
-                affectedChannels: preview.affectedChannels,
-                takeoverSecretary: preview.takeoverSecretary,
-              },
-            });
-          }
-        }
         let result;
         try {
           result = await uninstallAdoptedResource(
@@ -528,19 +466,23 @@ export function MarketInstallPanel({
             target.id,
             target.kind === "identity"
               ? { removeBrowsers: Boolean(uninstallOptions?.removeBrowsers) }
-              : target.kind === "secretary" && uninstallOptions?.confirmedChannels
-                ? { confirmedChannels: uninstallOptions.confirmedChannels }
-                : undefined,
+              : undefined,
           );
         } catch (failure) {
           if (target.kind === "secretary") {
-            const stalePreview = parseSecretaryChannelConfirmationDetails(failure);
-            if (stalePreview) {
-              setSecretaryChannelPreviews((prev) => ({
-                ...prev,
-                [target.id]: { preview: stalePreview, staleChanged: true },
-              }));
-              setArmedSecretaryUninstallId(target.id);
+            const confirmation = parseSecretaryChannelConfirmationDetails(failure);
+            if (confirmation) {
+              const fallbackName =
+                (target as { name?: string }).name?.trim() ||
+                currentTarget?.name?.trim() ||
+                subjectMeta?.name?.trim() ||
+                target.id;
+              setPendingSecretaryUninstall({
+                targetId: target.id,
+                displayName: confirmation.secretaryName || fallbackName,
+                preview: confirmation,
+                staleChanged: false,
+              });
             }
           } else if (target.kind === "identity") {
             const inUse = parseSecretaryIdentityInUseDetails(failure);
@@ -551,13 +493,7 @@ export function MarketInstallPanel({
           throw failure;
         }
         if (target.kind === "secretary") {
-          setSecretaryChannelPreviews((prev) => {
-            if (!(target.id in prev)) return prev;
-            const next = { ...prev };
-            delete next[target.id];
-            return next;
-          });
-          setArmedSecretaryUninstallId((prev) => (prev === target.id ? null : prev));
+          setPendingSecretaryUninstall((prev) => (prev?.targetId === target.id ? null : prev));
         } else if (target.kind === "identity") {
           setIdentityInUseBlock((prev) => (prev?.targetId === target.id ? null : prev));
         }
@@ -836,86 +772,62 @@ export function MarketInstallPanel({
                 </p>
               );
             }
-            if (p.type === "secretary_template") {
-              const affectedRows = (p.templateInstances ?? [])
-                .filter((row) => row.resourceType === "secretary_template" && secretaryChannelPreviews[row.localId])
-                .map((row) => ({
-                  row,
-                  displayName: copyDisplayName(row, p.name),
-                  entry: secretaryChannelPreviews[row.localId],
-                }));
-              if (affectedRows.length === 0) return null;
+            if (p.type === "secretary_template" && pendingSecretaryUninstall) {
+              const copy = describeSecretaryUninstallPreview(
+                pendingSecretaryUninstall.preview,
+                pendingSecretaryUninstall.displayName,
+                en,
+              );
+              const busyHere = uninstallingSecretaryId === pendingSecretaryUninstall.targetId;
               return (
-                <>
-                  {affectedRows.map(({ row, displayName, entry }) => {
-                    const copy = describeSecretaryUninstallPreview(entry.preview, displayName, en);
-                    const armed = armedSecretaryUninstallId === row.localId;
-                    const busyHere = uninstallingSecretaryId === row.localId;
-                    return (
-                      <div key={row.localId} className="market-uninstall-preview" role="alert" data-secretary-channel-preview="">
-                        {entry.staleChanged && (
-                          <span className="market-uninstall-preview-stale">
-                            {en
-                              ? "Linked channel bindings changed before uninstall. Review the latest destination below and confirm again:"
-                              : "渠道绑定状态在提交前发生了变化，请核对最新去向后再次确认："}
-                          </span>
-                        )}
-                        <span>{copy.summaryText}</span>
-                        <div className="market-uninstall-preview-list">
-                          {copy.accountLines.map((line, idx) => (
-                            <span key={idx} className="market-uninstall-preview-item">{line}</span>
-                          ))}
-                        </div>
-                        <div className="market-uninstall-preview-actions">
-                          {bridge && (
-                            <Button
-                              size="small"
-                              variant="quiet"
-                              disabled={anyInstallBusy}
-                              onClick={() => {
-                                void bridge
-                                  .invoke("shell.navigate", { pageId: "written-secretary", section: "secretary", tab: "channels" })
-                                  .catch(() => undefined);
-                              }}
-                            >
-                              {en ? "Manage channel bindings first ↗" : "先去处理外部渠道绑定 ↗"}
-                            </Button>
-                          )}
-                          {armed ? (
-                            <>
-                              <Button
-                                size="small"
-                                variant="danger"
-                                busy={busyHere}
-                                disabled={anyInstallBusy && !busyHere}
-                                onClick={() => void handleConfirmSecretaryChannelUninstall(row.localId, displayName, entry.preview)}
-                              >
-                                {copy.confirmLabel}
-                              </Button>
-                              <Button
-                                size="small"
-                                variant="quiet"
-                                disabled={busyHere}
-                                onClick={() => setArmedSecretaryUninstallId(null)}
-                              >
-                                {en ? "Cancel" : "取消"}
-                              </Button>
-                            </>
-                          ) : (
-                            <Button
-                              size="small"
-                              variant="quiet"
-                              disabled={anyInstallBusy}
-                              onClick={() => setArmedSecretaryUninstallId(row.localId)}
-                            >
-                              {en ? "Uninstall with this plan" : "按此去向卸载"}
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </>
+                <div className="market-uninstall-preview" role="alert" data-secretary-channel-preview="">
+                  {pendingSecretaryUninstall.staleChanged && (
+                    <span className="market-uninstall-preview-stale">
+                      {en
+                        ? "Linked channel bindings changed before uninstall. Review the latest destination below and confirm again:"
+                        : "渠道绑定状态在提交前发生了变化，请核对最新去向后再次确认："}
+                    </span>
+                  )}
+                  <span>{copy.summaryText}</span>
+                  <div className="market-uninstall-preview-list">
+                    {copy.accountLines.map((line, idx) => (
+                      <span key={idx} className="market-uninstall-preview-item">{line}</span>
+                    ))}
+                  </div>
+                  <div className="market-uninstall-preview-actions">
+                    {bridge && (
+                      <Button
+                        size="small"
+                        variant="quiet"
+                        disabled={anyInstallBusy}
+                        onClick={() => {
+                          void bridge
+                            .invoke("shell.navigate", { pageId: "written-secretary", section: "secretary", tab: "channels" })
+                            .catch(() => undefined);
+                        }}
+                      >
+                        {en ? "Manage channel bindings first ↗" : "先去处理外部渠道绑定 ↗"}
+                      </Button>
+                    )}
+                    <Button
+                      size="small"
+                      variant="danger"
+                      busy={busyHere}
+                      disabled={anyInstallBusy && !busyHere}
+                      onClick={() => void handleConfirmSecretaryChannelUninstall()}
+                    >
+                      {copy.confirmLabel}
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="quiet"
+                      disabled={busyHere}
+                      onClick={() => setPendingSecretaryUninstall(null)}
+                    >
+                      {en ? "Cancel" : "取消"}
+                    </Button>
+                  </div>
+                </div>
               );
             }
             if (p.type === "identity_template" && identityInUseBlock) {

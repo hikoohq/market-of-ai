@@ -2,6 +2,7 @@ export interface MarketSecretaryConfirmedChannel {
   readonly pluginId: string;
   readonly accountId: string;
   readonly reassignedToSecretaryId: string | null;
+  readonly chatBindingsOnly?: true;
 }
 
 export interface MarketSecretaryAffectedChannel extends MarketSecretaryConfirmedChannel {
@@ -9,6 +10,7 @@ export interface MarketSecretaryAffectedChannel extends MarketSecretaryConfirmed
 }
 
 export interface MarketSecretaryDeletePreview {
+  readonly secretaryName?: string;
   readonly affectedChannels: readonly MarketSecretaryAffectedChannel[];
   readonly takeoverSecretary: { readonly id: string; readonly name: string } | null;
 }
@@ -49,14 +51,6 @@ function readErrorDetails(error: unknown): Record<string, unknown> | null {
   return cause ? asRecord(cause.details) : null;
 }
 
-export function isNotFoundMarketError(error: unknown): boolean {
-  const err = asRecord(error);
-  const details = readErrorDetails(error);
-  const code = typeof err?.code === "string" ? err.code : undefined;
-  const detailCode = typeof details?.code === "string" ? details.code : undefined;
-  return code === "NOT_FOUND" || detailCode === "SECRETARY_NOT_FOUND" || detailCode === "NOT_FOUND";
-}
-
 function parseAffectedChannel(raw: unknown): MarketSecretaryAffectedChannel | null {
   const item = asRecord(raw);
   if (!item) return null;
@@ -72,6 +66,7 @@ function parseAffectedChannel(raw: unknown): MarketSecretaryAffectedChannel | nu
     accountId,
     ...(label ? { label } : {}),
     reassignedToSecretaryId,
+    ...(item.chatBindingsOnly === true ? { chatBindingsOnly: true as const } : {}),
   };
 }
 
@@ -85,7 +80,8 @@ export function parseSecretaryDeletePreview(raw: unknown): MarketSecretaryDelete
   const takeoverId = typeof takeoverRaw?.id === "string" ? takeoverRaw.id.trim() : "";
   const takeoverName = typeof takeoverRaw?.name === "string" ? takeoverRaw.name.trim() : "";
   const takeoverSecretary = takeoverId ? { id: takeoverId, name: takeoverName || takeoverId } : null;
-  return { affectedChannels, takeoverSecretary };
+  const secretaryName = typeof rec.secretaryName === "string" && rec.secretaryName.trim() ? rec.secretaryName.trim() : undefined;
+  return { ...(secretaryName ? { secretaryName } : {}), affectedChannels, takeoverSecretary };
 }
 
 export function parseSecretaryChannelConfirmationDetails(error: unknown): MarketSecretaryDeletePreview | null {
@@ -115,16 +111,6 @@ export function parseSecretaryIdentityInUseDetails(error: unknown): MarketSecret
   return { identityId, secretaries };
 }
 
-export function normalizeConfirmedChannels(
-  channels: readonly MarketSecretaryConfirmedChannel[],
-): MarketSecretaryConfirmedChannel[] {
-  return channels.map((ch) => ({
-    pluginId: ch.pluginId,
-    accountId: ch.accountId,
-    reassignedToSecretaryId: ch.reassignedToSecretaryId ?? null,
-  }));
-}
-
 export function formatSecretaryIdentityMatchLabel(match: MarketSecretaryIdentityMatch, en: boolean): string {
   if (match === "both") return en ? "Primary & fallback" : "主身份与替补";
   if (match === "fallback") return en ? "Fallback" : "替补身份";
@@ -141,9 +127,10 @@ function channelDisplayName(channel: MarketSecretaryAffectedChannel): string {
 
 export function describeSecretaryUninstallPreview(
   preview: MarketSecretaryDeletePreview,
-  displayName: string,
+  fallbackName: string,
   en: boolean,
 ): MarketSecretaryUninstallPreviewCopy {
+  const displayName = preview.secretaryName?.trim() || fallbackName;
   const channels = preview.affectedChannels;
   if (channels.length === 0) {
     return {
@@ -157,11 +144,16 @@ export function describeSecretaryUninstallPreview(
     };
   }
 
-  const reassigned = channels.filter((ch) => ch.reassignedToSecretaryId !== null);
-  const unbound = channels.filter((ch) => ch.reassignedToSecretaryId === null);
+  const hasReassigned = channels.some((ch) => !ch.chatBindingsOnly && Boolean(ch.reassignedToSecretaryId));
+  const hasUnbind = channels.some((ch) => !ch.chatBindingsOnly && !ch.reassignedToSecretaryId);
   const takeoverLabel = preview.takeoverSecretary?.name?.trim() || preview.takeoverSecretary?.id?.trim() || "";
   const accountLines = channels.map((ch) => {
     const title = channelDisplayName(ch);
+    if (ch.chatBindingsOnly) {
+      return en
+        ? `${title} → Clear chat bindings only (account ownership unchanged)`
+        : `${title} → 仅清理会话级绑定（账号归属不变）`;
+    }
     if (ch.reassignedToSecretaryId) {
       const targetName =
         preview.takeoverSecretary?.id === ch.reassignedToSecretaryId && takeoverLabel
@@ -171,44 +163,25 @@ export function describeSecretaryUninstallPreview(
         ? `${title} → Transfer to secretary “${targetName}”`
         : `${title} → 转交给秘书「${targetName}」接管`;
     }
-    if (preview.takeoverSecretary) {
-      return en
-        ? `${title} → Clear chat bindings only (account stays with its owner)`
-        : `${title} → 仅清理会话级绑定（账号归属不变）`;
-    }
     return en
       ? `${title} → Unbind (becomes unbound; credentials preserved)`
       : `${title} → 解除绑定并转为未绑定状态（保留凭据）`;
   });
 
-  let summaryText: string;
-  if (reassigned.length > 0 && unbound.length > 0) {
-    const targetName = takeoverLabel || reassigned[0].reassignedToSecretaryId!;
-    summaryText = en
-      ? `Secretary “${displayName}” is linked to ${channels.length} external channel account(s): ${reassigned.length} will transfer to “${targetName}” and ${unbound.length} will have chat bindings cleared. Account credentials remain preserved. Confirm the destination below or adjust bindings first.`
-      : `秘书「${displayName}」当前关联 ${channels.length} 个外部渠道账号：其中 ${reassigned.length} 个将转交由「${targetName}」接管，${unbound.length} 个仅清理会话绑定（渠道账号与凭据均保留）。请核对下方去向后确认，或先前往处理绑定。`;
-  } else if (reassigned.length > 0) {
-    const targetName = takeoverLabel || reassigned[0].reassignedToSecretaryId!;
-    summaryText = en
-      ? `Secretary “${displayName}” is linked to ${reassigned.length} external channel account(s). Uninstalling will transfer them to secretary “${targetName}” (credentials preserved). Confirm this transfer or unbind them first.`
-      : `秘书「${displayName}」当前关联 ${reassigned.length} 个外部渠道账号。卸载后将自动转交由秘书「${targetName}」接管（渠道账号与凭据均保留）。请确认转交对象，或先前往解绑。`;
-  } else if (preview.takeoverSecretary) {
-    summaryText = en
-      ? `Secretary “${displayName}” has ${unbound.length} external channel chat binding(s). Uninstalling will clear those bindings without changing account ownership or credentials.`
-      : `秘书「${displayName}」在 ${unbound.length} 个外部渠道账号上存在会话级绑定。卸载后将自动清理这些绑定，不影响原账号归属与凭据。`;
-  } else {
-    summaryText = en
-      ? `Secretary “${displayName}” is linked to ${unbound.length} external channel account(s). Because no other secretary remains, they will become unbound (credentials preserved).`
-      : `秘书「${displayName}」当前关联 ${unbound.length} 个外部渠道账号。由于卸载后已无剩余秘书，这些账号将解除绑定并转为未绑定状态（渠道账号与凭据均保留）。`;
-  }
+  const summaryText = en
+    ? `Secretary “${displayName}” affects ${channels.length} external channel account(s) (accounts and credentials remain preserved). Review each account’s destination below before confirming, or adjust bindings first.`
+    : `秘书「${displayName}」涉及 ${channels.length} 个外部渠道账号（账号与凭据均保留）。请核对下方逐账号去向后确认，或先前往处理绑定。`;
+
+  const confirmLabel = hasReassigned
+    ? (en ? "Confirm transfer & uninstall" : "确认转交并卸载")
+    : hasUnbind
+      ? (en ? "Confirm unbind & uninstall" : "确认解绑并卸载")
+      : (en ? "Confirm clear & uninstall" : "确认清理并卸载");
 
   return {
     hasAffected: true,
-    hasReassigned: reassigned.length > 0,
-    confirmLabel:
-      reassigned.length > 0
-        ? (en ? "Confirm transfer & uninstall" : "确认转交并卸载")
-        : (en ? "Confirm unbind & uninstall" : "确认解绑并卸载"),
+    hasReassigned,
+    confirmLabel,
     summaryText,
     accountLines,
   };

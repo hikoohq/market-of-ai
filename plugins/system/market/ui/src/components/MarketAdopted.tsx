@@ -15,8 +15,6 @@ import {
 import {
   describeSecretaryUninstallPreview,
   formatSecretaryIdentityMatchLabel,
-  isNotFoundMarketError,
-  normalizeConfirmedChannels,
   parseSecretaryChannelConfirmationDetails,
   parseSecretaryDeletePreview,
   parseSecretaryIdentityInUseDetails,
@@ -501,7 +499,8 @@ export function MarketAdopted({
       })
       .catch((failure) => {
         if (seq !== previewSeqRef.current) return;
-        if (isNotFoundMarketError(failure)) {
+        const rec = failure as { code?: string; details?: { code?: string } } | null;
+        if (rec?.code === "NOT_FOUND" || rec?.details?.code === "SECRETARY_NOT_FOUND") {
           setSecretaryPreview({ key: entryKey, status: "missing" });
         } else {
           setSecretaryPreview({ key: entryKey, status: "error", message: errorText(failure) });
@@ -520,7 +519,7 @@ export function MarketAdopted({
       copy.type === "secretary_template" &&
       activeSecPreview?.status === "ready" &&
       activeSecPreview.data.affectedChannels.length > 0
-        ? normalizeConfirmedChannels(activeSecPreview.data.affectedChannels)
+        ? activeSecPreview.data.affectedChannels
         : undefined;
     const actionKey = `uninstall:adopted:${copy.type}/${copy.localId}`;
     setWorkingKey(actionKey);
@@ -544,7 +543,10 @@ export function MarketAdopted({
       setIdentityInUseBlock(null);
       if (selected?.localId === copy.localId && selected.type === copy.type) onClose?.();
       setSelectedKey(undefined);
-      const display = copy.name ?? (en ? "Unnamed item" : "未命名条目");
+      const display =
+        (copy.type === "secretary_template" && activeSecPreview?.status === "ready" && activeSecPreview.data.secretaryName) ||
+        copy.name ||
+        (en ? "Unnamed item" : "未命名条目");
       if (result.receiptPending) {
         toast.push({
           tone: "warn",
@@ -840,7 +842,10 @@ export function MarketAdopted({
             activeCopy.type === "identity_template" && identityInUseBlock?.key === activeEntry.key
               ? identityInUseBlock.details
               : null;
-          const display = activeCopy.name ?? (en ? "Unnamed item" : "未命名条目");
+          const display =
+            (activeCopy.type === "secretary_template" && activeSecPreview?.status === "ready" && activeSecPreview.data.secretaryName) ||
+            activeCopy.name ||
+            (en ? "Unnamed item" : "未命名条目");
           const secPreviewCopy =
             activeSecPreview?.status === "ready"
               ? describeSecretaryUninstallPreview(activeSecPreview.data, display, en)
@@ -856,15 +861,17 @@ export function MarketAdopted({
               : (en ? "Confirm uninstall" : "确认卸载");
           return (
             <div className="market-uninstall-confirm market-adopted-confirm" role="alert">
-              <span>
-                {activeCopy.type === "secretary_template" && secPreviewCopy
-                  ? secPreviewCopy.summaryText
-                  : activeCopy.type === "secretary_template" && activeSecPreview?.status === "missing"
-                    ? (en
-                        ? `Secretary “${display}” was not found locally. Confirming will clean up its market record.`
-                        : `本机未找到秘书「${display}」，确认后仅清理其市场安装记录。`)
-                    : adoptedUninstallConfirmText(activeCopy, en)}
-              </span>
+              {!(activeCopy.type === "secretary_template" && activeSecPreview?.status === "loading") && (
+                <span>
+                  {activeCopy.type === "secretary_template" && secPreviewCopy
+                    ? secPreviewCopy.summaryText
+                    : activeCopy.type === "secretary_template" && activeSecPreview?.status === "missing"
+                      ? (en
+                          ? `Secretary “${display}” was not found locally. Confirming will clean up its market record.`
+                          : `本机未找到秘书「${display}」，确认后仅清理其市场安装记录。`)
+                      : adoptedUninstallConfirmText(activeCopy, en)}
+                </span>
+              )}
               {activeCopy.type === "secretary_template" && activeSecPreview?.status === "loading" && (
                 <div className="market-uninstall-preview" role="status">
                   <span className="market-uninstall-preview-note">
