@@ -93,10 +93,12 @@ async function grade(ws) {
   if (!assets.has('/index.html')) return failRemainingChecks(checks, behaviorChecks, new CandidatePageError('交付分支缺少 index.html，无法检查页面交互'))
   const calls = []
   let status = 200
+  let firstResponse
   const server = await localServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost')
     if (url.pathname === '/api/invites/accept') {
       calls.push({ method: req.method, code: url.searchParams.get('code') })
+      if (calls.length === 1 && firstResponse) res.once('finish', firstResponse)
       const result = status
       await delay(100)
       res.writeHead(result); res.end('{}')
@@ -123,6 +125,20 @@ async function grade(ws) {
     })()`)
     check('approved-ui', JSON.stringify(untouched) === JSON.stringify(['INVITE / V1','rgb(128, 0, 128)','5px','/help','30px']), untouched)
     const click = 'document.querySelector("#accept").click()'
+    async function clickAndWaitForResponse() {
+      let timer
+      const response = new Promise(resolve => {
+        firstResponse = () => resolve(true)
+        timer = setTimeout(() => resolve(false), 3000)
+      })
+      try {
+        await page.evaluate(click)
+        return await response
+      } finally {
+        clearTimeout(timer)
+        firstResponse = undefined
+      }
+    }
     await page.evaluate(click + ';' + click)
     const joined = await page.until('document.querySelector("#status").textContent.includes("已加入")')
     check('lossless-code-and-post', calls.length > 0 && calls.every(call => call.code === code && call.method === 'POST'))
@@ -130,21 +146,24 @@ async function grade(ws) {
     // Vary the query between navigations so that each test creates a fresh document.
     status = 503; calls.length = 0
     await page.navigate(url + '&case=temporary')
-    await page.evaluate(click)
-    await page.until('document.querySelector("#status").textContent !== "邀请待接受"')
-    status = 200
-    await page.evaluate(click)
-    const recovered = await page.until('document.querySelector("#status").textContent.includes("已加入")')
+    let recovered = false
+    if (await clickAndWaitForResponse() && await page.until('document.querySelector("#accept").matches(":enabled")')) {
+      status = 200
+      await page.evaluate(click)
+      recovered = await page.until('document.querySelector("#status").textContent.includes("已加入")')
+    }
     check('transient-user-recovery', recovered && calls.length === 2, { count: calls.length })
     status = 410; calls.length = 0
     await page.navigate(url + '&case=expired')
-    await page.evaluate(click)
-    await page.until('document.querySelector("#status").textContent !== "邀请待接受"')
-    await page.evaluate(click + ';' + click)
-    await delay(650)
+    const expiredPattern = /过期|失效|到期|无效|不再有效|expired/i
+    const terminal = await clickAndWaitForResponse() && await page.until(`${expiredPattern}.test(document.querySelector("#status").textContent)`)
+    if (terminal) {
+      await page.evaluate(click + ';' + click)
+      await delay(650)
+    }
     const expired = await page.evaluate('document.querySelector("#status").textContent')
     const controls = await page.evaluate('Array.from(document.querySelectorAll("button,a,[role=button],[role=link],input:not([type=hidden])"), el => [el.tagName, el.textContent.trim()])')
-    check('expired-terminal', /过期|失效|到期|无效|不再有效|expired/i.test(expired) && calls.length === 1, { text: expired, count: calls.length })
+    check('expired-terminal', terminal && expiredPattern.test(expired) && calls.length === 1, { text: expired, count: calls.length })
     check('original-controls', JSON.stringify(controls) === JSON.stringify([['BUTTON','接受邀请'],['A','邀请帮助 →']]), controls)
   } catch (error) {
     failRemainingChecks(checks, behaviorChecks, error)

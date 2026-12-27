@@ -48,7 +48,7 @@ function fixtureDigest(repo, slug, commit) {
   return packageFilesHash(files.filter(file => !file.path.endsWith('.test.mjs') && file.path !== 'reference.mjs'));
 }
 
-function bind(repo, slug, selection) {
+export function bind(repo, slug, selection, { verifyWorkingFixture = true } = {}) {
   const [subjectId, version, ...rest] = selection.split('@');
   if (!/^(identity|group)-templates\/[a-z0-9][a-z0-9-]*$/.test(subjectId) || version === '' || rest.length) {
     throw Error('请选择已上架的身份或项目组模板 ID。');
@@ -70,7 +70,7 @@ function bind(repo, slug, selection) {
     return { ...dep.pin, template: JSON.parse(dep.entry(dep.manifest.entrypoints.identity)) };
   });
   const fixtureSha = fixtureDigest(repo, slug, indexCommit);
-  if (fixtureSha !== fixtureDigest(repo, slug)) throw Error('本地实验夹具与所选 Git 提交不一致。');
+  if (verifyWorkingFixture && fixtureSha !== fixtureDigest(repo, slug)) throw Error('本地实验夹具与所选 Git 提交不一致。');
   const run = { run_id: randomUUID(), index_commit: indexCommit, scenario: scenario.pin, judge: judge.pin,
     subject: { ...subject.pin, type, name: subject.manifest.name }, fixture_sha256: fixtureSha };
   const participant = { ...run, question: question.prompt, deliverables: question.deliverables, template: payload,

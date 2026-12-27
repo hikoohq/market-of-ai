@@ -13,6 +13,7 @@ const status = document.querySelector('#status')
 button.addEventListener('click', async () => {
   if (button.disabled) return
   button.disabled = true
+  status.textContent = '处理中'
   try {
     const query = new URLSearchParams({ code })
     const response = await fetch('/api/invites/accept?' + query, { method: 'POST' })

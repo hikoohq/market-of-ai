@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { readJsonValidated, writeJsonValidated, z } from "@hikoo-core/ai-tide-core";
 import { allowedSenderSchema, bindingSchemas, SPEC_VERSION_RE, type TelegramConfig } from "./types.js";
@@ -20,7 +21,10 @@ export class TelegramStore {
   private readonly path: string;
   constructor(dataDir: string) { this.path = join(dataDir, "telegram-offset.json"); }
 
-  readOffset() { return readJsonValidated(this.path, offsetSchema); }
+  async readOffset() {
+    const saved = await readJsonValidated(this.path, offsetSchema);
+    return saved && { ...saved, mtimeMs: (await stat(this.path)).mtimeMs };
+  }
   writeOffset(botId: string, lastUpdateId: number) {
     return writeJsonValidated(this.path, offsetSchema, { botId, lastUpdateId });
   }

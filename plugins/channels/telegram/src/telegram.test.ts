@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -111,6 +111,30 @@ test("testing a Telegram connection restarts polling after a conflict", async (t
   assert.equal(next.offset, 2);
   next.send(update(2, 85, "after conflict"));
   assert.deepEqual([(await f.nextPoll()).offset, f.inbound], [3, ["2"]]);
+});
+
+test("Telegram drops the stale offset at startup and after a week of empty polls", async t => {
+  const week = 7 * 86_400_000, now = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const f = await fixture(t);
+  await writeFile(f.offsetFile, JSON.stringify({ botId: "123456", lastUpdateId: 900 }));
+  await utimes(f.offsetFile, new Date(now), new Date(now - week - 1));
+  const pair = await f.call<PairingSessionState>("channel.pairing.manage", { action: "start" });
+  const first = await f.enable();
+  assert.equal(first.offset, undefined);
+  first.send(update(10, 85, "/pair " + pair.code), update(11, 85, "after restart"));
+  const next = await f.nextPoll();
+  assert.deepEqual([next.offset, f.inbound], [12, ["11"]]);
+  t.mock.timers.tick(week - 1);
+  next.send();
+  const before = await f.nextPoll();
+  assert.equal(before.offset, 12);
+  t.mock.timers.tick(1);
+  before.send();
+  const expired = await f.nextPoll();
+  assert.equal(expired.offset, undefined);
+  expired.send(update(3, 85, "after idle"));
+  assert.deepEqual([(await f.nextPoll()).offset, f.inbound], [4, ["11", "3"]]);
 });
 
 test("Telegram marks a disabled or unauthorized route as definitely unsent", async t => {

@@ -5,6 +5,7 @@ import { redactToken, type TelegramApi, type TelegramBot, type TelegramUpdate } 
 import type { ChannelConnectionState } from "./types.js";
 
 const POLL_TIMEOUT_SEC = 25;
+const OFFSET_IDLE_MS = 7 * 86_400_000;
 const FIRST_RETRY_MS = 2000;
 const MAX_RETRY_MS = 30_000;
 const MAX_UPDATE_FAILURES = 3;
@@ -30,6 +31,7 @@ export async function pollUpdates({
   let token: string | undefined;
   let botId: string | undefined;
   let offset: number | undefined;
+  let lastActiveAtMs = 0;
   let failedUpdate: { id: number; count: number } | undefined;
   let retryMs = FIRST_RETRY_MS;
   while (!signal.aborted) {
@@ -44,10 +46,15 @@ export async function pollUpdates({
         if (signal.aborted) return;
         botId = String(bot.id);
         // A new bot has its own update sequence. Token rotation keeps the same bot ID.
-        if (saved?.botId === botId) offset = saved.lastUpdateId;
+        if (saved?.botId === botId) {
+          offset = saved.lastUpdateId;
+          lastActiveAtMs = saved.mtimeMs;
+        }
         setBot(bot);
         setState("connected");
       }
+      // Telegram can restart update IDs at a lower value after a week without updates.
+      if (offset !== undefined && Date.now() - lastActiveAtMs >= OFFSET_IDLE_MS) offset = undefined;
       const updates = await api.getUpdates(token, { offset, timeoutSec: POLL_TIMEOUT_SEC, signal });
       if (signal.aborted) return;
       setState("connected");
@@ -70,6 +77,7 @@ export async function pollUpdates({
         failedUpdate = undefined;
         const nextOffset = update.update_id + 1;
         await store.writeOffset(botId, nextOffset);
+        lastActiveAtMs = Date.now();
         offset = nextOffset;
       }
       retryMs = FIRST_RETRY_MS;

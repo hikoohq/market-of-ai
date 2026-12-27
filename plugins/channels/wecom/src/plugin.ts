@@ -8,6 +8,7 @@ const deliverSchema = socketDeliverySchema(chatId).refine(input => Boolean(input
 
 export function createWecomPlugin(options: SocketTiming & { gatewayUrl?: string } = {}) {
   return createSocketChannel({
+    isPrivateChat: id => id.startsWith("dm:"),
     manifest: PLUGIN_MANIFEST, name: "wecom", displayName: "企业微信", chatId, deliverSchema, textLimit: 20_480, utf8Limit: true,
     credentials: { botId: { label: "Bot ID" }, secret: { label: "长连接 Secret" } },
     connect: (io, secrets) => wecomTransport(io, secrets, options),

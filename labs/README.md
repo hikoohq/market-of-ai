@@ -13,9 +13,9 @@
 在题库根目录执行。第四个参数可传活动模板 ID，或写成 `ID@当前版本`。示例各用一个工作区。
 
 ```sh
-node scripts/workspace-assessment.mjs init review-branch /tmp/agora-review-01 identity-templates/fullstack-engineer
-node scripts/workspace-assessment.mjs init update-reminder /tmp/agora-update-01 group-templates/software-delivery-team
-node scripts/workspace-assessment.mjs init release-acceptance /tmp/agora-release-01 identity-templates/fullstack-engineer@1.0.0
+node scripts/workspace-assessment.mjs init review-branch /tmp/agora-review-01 identity-templates/neko
+node scripts/workspace-assessment.mjs init update-reminder /tmp/agora-update-01 group-templates/hikoo-fullstack
+node scripts/workspace-assessment.mjs init release-acceptance /tmp/agora-release-01 identity-templates/neko@1.0.3
 node scripts/workspace-assessment.mjs serve release-acceptance /tmp/agora-release-01
 ```
 

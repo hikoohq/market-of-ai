@@ -7,12 +7,22 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { git, readSnapshot } from './catalog-source.mjs';
 import { makeCatalog } from './catalog.mjs';
-import { workspaceAssessment } from './workspace-assessment.mjs';
+import { bind, workspaceAssessment } from './workspace-assessment.mjs';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 const developer = 'identity-templates/neko';
 const team = 'group-templates/hikoo-fullstack';
 const scenario = 'release-acceptance';
+
+test('README init examples bind to active packages in the committed catalog', () => {
+  const lines = fs.readFileSync(path.join(source, 'labs/README.md'), 'utf8').split(/\r?\n/);
+  const examples = lines.filter(line => line.startsWith('node scripts/workspace-assessment.mjs init '));
+  const slugs = examples.map(line => {
+    const [, , , slug, , selection] = line.split(/\s+/);
+    return bind(source, slug, selection, { verifyWorkingFixture: false }).run.scenario.id;
+  });
+  assert.deepEqual(new Set(slugs), new Set(['review-branch', 'update-reminder', scenario].map(id => 'scenarios/' + id)));
+});
 
 function writeTestPackage(repo, id, type, entry, body) {
   const dir = path.join(repo, id);

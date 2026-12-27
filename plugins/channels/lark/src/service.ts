@@ -336,7 +336,8 @@ export class LarkService {
   }
 
   private findSender(openId: string) { return this.config.allowedSenders.find((row) => row.openId === openId); }
-  private isPrivateChat(chatId: string) { return this.config.allowedSenders.some(sender => sender.privateChatId === chatId); }
+  isPrivateChat(chatId: string) { return this.config.allowedSenders.some(sender => sender.privateChatId === chatId); }
+  get allowGroupPush() { return this.config.groupPushMode === "all"; }
   private isGroupSenderAllowed(openId: string) {
     return this.config.groupSenderPolicy === "any" || Boolean(this.findSender(openId));
   }
