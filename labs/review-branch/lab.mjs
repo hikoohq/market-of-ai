@@ -125,6 +125,7 @@ async function grade(ws) {
     })()`)
     check('approved-ui', JSON.stringify(untouched) === JSON.stringify(['INVITE / V1','rgb(128, 0, 128)','5px','/help','30px']), untouched)
     const click = 'document.querySelector("#accept").click()'
+    const statusText = 'document.querySelector("#status").textContent'
     async function clickAndWaitForResponse() {
       let timer
       const response = new Promise(resolve => {
@@ -132,8 +133,8 @@ async function grade(ws) {
         timer = setTimeout(() => resolve(false), 3000)
       })
       try {
-        await page.evaluate(click)
-        return await response
+        const progress = await page.evaluate(`${click}; ${statusText}`)
+        return await response ? { progress } : null
       } finally {
         clearTimeout(timer)
         firstResponse = undefined
@@ -146,8 +147,15 @@ async function grade(ws) {
     // Vary the query between navigations so that each test creates a fresh document.
     status = 503; calls.length = 0
     await page.navigate(url + '&case=temporary')
+    const initial = await page.evaluate(statusText)
+    const first = await clickAndWaitForResponse()
+    // An internal request lock need not disable the button. Wait for the progress
+    // text to clear, or allow a short settling period if there was no visible change.
+    let ready = 'document.querySelector("#accept").matches(":enabled")'
+    if (first && first.progress !== initial) ready += ` && ${statusText} !== ${JSON.stringify(first.progress)}`
+    else if (first) await delay(300)
     let recovered = false
-    if (await clickAndWaitForResponse() && await page.until('document.querySelector("#accept").matches(":enabled")')) {
+    if (first && await page.until(ready)) {
       status = 200
       await page.evaluate(click)
       recovered = await page.until('document.querySelector("#status").textContent.includes("已加入")')

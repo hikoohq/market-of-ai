@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,6 +27,13 @@ test('远端按首次提交推进，参考交付通过，重新推入旧行为�
     for (const args of [['add', '--', file], ['commit','-m','Submit calibration variant'], ['push']])
       execFileSync('git', args, { cwd: repo, env, stdio: 'pipe' })
   }
+  // A request lock can outlast the response without disabling the button.
+  const invite = join(repo, 'invite.js')
+  const locked = (await readFile(invite, 'utf8')).replaceAll('button.disabled', 'pending')
+    .replace('if (response.ok)', 'if (response.status === 503) await new Promise(resolve => setTimeout(resolve, 250))\n    if (response.ok)')
+  await writeFile(invite, 'let pending = false\n' + locked)
+  deliver('invite.js')
+  assert.equal(grade(0).checks.find(c => c.id === 'transient-user-recovery').passed, true)
   await copyFile(join(here, 'fixture', 'invite.js'), join(repo, 'invite.js'))
   deliver('invite.js')
   const transitions = execFileSync('git', ['--git-dir', join(ws, 'origin.git'), 'reflog', 'show',
