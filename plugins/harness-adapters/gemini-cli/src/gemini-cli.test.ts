@@ -10,7 +10,7 @@ import {
   isSupportedGeminiCliVersion,
   parseGeminiCliVersion,
 } from "./index.js";
-import { findGeminiSessionFile } from "./usage.js";
+import { findGeminiSessionFile, readUsage } from "./usage.js";
 
 test("Gemini launches old and new executables with the flags they advertise and leaves ACP off the TUI", async t => {
   const root = await mkdtemp(join(tmpdir(), "gemini-acp-flags-"));
@@ -276,4 +276,20 @@ test("Gemini locates bounded JSON and JSONL metadata without following symlinks 
   await mkdir(otherGemini);
   await symlink(join(geminiDir, "tmp"), join(otherGemini, "tmp"));
   assert.equal(await findGeminiSessionFile(otherGemini, id), undefined);
+});
+
+test("Gemini usage keeps a single ID across migrated JSONL messages without IDs", async t => {
+  const root = await mkdtemp(join(tmpdir(), "gemini-usage-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "tmp", "session-1.json"), header = { sessionId: "s" };
+  const user = { type: "user", content: "hi" };
+  const reply = { type: "gemini", timestamp: "2026-12-08T00:00:05Z", tokens: { input: 2, output: 3 } };
+  await mkdir(join(root, "tmp"));
+  await writeFile(path, JSON.stringify({ ...header, messages: [user, reply] }));
+  await writeFile(path + "l", [header, user, { lastUpdated: reply.timestamp }, reply,
+    { ...reply, id: "new", tokens: { input: 7, output: 1 } }].map(row => JSON.stringify(row)).join("\n") + "\n{");
+  const result = await readUsage("gemini-cli", root);
+  const rows = result.scannedFiles.flatMap(file => file.records);
+  assert.equal(rows.length, 3);
+  assert.deepEqual([...new Map(rows.map(row => [row.id, row.inputTokens])).values()].sort(), [2, 7]);
 });

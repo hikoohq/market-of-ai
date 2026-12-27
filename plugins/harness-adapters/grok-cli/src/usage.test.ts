@@ -19,6 +19,7 @@ test("local usage imports only business-key records and skips unchanged files", 
   const result = await readUsage("grok-cli", root);
   const [{ records, mtimeMs, size }] = result.scannedFiles;
   assert.deepEqual(records.map(row => row.inputTokens), [4, 2]);
+  assert.equal(records[0].granularity, "turn");
   assert.equal(new Set(records.map(row => row.id)).size, 2);
   const cached = await readUsage("grok-cli", root, { knownFiles: { [path]: { mtimeMs, size, parserVersion: result.parserVersion } } });
   assert.deepEqual(cached.presentFiles, [path]);
