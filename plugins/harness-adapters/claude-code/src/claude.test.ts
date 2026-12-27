@@ -560,3 +560,41 @@ for await (const line of createInterface({ input: process.stdin })) {
     { code: "UNAVAILABLE" },
   );
 });
+
+test("W5-33 Claude's large initial image can precede the top-level cwd without leaking a title", async t => {
+  const configDir = await realpath(await temporary(t)), cwd = join(configDir, "project");
+  const dir = join(configDir, "projects", "fixture");
+  await mkdir(dir, { recursive: true });
+  const row = { type: "user", message: { cwd, content: [{ type: "text", text: "outside title window" },
+    { type: "image", source: { type: "base64", data: "a".repeat(600 * 1024) } }] } };
+  for (const [id, data] of [
+    ["after", JSON.stringify({ ...row, cwd })],
+    ["before", '{"type":"meta"}\r\n' + JSON.stringify({ cwd, ...row })],
+    ["outside", JSON.stringify({ ...row, cwd: configDir })],
+    ["nested", JSON.stringify(row)],
+    ["broken", JSON.stringify({ ...row, cwd }).slice(0, -4)],
+    ["over", JSON.stringify({ ...row, padding: "x".repeat(8 * 1024 * 1024), cwd })],
+  ]) await writeFile(join(dir, id + ".jsonl"), data);
+  const adapter = new ClaudeCodeAdapter(), options = { entryPath: process.execPath, cwd, environment: { configDir } };
+  const sessions = await adapter.listNativeSessions(options);
+  assert.deepEqual(sessions.map(s => s.nativeSessionId).sort(), ["after", "before"]);
+  for (const summary of sessions) {
+    assert.equal(summary.cwd, cwd);
+    assert.equal(summary.title, undefined);
+    assert.equal((await adapter.readHistory({ ...options, nativeSessionId: summary.nativeSessionId })).messages.length, 1);
+  }
+});
+
+test("W5-33 Claude includes titles ending at 512 KiB but not one byte later", async t => {
+  const configDir = await realpath(await temporary(t)), cwd = join(configDir, "repo");
+  const dir = join(configDir, "projects", "fixture");
+  await mkdir(dir, { recursive: true });
+  const line = JSON.stringify({ type: "user", cwd, message: { content: "标题" } });
+  const prefix = JSON.stringify({ type: "meta", data: "" }) + "\n";
+  for (const extra of [0, 1]) {
+    const bytes = 512 * 1024 + extra - Buffer.byteLength(prefix + line);
+    await writeFile(join(dir, "boundary-" + extra + ".jsonl"), prefix.replace('""', '"' + "x".repeat(bytes) + '"') + line);
+  }
+  const sessions = await new ClaudeCodeAdapter().listNativeSessions({ entryPath: process.execPath, cwd, environment: { configDir } });
+  assert.deepEqual(sessions.map(s => [s.nativeSessionId, s.title]).sort(), [["boundary-0", "标题"], ["boundary-1", undefined]]);
+});

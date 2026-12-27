@@ -80,3 +80,34 @@ test("antigravity-cli supports isolated terminal acp --login flow, detects isola
   await adapter.authLogout({ installation, environment: loc.environment });
   assert.deepEqual(await adapter.loginStatus({ installation, environment: loc.environment }), { state: "logged-out" });
 });
+
+test("W5-28 AGY logout preserves transcripts and configuration and removes only login files", async t => {
+  const { lstat, readFile, symlink } = await import("node:fs/promises");
+  const root = await mkdtemp(join(tmpdir(), "agy-logout-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const adapter = createAntigravityCliAdapter(), environment = { homeDir: root };
+  const dir = join(root, ".gemini"), cli = join(dir, "antigravity-cli");
+  const logs = join(cli, "brain", "session", ".system_generated", "logs");
+  await mkdir(logs, { recursive: true });
+  await mkdir(join(dir, "config", "mcp"), { recursive: true });
+  const preserved = [join(logs, "transcript_full.jsonl"), join(dir, "config", "mcp_config.json"),
+    join(cli, "brain", "session", "auth-plan.md"), join(dir, "config", "mcp", "check_token.json"), join(cli, "token_usage.json")];
+  for (const file of preserved) await writeFile(file, file + "\n");
+  const credentials = [join(dir, "oauth_creds.json"), join(dir, "google_accounts.json"), join(cli, "auth_token.json")];
+  for (const file of credentials) await writeFile(file, "{}");
+  assert.equal((await adapter.loginStatus({ environment })).state, "logged-in");
+  for (let i = 0; i < 2; i++) assert.deepEqual(await adapter.authLogout({ environment }), { loggedOut: true });
+  for (const file of credentials) await assert.rejects(lstat(file), { code: "ENOENT" });
+  for (const file of preserved) assert.equal(await readFile(file, "utf8"), file + "\n");
+  assert.equal((await adapter.loginStatus({ environment })).state, "logged-out");
+  if (process.platform !== "win32") {
+    await symlink(preserved[0], credentials[2]);
+    await adapter.authLogout({ environment });
+    await assert.rejects(lstat(credentials[2]), { code: "ENOENT" });
+    assert.equal(await readFile(preserved[0], "utf8"), preserved[0] + "\n");
+  }
+  const key = process.platform === "win32" ? "USERPROFILE" : "HOME", prev = process.env[key];
+  process.env[key] = root;
+  t.after(() => { if (prev === undefined) delete process.env[key]; else process.env[key] = prev; });
+  await assert.rejects(adapter.authLogout({ environment: {} }), { code: "FAILED_PRECONDITION" });
+});

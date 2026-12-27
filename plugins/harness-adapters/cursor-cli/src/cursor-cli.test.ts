@@ -186,3 +186,28 @@ prompt(() => "cursor acp reply");
   assert.equal(turn.text, "cursor acp reply");
   await session.close();
 });
+
+test("W5-31 Cursor rejects absent explicit variants before sending and still accepts auto", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "cursor-options-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const entryPath = join(cwd, "cursor.mjs"), log = join(cwd, "prompt.txt");
+  await writeFile(entryPath, `#!${process.execPath}
+import { appendFileSync } from "node:fs";
+import { serveAcp, configOption } from ${JSON.stringify(new URL("../../test/acp.mjs", import.meta.url).href)};
+const { on, prompt } = await serveAcp(${JSON.stringify(import.meta.resolve("@hikoo-core/ai-tide-core"))});
+on("new", () => ({ sessionId: "cur", ...configOption("model", "auto", ["auto", "sonnet"]) }));
+prompt(() => { appendFileSync(${JSON.stringify(log)}, "sent"); return "ok"; });
+`, { mode: 0o755 });
+  const adapter = createCursorCliAdapter();
+  const options = { entryPath, cwd, action: "new" as const, environment: { homeDir: cwd } };
+  await assert.rejects(async () => {
+    const session = await adapter.openSession({ ...options, model: "sonnet", reasoningEffort: "thinking" });
+    try { await session.send("test"); } finally { await session.close(); }
+  }, { code: "FAILED_PRECONDITION", message: /refresh.*model/i });
+  await assert.rejects(readFile(log), { code: "ENOENT" });
+  for (const model of [undefined, "auto"]) {
+    const session = await adapter.openSession({ ...options, model, reasoningEffort: "thinking" });
+    try { assert.equal((await session.send("test")).servedModel, "auto"); } finally { await session.close(); }
+  }
+  assert.equal(await readFile(log, "utf8"), "sentsent");
+});

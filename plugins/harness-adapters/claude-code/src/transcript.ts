@@ -585,20 +585,26 @@ function cleanLocalCommandText(text: string, includeCommandOutput = false) {
 }
 
 const SCAN_CLAUDE_SESSION_MAX_BYTES = 512 * 1024;
+const SCAN_CLAUDE_CWD_MAX_BYTES = 8 * 1024 * 1024;
 
 async function scanClaudeSession(file: FileHandle, cwd: string | undefined, size: number) {
   let directory: string | undefined, createdAt: string | undefined, title: string | undefined;
   let sawUsage = false, sawConversation = false;
-  for await (const line of file.readLines({ autoClose: false, start: 0, end: SCAN_CLAUDE_SESSION_MAX_BYTES - 1 })) {
-    const entry = parseLine(line);
-    if (!entry) continue;
-    if (!directory) {
+  let offset = 0;
+  for await (const line of file.readLines({ autoClose: false, start: 0, end: SCAN_CLAUDE_CWD_MAX_BYTES - 1 })) {
+    offset += Buffer.byteLength(line) + 1;
+    const beyondTitle = offset - 1 > SCAN_CLAUDE_SESSION_MAX_BYTES;
+    const entry = beyondTitle && directory ? undefined : parseLine(line);
+    if (!directory && entry) {
       directory = asString(entry.cwd) ?? undefined;
       if (directory) {
         if (cwd && (!isAbsolute(directory) || !isPathWithin(cwd, directory))) return;
-        createdAt = asString(entry.timestamp) ?? undefined;
+        if (!beyondTitle) createdAt = asString(entry.timestamp) ?? undefined;
       }
     }
+    // An initial image can push the top-level cwd past the normal title scan.
+    if (beyondTitle && directory) break;
+    if (!entry || beyondTitle) continue;
     if ((entry.type === "user" || entry.type === "assistant") && entry.parent_tool_use_id == null) {
       const body = asRecord(entry.message);
       const conversational = entry.isMeta !== true && (entry.type === "user" || body?.model !== "<synthetic>");

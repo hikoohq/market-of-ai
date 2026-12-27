@@ -4,6 +4,8 @@ import { appendFile, chmod, mkdir, readFile, symlink, truncate, unlink, utimes, 
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { HarnessHistoryResult, PluginContext } from "@hikoo-core/ai-law-contracts";
+import { serveHarnessAdapter } from "@hikoo-core/ai-tide-core/adapter";
 import { CodexAdapter } from "./index.js";
 import { appServer, temporary } from "./test/fixture.js";
 import { readCodexRollout } from "./history.js";
@@ -253,4 +255,109 @@ read((msg) => {
   assert.equal(result.complete, true);
   assert.equal(result.text, "ok");
   assert.deepEqual(JSON.parse(await readFile(callsFile, "utf8")), [true, null]);
+});
+
+function historyRpc(root: string, id: string) {
+  const worker = serveHarnessAdapter(new CodexAdapter(), {} as PluginContext);
+  return {
+    dispose: worker.dispose,
+    read: async (limit: number, beforeId?: string) => await worker.methods!["adapter.history.read"]({
+      environment: { configDir: root }, nativeSessionId: id, limit, beforeId,
+    }) as HarnessHistoryResult,
+  };
+}
+
+test("W5-32 Codex pairs large out-of-order results and truncates UTF-8 only at the RPC boundary", async t => {
+  const root = await temporary(t), dir = join(root, "sessions");
+  await mkdir(dir);
+  const items = [
+    { type: "message", role: "user", content: [{ text: "start" }] },
+    { type: "function_call", call_id: "a" }, { type: "custom_tool_call", call_id: "b" },
+    { type: "message", role: "assistant", content: [{ text: "newer" }] },
+    { type: "custom_tool_call_output", call_id: "b", output: "第二".repeat(200_000) },
+    { type: "function_call_output", call_id: "a", output: "第一".repeat(200_000) },
+  ];
+  await writeFile(join(dir, "rollout-test-big.jsonl"), items.map(payload =>
+    JSON.stringify({ type: "response_item", payload })).join("\r\n"));
+  const last = await readCodexRollout(root, "big", { limit: 1 });
+  const raw = await readCodexRollout(root, "big", { limit: 2, beforeId: last.oldestId });
+  for (const { parts: [tool] } of raw.messages) {
+    assert.ok(tool.type === "tool");
+    assert.equal(Buffer.byteLength(tool.output!), 1_200_000);
+  }
+  const rpc = historyRpc(root, "big");
+  t.after(() => rpc.dispose?.());
+  const older = await rpc.read(2, last.oldestId);
+  const first = await readCodexRollout(root, "big", { limit: 1, beforeId: older.oldestId });
+  assert.equal(new Set([...first.messages, ...older.messages, ...last.messages].map(m => m.id)).size, 4);
+  assert.deepEqual(first.messages[0].parts, [{ type: "text", text: "start" }]);
+  for (const [index, message] of older.messages.entries()) {
+    const tool = message.parts[0];
+    assert.ok(tool.type === "tool");
+    assert.deepEqual([tool.callId, tool.status], [index ? "b" : "a", "completed"]);
+    assert.match(tool.output!, index ? /^第二.*\n\[已截断 / : /^第一.*\n\[已截断 /);
+    assert.ok(!tool.output!.includes("�") && Buffer.byteLength(tool.output!) <= 16 * 1024);
+  }
+});
+
+test("W5-32 Codex distinguishes a capped search from real EOF with an unfinished call", async t => {
+  const root = await temporary(t), dir = join(root, "sessions");
+  await mkdir(dir);
+  const row = (payload: unknown) => JSON.stringify({ type: "response_item", payload }) + "\n";
+  const call = row({ type: "function_call", call_id: "waiting" });
+  const beforeId = "rollout-" + Buffer.byteLength(call);
+  for (const capped of [false, true]) {
+    const output = capped ? row({ type: "function_call_output", call_id: "waiting", output: "x".repeat(8 * 1024 * 1024) }) : "";
+    await writeFile(join(dir, "rollout-test-" + capped + ".jsonl"), call + row({ type: "function_call", call_id: "other" }) + output);
+    const part = (await readCodexRollout(root, String(capped), { beforeId, limit: 1 })).messages[0].parts[0];
+    assert.ok(part.type === "tool");
+    assert.equal(part.status, "running");
+    if (capped) assert.match(part.output!, /读取已截断，结果未知/);
+    else assert.equal(part.output, undefined);
+  }
+});
+
+for (const limit of [2, 1]) {
+  test("W5-32 fills the skipped result window before a Codex cursor, limit=" + limit, async t => {
+    const root = await temporary(t), dir = join(root, "sessions");
+    await mkdir(dir);
+    const row = (payload: unknown) => JSON.stringify({ type: "response_item", payload }) + "\n";
+    const call = row({ type: "function_call", call_id: "a" });
+    const custom = row({ type: "custom_tool_call", call_id: "b" });
+    const first = row({ type: "function_call_output", call_id: "a", output: "a".repeat(1280 * 1024) });
+    const result = row({ type: "custom_tool_call_output", call_id: "b", output: "b".repeat(7 * 1024 * 1024) });
+    const reply = row({ type: "message", role: "assistant", content: [{ text: "newer" }] });
+    await writeFile(join(dir, "rollout-test-window.jsonl"), call + custom + first + result + reply);
+    const rpc = historyRpc(root, "window");
+    t.after(() => rpc.dispose?.());
+    const last = await rpc.read(1);
+    assert.deepEqual(last.messages[0].parts, [{ type: "text", text: "newer" }]);
+    const older = await rpc.read(limit, last.oldestId);
+    const tools = limit === 1 ? [...(await rpc.read(1, older.oldestId)).messages, ...older.messages] : older.messages;
+    assert.deepEqual(tools.map(m => m.id), ["rollout-0", "rollout-" + Buffer.byteLength(call)]);
+    for (const [index, { parts: [tool] }] of tools.entries()) {
+      assert.ok(tool.type === "tool");
+      assert.deepEqual([tool.callId, tool.status], [index ? "b" : "a", "completed"]);
+      assert.match(tool.output!, index ? /^b+\n\[已截断 / : /^a+\n\[已截断 /);
+      assert.ok(Buffer.byteLength(tool.output!) <= 16 * 1024);
+    }
+    assert.equal((await rpc.read(limit, tools[0].id)).messages.length, 0);
+  });
+}
+
+test("W5-32 a single oversized output before the cursor reports unknown instead of a silent running call", async t => {
+  const root = await temporary(t), dir = join(root, "sessions");
+  await mkdir(dir);
+  await writeFile(join(dir, "rollout-test-oversize.jsonl"), [
+    { type: "function_call", call_id: "a" },
+    { type: "function_call_output", call_id: "a", output: "x".repeat(8448 * 1024) },
+    { type: "message", role: "assistant", content: [{ text: "newer" }] },
+  ].map(payload => JSON.stringify({ type: "response_item", payload })).join("\n"));
+  const rpc = historyRpc(root, "oversize");
+  t.after(() => rpc.dispose?.());
+  const last = await rpc.read(1);
+  const older = await rpc.read(1, last.oldestId);
+  const tool = older.messages[0].parts[0];
+  assert.ok(tool.type === "tool");
+  assert.equal(tool.output, "读取已截断，结果未知");
 });

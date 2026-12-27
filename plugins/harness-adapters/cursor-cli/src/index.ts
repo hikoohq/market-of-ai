@@ -354,6 +354,7 @@ export class CursorCliAdapter implements HarnessAdapter {
         systemPrompt: options.systemPrompt,
         extraDirs: options.extraDirs,
         model: launchModel ? { model: launchModel } : undefined,
+        requireAdvertisedModel: Boolean(launchModel && options.model?.trim() !== "auto"),
         usingGateway: false,
         ...acpSessionPermissions(options, (params) => isConfiguredAcpMcpPermission(params, configured)),
       });
