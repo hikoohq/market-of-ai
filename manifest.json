@@ -1871,7 +1871,7 @@
       "market_group": "infra",
       "name": "阿里云百炼 · DashScope",
       "summary": "阿里云百炼 · DashScope 官方适配器预设，支持 OpenAI Chat / OpenAI Responses / Anthropic Messages 协议，内置 4 个官方区域端点，支持自动拉取模型列表与供应商控制台查看额度。",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "owner_github": "official",
       "license": "Apache-2.0",
       "categories": [
@@ -1901,10 +1901,10 @@
         "license": "Apache-2.0"
       },
       "path": "provider-presets/dashscope",
-      "commit_sha": "fce27c24fb2f263a5579a6aaa672ced32b77c9da",
-      "updated_at": "2026-12-15T07:37:21-05:00",
+      "commit_sha": "94f1253d6ab3d2428cece801a537ca71603c8b8f",
+      "updated_at": "2026-12-27T20:10:58+08:00",
       "source": "official",
-      "content_sha256": "cd7d032a1dbc2661e55f71a82ce6435dc34a6fd728e88d1d5a14b0012fbf6737",
+      "content_sha256": "980ba165208de79f34af4aa849de34424569c74788219c07347022bf9b709827",
       "dependency_lock": []
     },
     {
@@ -7323,6 +7323,18 @@
       "source": "official"
     },
     {
+      "id": "provider-presets/dashscope",
+      "version": "1.1.1",
+      "path": "provider-presets/dashscope",
+      "commit_sha": "94f1253d6ab3d2428cece801a537ca71603c8b8f",
+      "content_sha256": "980ba165208de79f34af4aa849de34424569c74788219c07347022bf9b709827",
+      "dependency_lock": [],
+      "compat": {
+        "desktop_min": "0.1.0"
+      },
+      "source": "official"
+    },
+    {
       "id": "provider-presets/deepinfra",
       "version": "1.1.0",
       "path": "provider-presets/deepinfra",
@@ -9655,7 +9667,7 @@
     }
   ],
   "rollbacks": [],
-  "catalog_revision": 19,
-  "head_sha": "df8b6501b116582516e52f9828d140ca55ae6f06",
-  "generated_at": "2026-12-26T16:53:18+08:00"
+  "catalog_revision": 20,
+  "head_sha": "94f1253d6ab3d2428cece801a537ca71603c8b8f",
+  "generated_at": "2026-12-27T20:10:58+08:00"
 }
