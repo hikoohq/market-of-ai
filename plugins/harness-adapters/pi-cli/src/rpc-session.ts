@@ -9,7 +9,6 @@ import {
   unavailable,
   type HarnessHistoryOptions,
   type HarnessHistoryResult,
-  type HarnessLaunchPlan,
   type HarnessMessage,
   type HarnessNativeCommand,
   type HarnessSendOptions,
@@ -21,7 +20,7 @@ import {
   type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
 import { createActivityWatchdog, DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS, pageHistory, type ActivityWatchdog } from "@hikoo-core/ai-tide-core/adapter";
-import { isPathWithin, stopOwned } from "@hikoo-core/ai-tide-core";
+import { isPathWithin, type prepareSpawn, stopOwned } from "@hikoo-core/ai-tide-core";
 
 const AGENT_END_GRACE_MS = 25;
 const ASSISTANT_MESSAGE_EVENTS = new Set([
@@ -123,15 +122,16 @@ export class PiRpcSession implements HarnessSession {
 
   constructor(
     targetId: string,
-    plan: HarnessLaunchPlan,
+    plan: Awaited<ReturnType<typeof prepareSpawn>> & { cwd: string },
     private readonly cleanup: () => Promise<void>,
     private readonly idleTimeoutMs = DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS,
   ) {
     this.targetId = targetId;
-    this.sessionsDir = join(plan.env.PI_CODING_AGENT_DIR, "sessions");
+    this.sessionsDir = join(plan.env.PI_CODING_AGENT_DIR!, "sessions");
     this.child = spawn(plan.command, plan.args, {
       cwd: plan.cwd,
       env: plan.env,
+      windowsVerbatimArguments: plan.windowsVerbatimArguments,
       stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
     });
