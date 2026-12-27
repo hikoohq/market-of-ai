@@ -169,23 +169,31 @@ export class MarketInstaller {
     return { removed: true };
   }
 
-  async uninstall({ type, localId, removeBrowsers }: MarketUninstallRequest, scope?: MarketCaller): Promise<MarketUninstallResult> {
+  async previewDelete(id: string) {
+    if (!hasAdoptedReceipt(await this.state(), 'secretary_template', id))
+      throw error('MARKET_COPY_NOT_ADOPTED', '该条目没有有效的市场采纳记录，请刷新已安装列表。');
+    return this.host.callCapability('groups', 'market.secretaries.previewDelete', { id });
+  }
+
+  async uninstall({ type, localId, removeBrowsers, confirmedChannels }: MarketUninstallRequest, scope?: MarketCaller): Promise<MarketUninstallResult> {
     if (scope && !marketPolicy(scope).root.includes(type)) throw forbidden('当前市场书签无权卸载该类型的资源。');
     const state = await this.state();
     if (!hasAdoptedReceipt(state, type, localId))
       throw error('MARKET_COPY_NOT_ADOPTED', '该条目没有有效的市场采纳记录，请刷新已安装列表。');
-    forgetAdoptedCopy(state, type, localId);
 
     let alreadyMissing: boolean;
     let unboundChannels: MarketUnboundChannelAccount[] | undefined;
     try {
       if (type === 'identity_template') {
+        await this.host.callCapability('groups', 'market.secretaries.assertIdentityUnused', { id: localId });
         alreadyMissing = await this.host.callCapability('hikoo.core', 'identities.remove', {
           identity: localId, ...(removeBrowsers === undefined ? {} : { removeBrowsers }),
         }, { pluginId: CORE }) === false;
       } else {
         const [capability, method] = uninstallRoutes[type];
-        const ownerResult = await this.host.callCapability(capability, method, { id: localId });
+        const ownerResult = await this.host.callCapability(capability, method, {
+          id: localId, ...(type === 'secretary_template' && confirmedChannels && { confirmedChannels }),
+        });
         alreadyMissing = ownerResult === false;
         if (type === 'secretary_template' && !alreadyMissing) {
           unboundChannels = readUnboundChannels(ownerResult);
@@ -197,6 +205,7 @@ export class MarketInstaller {
       alreadyMissing = true;
     }
 
+    forgetAdoptedCopy(state, type, localId);
     const receiptPending = await this.changePendingReceipt(type, localId)
       .then(() => this.persistReceipt(state)).then(() => false, () => true);
     return {

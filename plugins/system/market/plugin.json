@@ -23,6 +23,7 @@
         "market.adopted.forgetPlugin",
         "market.preview",
         "market.install",
+        "market.secretaries.previewDelete",
         "market.uninstall",
         "market.community.stage",
         "market.package.resolve",

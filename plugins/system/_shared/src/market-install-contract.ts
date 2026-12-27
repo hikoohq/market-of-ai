@@ -58,6 +58,7 @@ export interface MarketUninstallRequest {
   type: MarketAdoptedType;
   localId: string;
   removeBrowsers?: boolean;
+  confirmedChannels?: MarketUnboundChannelAccount[];
 }
 
 export interface MarketUnboundChannelAccount {
