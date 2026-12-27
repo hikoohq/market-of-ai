@@ -2,7 +2,7 @@ import { lstat, open, readdir, stat, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import type { HarnessEnvironmentSpec, HarnessHistoryOptions, HarnessHistoryResult, HarnessListNativeSessionsOptions, HarnessMessage, HarnessMessagePart } from "@hikoo-core/ai-law-contracts";
-import { isPathWithin, limitToolFields, readJsonlWindow } from "@hikoo-core/ai-tide-core";
+import { isPathWithin, readJsonlWindow } from "@hikoo-core/ai-tide-core";
 import { checkNativeSessionId, pageHistory } from "@hikoo-core/ai-tide-core/adapter";
 
 import { readCodexTurnModels } from "./turn-models.js";
@@ -135,7 +135,8 @@ function applyToolResult(item: Record<string, unknown>, pending: Map<string, Too
   const id = string(item.call_id) ?? "";
   const tool = pending.get(id);
   if (tool) {
-    Object.assign(tool, limitToolFields({ ...tool, status: "completed", output: display(item.output) }));
+    tool.status = "completed";
+    tool.output = display(item.output);
     pending.delete(id);
   }
   return true;
@@ -168,7 +169,7 @@ function rolloutMessages(lines: { offset: number; text: string }[]) {
   return { messages, tools };
 }
 
-// Only look beyond the cursor for calls on the returned page, never for newer messages.
+// Scan only for results of visible calls. Never pull in newer messages.
 async function completeToolPage(fd: FileHandle, start: number, size: number, page: HarnessHistoryResult, tools: Map<string, ToolPart>) {
   const pending = new Map<string, ToolPart>();
   for (const message of page.messages) for (const part of message.parts) {
@@ -241,8 +242,12 @@ export async function readCodexRollout(home: string, nativeSessionId: string, op
         beforeId = undefined;
         if (cursor > 0) {
           const page = pageHistory(messages.slice(0, cursor), { limit }, previousEnd > 0);
-          if (beforeOffset !== undefined && beforeOffset < size && tools.size)
-            await completeToolPage(fd, beforeOffset, size, page, tools);
+          if (tools.size && end < size) {
+            // Reverse windows may skip result-only rows or stop inside a single large row.
+            const last = lines.at(-1)!;
+            const start = last.offset + Buffer.byteLength(last.text) >= end ? last.offset : end;
+            await completeToolPage(fd, start, size, page, tools);
+          }
           return page;
         }
       } else if (!latest && messages.length) {

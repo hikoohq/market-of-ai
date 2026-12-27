@@ -1,13 +1,11 @@
-import { lstat, stat, unlink } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   CliAuthManager,
-  ensureIsolatedAuthDir,
+  clearIsolatedAuthArtifacts,
 } from "@hikoo-ext/cli-auth-core";
 import {
-  DETAIL_CODES,
-  failedPrecondition,
   invalidArgument,
   type HarnessAuthCancelOptions,
   type HarnessAuthEvent,
@@ -73,24 +71,7 @@ export class AntigravityAuthController {
       throw invalidArgument("Expected an Antigravity CLI installation.");
     }
     const env = this.buildEnv(environment);
-    const home = await ensureIsolatedAuthDir(env.HOME, join(homedir(), ".gemini"));
-    // A linked parent would turn unlink of a known filename into a write outside the profile.
-    for (const dir of [".gemini", ".gemini/antigravity-cli"]) {
-      const info = await lstat(join(home, dir)).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      if (info?.isSymbolicLink()) throw failedPrecondition("Linked Antigravity login directory.",
-        { code: DETAIL_CODES.ISOLATED_PROFILE_INVALID });
-    }
-    for (const file of AGY_LOGIN_FILES) {
-      const path = join(home, file);
-      try {
-        const info = await lstat(path);
-        if (info.isFile() || info.isSymbolicLink()) await unlink(path);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
-    }
+    await clearIsolatedAuthArtifacts(env.HOME, join(homedir(), ".gemini"), AGY_LOGIN_FILES);
     return { loggedOut: true };
   }
 }

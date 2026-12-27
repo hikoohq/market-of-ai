@@ -590,32 +590,12 @@ const SCAN_CLAUDE_CWD_MAX_BYTES = 8 * 1024 * 1024;
 async function scanClaudeSession(file: FileHandle, cwd: string | undefined, size: number) {
   let directory: string | undefined, createdAt: string | undefined, title: string | undefined;
   let sawUsage = false, sawConversation = false;
-  // Keep CR bytes and split only on LF. readline strips CRLF, making byte offsets ambiguous.
-  async function* lines() {
-    let pending = "", consumed = 0;
-    const input = file.createReadStream({ autoClose: false, start: 0, end: SCAN_CLAUDE_CWD_MAX_BYTES - 1, encoding: "utf8" });
-    for await (const chunk of input) {
-      const parts: string[] = chunk.split("\n");
-      const tail = parts.pop()!;
-      for (const part of parts) {
-        yield pending + part;
-        pending = "";
-      }
-      consumed += Buffer.byteLength(chunk);
-      if (directory && consumed >= SCAN_CLAUDE_SESSION_MAX_BYTES && size > consumed) return;
-      pending += tail;
-    }
-    if (pending && size <= SCAN_CLAUDE_CWD_MAX_BYTES) yield pending;
-  }
   let offset = 0;
-  for await (const line of lines()) {
-    offset += Buffer.byteLength(line);
-    const beyondTitle = offset > SCAN_CLAUDE_SESSION_MAX_BYTES;
-    offset++;
-    if (beyondTitle && directory) break;
-    const entry = parseLine(line);
-    if (!entry) continue;
-    if (!directory) {
+  for await (const line of file.readLines({ autoClose: false, start: 0, end: SCAN_CLAUDE_CWD_MAX_BYTES - 1 })) {
+    offset += Buffer.byteLength(line) + 1;
+    const beyondTitle = offset - 1 > SCAN_CLAUDE_SESSION_MAX_BYTES;
+    const entry = beyondTitle && directory ? undefined : parseLine(line);
+    if (!directory && entry) {
       directory = asString(entry.cwd) ?? undefined;
       if (directory) {
         if (cwd && (!isAbsolute(directory) || !isPathWithin(cwd, directory))) return;
@@ -623,10 +603,8 @@ async function scanClaudeSession(file: FileHandle, cwd: string | undefined, size
       }
     }
     // An initial image can push the top-level cwd past the normal title scan.
-    if (beyondTitle) {
-      if (directory) break;
-      continue;
-    }
+    if (beyondTitle && directory) break;
+    if (!entry || beyondTitle) continue;
     if ((entry.type === "user" || entry.type === "assistant") && entry.parent_tool_use_id == null) {
       const body = asRecord(entry.message);
       const conversational = entry.isMeta !== true && (entry.type === "user" || body?.model !== "<synthetic>");

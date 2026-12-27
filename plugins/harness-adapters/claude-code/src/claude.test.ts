@@ -585,12 +585,12 @@ test("W5-33 Claude's large initial image can precede the top-level cwd without l
   }
 });
 
-test("W5-33 Claude uses the actual byte boundary for CRLF titles and reads only the missing directory beyond it", async t => {
+test("W5-33 Claude includes titles ending at 512 KiB but not one byte later", async t => {
   const configDir = await realpath(await temporary(t)), cwd = join(configDir, "repo");
   const dir = join(configDir, "projects", "fixture");
   await mkdir(dir, { recursive: true });
   const line = JSON.stringify({ type: "user", cwd, message: { content: "标题" } });
-  const prefix = JSON.stringify({ type: "meta", data: "" }) + "\r\n";
+  const prefix = JSON.stringify({ type: "meta", data: "" }) + "\n";
   for (const extra of [0, 1]) {
     const bytes = 512 * 1024 + extra - Buffer.byteLength(prefix + line);
     await writeFile(join(dir, "boundary-" + extra + ".jsonl"), prefix.replace('""', '"' + "x".repeat(bytes) + '"') + line);

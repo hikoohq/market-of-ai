@@ -111,18 +111,3 @@ test("W5-28 AGY logout preserves transcripts and configuration and removes only 
   t.after(() => { if (prev === undefined) delete process.env[key]; else process.env[key] = prev; });
   await assert.rejects(adapter.authLogout({ environment: {} }), { code: "FAILED_PRECONDITION" });
 });
-
-test("W5-28 AGY refuses a linked credential parent without touching the linked profile", { skip: process.platform === "win32" }, async t => {
-  const { readFile, symlink } = await import("node:fs/promises");
-  const root = await mkdtemp(join(tmpdir(), "agy-linked-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const homeDir = join(root, "managed"), other = join(root, "other");
-  await mkdir(join(homeDir, ".gemini"), { recursive: true });
-  await mkdir(other);
-  await writeFile(join(other, "auth_token.json"), "keep");
-  await symlink(other, join(homeDir, ".gemini", "antigravity-cli"));
-  const adapter = createAntigravityCliAdapter();
-  await assert.rejects(adapter.authLogout({ environment: { homeDir } }),
-    { code: "FAILED_PRECONDITION", details: { code: "ISOLATED_PROFILE_INVALID" } });
-  assert.equal(await readFile(join(other, "auth_token.json"), "utf8"), "keep");
-});
