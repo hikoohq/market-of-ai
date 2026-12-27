@@ -14,7 +14,7 @@ const bundle = await build({
       'import { DEFAULT_UI_PREFERENCES } from "@hikoo-core/ai-law-contracts";',
       'import { UiBridgeProvider } from "@hikoo-core/ai-weaver-ui/react";',
       'export { compareVersion } from "@hikoo-plugins/system-shared/browser";',
-      'export { mergeDiscoverCatalog, buildInstalledEntries, findInstalledEntryByFocusId, resolveInstalledFocusMatch, matchesInstalledStatusFilter, discoverCardBadge, isPluginMutable, isOfflineVerifyInstallable, isRequiresMarketError, uninstallRuntimePlugin, uninstallAdoptedResource, classifyInventoryPlugin, fineTypeToGroup } from "./src/plugin-inventory.ts";',
+      'export { mergeDiscoverCatalog, buildInstalledEntries, findInstalledEntryByFocusId, resolveInstalledFocusMatch, matchesInstalledStatusFilter, discoverCardBadge, isPluginMutable, isOfflineVerifyInstallable, isRequiresMarketError, applyInstallRequiresMarket, uninstallRuntimePlugin, uninstallAdoptedResource, classifyInventoryPlugin, fineTypeToGroup } from "./src/plugin-inventory.ts";',
       'export { isManagementDeniedError } from "./src/usePluginInventory.ts";',
       'export { buildMajorGroupOptions, buildFineTypeOptions, filterCatalogItems } from "./src/components/market-catalog-filter.ts";',
       'import { renderDiscoverCardComposition } from "./src/components/MarketBrowsePanel.tsx";',
@@ -595,4 +595,12 @@ test("M01/M03/M05: available bundled clears stale local_status, reinstall stays 
   assert.equal(adapterHtml.includes('data-action="verify-open-market"'), true);
   assert.equal(adapterHtml.includes('data-action="verify-open-trust"'), false);
   assert.equal(adapterHtml.includes("前往发现市场安装"), true);
+
+  // T4: HTTPS pending-download verifyResult updated in-place when install returns requiresMarket.
+  const httpsPending = { ...reinstallVerify, sourceKind: "https", digestStatus: "pending-download", signature: adapterVerify.signature };
+  assert.equal(mod.isOfflineVerifyInstallable(httpsPending), true);
+  const blockedAfterInstall = mod.applyInstallRequiresMarket(httpsPending);
+  assert.equal(mod.isOfflineVerifyInstallable(blockedAfterInstall), false);
+  const httpsBlockedHtml = mod.renderWithBridge(mod.createElement(mod.PluginVerifyCard, { result: blockedAfterInstall, onOpenMarket: () => {} }));
+  assert.equal(httpsBlockedHtml.includes('data-verify-ok="false"') && httpsBlockedHtml.includes('data-action="verify-open-market"'), true);
 });

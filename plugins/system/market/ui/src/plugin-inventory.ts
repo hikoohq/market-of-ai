@@ -90,6 +90,9 @@ export interface PluginVerifyResult {
   reasons: string[];
 }
 
+const REQUIRES_MARKET_FALLBACK_REASON =
+  "Install this plugin through Market of AI for its approved isolation policy.";
+
 export function isOfflineVerifyInstallable(result: PluginVerifyResult | null | undefined): boolean {
   return Boolean(result?.ok && !result.requiresMarket && result.signature);
 }
@@ -98,15 +101,21 @@ export function isRequiresMarketError(failure: unknown): boolean {
   if (!failure || typeof failure !== "object") return false;
   const rec = failure as {
     details?: { requiresMarket?: unknown };
-    data?: { details?: { requiresMarket?: unknown }; requiresMarket?: unknown };
     cause?: { details?: { requiresMarket?: unknown } };
   };
-  return Boolean(
-    rec.details?.requiresMarket === true ||
-      rec.data?.details?.requiresMarket === true ||
-      rec.data?.requiresMarket === true ||
-      rec.cause?.details?.requiresMarket === true,
-  );
+  const details = rec.details ?? rec.cause?.details;
+  return details?.requiresMarket === true;
+}
+
+export function applyInstallRequiresMarket(
+  result: PluginVerifyResult,
+  reason = REQUIRES_MARKET_FALLBACK_REASON,
+): PluginVerifyResult {
+  const cleanReason = reason.trim() || REQUIRES_MARKET_FALLBACK_REASON;
+  const reasons = result.reasons.includes(cleanReason)
+    ? result.reasons
+    : [...result.reasons, cleanReason];
+  return { ...result, ok: false, requiresMarket: true, reason: cleanReason, reasons };
 }
 
 export interface ShellToolEntry {

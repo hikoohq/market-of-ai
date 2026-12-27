@@ -10,6 +10,7 @@ import {
 } from "@hikoo-core/ai-weaver-ui/react";
 import { errorText } from "../identity-model.js";
 import {
+  applyInstallRequiresMarket,
   isOfflineVerifyInstallable,
   isRequiresMarketError,
   type PluginVerifyResult,
@@ -46,7 +47,6 @@ export function OfflinePluginInstallDrawer({
   const [installing, setInstalling] = useState(false);
   const [verifyResult, setVerifyResult] = useState<PluginVerifyResult | null>(null);
   const [formError, setFormError] = useState("");
-  const [marketRequiredPluginId, setMarketRequiredPluginId] = useState<string | null>(null);
   const lastReverifyRef = useRef(reverifyToken);
   const verifySeqRef = useRef(0);
   const inputSnapshot = JSON.stringify([source.trim(), sigMode, signaturePath.trim(), signatureJson.trim()]);
@@ -60,7 +60,6 @@ export function OfflinePluginInstallDrawer({
     setVerifying(false);
     setVerifyResult(null);
     setFormError("");
-    setMarketRequiredPluginId(null);
   }, []);
 
   const runVerify = useCallback(async () => {
@@ -92,7 +91,6 @@ export function OfflinePluginInstallDrawer({
     const expectedSnapshot = inputSnapshotRef.current;
     setVerifying(true);
     setFormError("");
-    setMarketRequiredPluginId(null);
     try {
       const next = await bridge.invoke<PluginVerifyResult>("throne.plugins.verify", params);
       if (seq !== verifySeqRef.current || expectedSnapshot !== inputSnapshotRef.current) return;
@@ -145,9 +143,9 @@ export function OfflinePluginInstallDrawer({
 
   async function handleInstall() {
     if (!bridge || busy || !isOfflineVerifyInstallable(verifyResult) || !verifyResult?.signature) return;
+    const expectedSnapshot = inputSnapshotRef.current;
     setInstalling(true);
     setFormError("");
-    setMarketRequiredPluginId(null);
     try {
       await bridge.invoke("throne.plugins.install", {
         source: source.trim(),
@@ -165,17 +163,17 @@ export function OfflinePluginInstallDrawer({
       setSignaturePath("");
       setSignatureJson("");
       setVerifyResult(null);
-      setMarketRequiredPluginId(null);
       await onInstalled(installedPluginId);
       onClose();
     } catch (failure) {
       if (isRequiresMarketError(failure)) {
-        setMarketRequiredPluginId(verifyResult.signature.pluginId);
-        setFormError(
-          en
-            ? "This plugin requires Market-approved isolation and cannot be installed offline. Open Discover to install it."
-            : "该插件需在市场批准的隔离策略下运行，不支持离线安装；请前往在线「发现」市场安装。",
-        );
+        if (expectedSnapshot === inputSnapshotRef.current) {
+          const reason =
+            failure && typeof failure === "object" && typeof (failure as { message?: unknown }).message === "string"
+              ? (failure as { message: string }).message
+              : undefined;
+          setVerifyResult((prev) => (prev ? applyInstallRequiresMarket(prev, reason) : prev));
+        }
       } else {
         setFormError(errorText(failure));
       }
@@ -318,24 +316,6 @@ export function OfflinePluginInstallDrawer({
           <p className="market-issue" role="alert">
             {formError}
           </p>
-        )}
-
-        {marketRequiredPluginId !== null && onOpenMarket && (
-          <div className="market-verify-trust-cta" role="status">
-            <span>
-              {en
-                ? `Install “${marketRequiredPluginId}” from Discover with its approved isolation policy.`
-                : `请前往在线「发现」市场安装「${marketRequiredPluginId}」。`}
-            </span>
-            <Button
-              size="small"
-              variant="primary"
-              data-action="offline-install-open-market"
-              onClick={() => onOpenMarket(marketRequiredPluginId)}
-            >
-              {en ? "Install from Discover →" : "前往发现市场安装 →"}
-            </Button>
-          </div>
         )}
 
         {verifyResult && (
