@@ -7,6 +7,7 @@ import {
   useUiBridge,
   useUiLocale,
   type MarketInstaller,
+  type MarketSecretaryConfirmedChannel,
   type MarketTarget,
 } from "@hikoo-core/ai-weaver-ui/react";
 import type {
@@ -348,7 +349,10 @@ export function MarketInstallPanel({
   };
 
   const handleUninstallLocal = useCallback(
-    async (target: MarketTarget, uninstallOptions?: { removeBrowsers?: boolean }) => {
+    async (
+      target: MarketTarget,
+      uninstallOptions?: { removeBrowsers?: boolean; confirmedChannels?: readonly MarketSecretaryConfirmedChannel[] },
+    ) => {
       if (!bridge) return;
       if (target.kind === "plugin") {
         await uninstallRuntimePlugin(bridge, target.id, en);
@@ -365,7 +369,11 @@ export function MarketInstallPanel({
           bridge,
           adoptedType,
           target.id,
-          target.kind === "identity" ? Boolean(uninstallOptions?.removeBrowsers) : undefined,
+          target.kind === "identity"
+            ? { removeBrowsers: Boolean(uninstallOptions?.removeBrowsers) }
+            : target.kind === "secretary" && uninstallOptions?.confirmedChannels
+              ? { confirmedChannels: uninstallOptions.confirmedChannels }
+              : undefined,
         );
         if (result.receiptPending) {
           const targetName =

@@ -244,6 +244,10 @@ test("MarketInstallPanel passes onUninstallLocal for all package types, protects
     const latestShared = captured.at(-1);
     await latestShared.onUninstallLocal({ kind: "skill", id: "example" });
     await latestShared.onUninstallLocal({ kind: "identity", id: "neko" }, { removeBrowsers: true });
+    await latestShared.onUninstallLocal(
+      { kind: "secretary", id: "sec-1" },
+      { confirmedChannels: [{ pluginId: "hikoo.channel-telegram", accountId: "bot-1", reassignedToSecretaryId: "chief" }] },
+    );
     await latestShared.onUninstallLocal({ kind: "plugin", id: "hikoo.channel-telegram" });
     await assert.rejects(
       () => latestShared.onUninstallLocal({ kind: "plugin", id: "hikoo.market" }),
@@ -252,6 +256,14 @@ test("MarketInstallPanel passes onUninstallLocal for all package types, protects
     assert.deepEqual(calls, [
       { method: "market.uninstall", payload: { type: "skill", localId: "example" } },
       { method: "market.uninstall", payload: { type: "identity_template", localId: "neko", removeBrowsers: true } },
+      {
+        method: "market.uninstall",
+        payload: {
+          type: "secretary_template",
+          localId: "sec-1",
+          confirmedChannels: [{ pluginId: "hikoo.channel-telegram", accountId: "bot-1", reassignedToSecretaryId: "chief" }],
+        },
+      },
       { method: "throne.plugins.uninstall", payload: { id: "hikoo.channel-telegram" } },
       { method: "market.adopted.forgetPlugin", payload: { pluginId: "hikoo.channel-telegram" } },
     ]);
