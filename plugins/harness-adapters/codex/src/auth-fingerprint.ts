@@ -70,7 +70,11 @@ export async function codexAuthFingerprint(home: string): Promise<AuthFingerprin
   } catch { return null; }
 }
 
-export async function readCodexAccountFingerprint({ environment }: { environment?: HarnessEnvironmentSpec } = {}): Promise<string | null> {
+export async function readCodexAccountFingerprint({ environment, expectedSubscriptionExpiresAt }: {
+  environment?: HarnessEnvironmentSpec; expectedSubscriptionExpiresAt?: string;
+} = {}): Promise<string | null> {
   const home = environment ? codexHistoryHome(environment) : process.env.CODEX_HOME || codexHistoryHome();
-  return (await codexAuthFingerprint(home))?.fingerprint ?? null;
+  const auth = await codexAuthFingerprint(home);
+  if (expectedSubscriptionExpiresAt !== undefined && auth?.subscription?.subscriptionExpiresAt !== expectedSubscriptionExpiresAt) return null;
+  return auth?.fingerprint ?? null;
 }

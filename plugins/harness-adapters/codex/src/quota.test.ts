@@ -118,6 +118,11 @@ test("Codex subscription exposes only known plan and expiry from the current pro
   const quota = await readCodexOfflineQuota({ environment: { configDir } });
   assert.deepEqual([quota?.planLabel, quota?.subscriptionExpiresAt], ["Pro Lite", "2027-02-01T00:00:00.000Z"]);
   assert.doesNotMatch(JSON.stringify(quota), new RegExp(`private-id|hidden@|id_token|${payload}`));
+  const adapter = new CodexAdapter(), check = { environment: { configDir }, expectedSubscriptionExpiresAt: quota?.subscriptionExpiresAt };
+  assert.equal(await adapter.readAccountFingerprint(check), quota?.accountFingerprint);
+  await save(configDir, "broken.jwt.value");
+  assert.equal(await adapter.readAccountFingerprint(check), null);
+  assert.equal(await adapter.readAccountFingerprint({ environment: { configDir } }), quota?.accountFingerprint);
   await save(root, "broken.jwt.value");
   const { entryPath } = await quotaServer(root);
   const native = await readCodexOfflineQuota({ environment: { env: { CODEX_HOME: root } }, manual: true, entryPath });
