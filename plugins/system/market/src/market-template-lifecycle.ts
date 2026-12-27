@@ -34,6 +34,17 @@ function bindingsFor(state: Installations, row: TemplateInstanceReceipt, base: V
 
 function localTemplate(type: TemplateType, native: Document, approved: Document, bindings: Record<string, string>) {
   const document = publicTemplate(type, native), hidden = new Set<string>();
+  if (type === 'provider_preset') {
+    for (const field of ['description', 'categories', 'tags', 'capabilities']) {
+      if (document[field] === undefined && approved[field] !== undefined) document[field] = approved[field];
+    }
+    const protocols = native.supportedProtocols as ReturnType<typeof getProviderNativeProtocols>;
+    if (approved.protocolUpstreamUrls || protocols.length > 1) {
+      const endpoints = native.endpoints as GatewayChoiceSource['endpoints'];
+      document.protocolUpstreamUrls = Object.fromEntries(protocols.map(protocol =>
+        [protocol, protocol === native.protocol ? native.defaultUpstreamUrl : endpoints?.[protocol]?.upstreamUrl]));
+    }
+  }
   function portableIdentity(value: unknown, before: unknown, field: string) {
     if (typeof value === 'string' && typeof before === 'string' && bindings[identityMarketId(before)] === value) return before;
     const matches = Object.entries(bindings).filter(([, localId]) => localId === value);

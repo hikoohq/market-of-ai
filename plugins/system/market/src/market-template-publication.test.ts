@@ -4,14 +4,16 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import type { Document } from '@hikoo-core/ai-scroll-spec';
+import { validateGateway } from '@hikoo-core/ai-scroll-spec';
 import { writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import { receiptPath, templateReceipt, templateReceiptKey, validPublicAvatarUrl, validTemplateField,
   type TemplateContribution, type TemplateContributionPreview, type TemplateType, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 import { MarketCatalog } from './market-catalog.js';
+import { MarketInstaller } from './market-install.js';
 import { MarketTemplatePublication, type TemplatePublicationForm } from './market-template-publication.js';
 import { MarketTemplates } from './market-template-lifecycle.js';
 import { marketPlugin } from './plugin.js';
-import { fixtureRelease } from './testing/catalog.js';
+import { fixtureCatalog, fixtureRelease, pin } from './testing/catalog.js';
 import { temporaryHome } from './testing/home.js';
 import { writeIntakeResponseFixture } from './testing/publication.js';
 
@@ -78,6 +80,67 @@ async function fixture(t: TestContext, type: TemplateType = 'group_template', ba
   await writeFile(join(home, 'avatars/photo.png'), Buffer.from(png, 'base64'));
   return { home, host, templates, publication: new MarketTemplatePublication(home, host, type, templates), state, exports, uploads, previews };
 }
+
+async function installedPreset(t: TestContext, source: Document) {
+  const base = fixtureRelease('c'.repeat(40), { id: 'provider-presets/' + source.id, name: String(source.name),
+    type: 'provider_preset', market_group: 'infra', entrypoints: { preset: 'preset.json' } },
+  { 'preset.json': JSON.stringify(source) });
+  const home = await temporaryHome(t);
+  const document: Document = {};
+  const host = { async callCapability(_: string, method: string, params: unknown) {
+    if (method === 'gateways.adapters') return { subscriptionTargets: [] };
+    if (method === 'gateways.list') return { gateways: document.name
+      ? [{ id: localId, protocol: document.protocol, endpoints: document.endpoints, document }] : [] };
+    if (method === 'market.gateways.create') {
+      const input = params as { id: string; document: Document };
+      assert.equal(input.id, localId);
+      Object.assign(document, validateGateway(input.id, input.document).document);
+    }
+    return {};
+  } } as PluginHostBridge;
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [base]), host);
+  const request = { ...pin(base), options: { localIds: { [base.id]: localId } } };
+  const plan = await installer.preview(request);
+  assert.equal(plan.ready, true, JSON.stringify(plan.issues));
+  const result = await installer.install({ ...request, previewId: plan.previewId });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const templates = new MarketTemplates(home, { templateBase: async () => base }, host);
+  const copy = { resourceType: 'provider_preset', localId } as const;
+  return { document, preview: () => templates.contributionPreview(copy),
+    select: (preview: TemplateContributionPreview) => templates.contributionExport(copy, preview.previewId, preview.changes.map(c => c.id)) };
+}
+
+test('provider preset contribution preserves DeepSeek addresses and only exports public enabled changes', async t => {
+  const source = JSON.parse(await readFile(new URL('../../../../provider-presets/deepseek/preset.json', import.meta.url), 'utf8'));
+  const { document, preview, select } = await installedPreset(t, source);
+  const secondary = (document.endpoints as Record<string, Document>)['anthropic-messages'];
+  assert.equal(secondary.upstreamUrl, source.protocolUpstreamUrls['anthropic-messages']);
+  assert.deepEqual((await preview()).changes, []);
+  secondary.upstreamUrl = 'https://example.test/anthropic';
+  const edited = await preview();
+  const urls = { ...source.protocolUpstreamUrls, 'anthropic-messages': secondary.upstreamUrl };
+  assert.deepEqual((await select(edited)).changes, [{ path: ['protocolUpstreamUrls'], before: source.protocolUpstreamUrls, after: urls }]);
+  secondary.enabled = false;
+  await assert.rejects(select(edited), { code: 'LOCAL_RESOURCE_CHANGED' });
+  const disabled = (await select(await preview())).changes;
+  assert.deepEqual(disabled.find(c => c.path[0] === 'protocolUpstreamUrls')?.after, { 'openai-chat': source.defaultUpstreamUrl });
+  secondary.enabled = true;
+  for (const url of ['https://example.test/v1?key=private', 'https://user:password@example.test/v1']) {
+    secondary.upstreamUrl = url;
+    const unsafe = await preview();
+    assert.equal(unsafe.changes[0]?.selectable, false);
+    assert.ok(!JSON.stringify(unsafe).includes(url));
+    await assert.rejects(select(unsafe), { code: 'TEMPLATE_EXPORT_UNSAFE' });
+  }
+});
+
+test('provider preset contribution keeps single-protocol defaults and a real model deletion', async t => {
+  const { document, preview, select } = await installedPreset(t, { id: 'single', name: 'Single',
+    supportedProtocols: ['openai-chat'], defaultAuthMode: 'none', defaultUpstreamUrl: 'https://example.test/v1', defaultModel: 'small' });
+  assert.deepEqual((await preview()).changes, []);
+  delete document.defaultModel;
+  assert.deepEqual((await select(await preview())).changes, [{ path: ['defaultModel'], before: 'small', after: null }]);
+});
 
 function groupRelease(fields: Document, identities = dependencies) {
   return fixtureRelease('c'.repeat(40), { id: 'group-templates/team', type: 'group_template', name: group.name,
