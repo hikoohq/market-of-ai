@@ -1,7 +1,7 @@
 import { constants, type Stats } from "node:fs";
 import { lstat, open, readdir, realpath, stat, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { canUsePaidQuotaFallback, classifyQuotaState, primaryQuotaWindowKey, type HarnessLaunchPlan, type HarnessQuotaUpdate,
+import { canUsePaidQuotaFallback, classifyQuotaState, primaryQuotaWindowKey, UNOBSERVED_QUOTA_AT, type HarnessLaunchPlan, type HarnessQuotaUpdate,
   type HarnessReadQuotaOptions, type QuotaWindow } from "@hikoo-core/ai-law-contracts";
 import { isExecutableFile, stopOwned } from "@hikoo-core/ai-tide-core";
 import { checkNativeSessionId } from "@hikoo-core/ai-tide-core/adapter";
@@ -291,7 +291,7 @@ export async function readCodexOfflineQuota(
         if (live?.fingerprint !== auth.fingerprint || live.switchedAtMs !== auth.switchedAtMs) return null;
         const local = root === resolve(defaultDir) ? live : await codexAuthFingerprint(root);
         if (local?.fingerprint !== live.fingerprint || local.switchedAtMs > switchedAtMs) continue;
-        return { ...quota, accountFingerprint: live.fingerprint };
+        return { ...quota, accountFingerprint: live.fingerprint, ...live.subscription };
       } finally { await file.close(); }
     }
     return null;
@@ -332,13 +332,16 @@ export async function readCodexOfflineQuota(
         const live = await codexAuthFingerprint(profile);
         if (!auth) return live === null ? quota : null;
         return live?.fingerprint === auth.fingerprint && live.switchedAtMs === auth.switchedAtMs
-          ? { ...quota, accountFingerprint: live.fingerprint } : null;
+          ? { ...quota, accountFingerprint: live.fingerprint, ...live.subscription } : null;
       }
     }
   }
 
-  if (!onlineRequested) return readOfflineRollouts();
-  if (manual !== true) return null;
-  const fallback = await readOfflineRollouts();
-  return fallback ? { ...fallback, stale: true, errorKind: "transient" } : null;
+  const fallback = !onlineRequested || manual ? await readOfflineRollouts() : null;
+  if (fallback) return onlineRequested ? { ...fallback, stale: true, errorKind: "transient" } : fallback;
+  if (!auth?.subscription?.subscriptionExpiresAt) return null;
+  const live = await codexAuthFingerprint(defaultDir);
+  return live?.fingerprint === auth.fingerprint && live.switchedAtMs === auth.switchedAtMs && live.subscription?.subscriptionExpiresAt
+    ? { state: "unknown", source: "adapter-query", checkedAt: UNOBSERVED_QUOTA_AT, accountFingerprint: live.fingerprint, ...live.subscription }
+    : null;
 }
