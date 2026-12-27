@@ -188,7 +188,6 @@ class AmpStreamSession implements HarnessSession {
   private activeChild?: ChildProcessWithoutNullStreams;
   private running = false;
   private closed = false;
-  private sentFirstTurn = false;
 
   constructor(
     private readonly plan: HarnessLaunchPlan,
@@ -220,7 +219,7 @@ class AmpStreamSession implements HarnessSession {
     if (this.running) throw failedPrecondition("Amp CLI session already has an active turn.");
 
     const messageId = options.messageId ?? randomUUID();
-    const promptText = !this.sentFirstTurn && !this.nativeSessionId && this.systemPrompt?.trim()
+    const promptText = !this.nativeSessionId && this.systemPrompt?.trim()
       ? `${this.systemPrompt.trim()}\n\n${trimmed}`
       : trimmed;
 
@@ -337,7 +336,6 @@ class AmpStreamSession implements HarnessSession {
         });
       });
 
-      this.sentFirstTurn = true;
       const finalText = textParts.length ? textParts.join("") : (finalResultText ?? "");
       if (errorMessage || (exitCode !== 0 && !finalText)) {
         const err = errorMessage ?? "Amp CLI execution failed.";

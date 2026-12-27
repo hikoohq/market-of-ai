@@ -163,16 +163,16 @@ export async function readQueuedTurn(
       }
       const status = asString(matched.status);
       // An external reader reports an active turn as "interrupted" until the writer flushes its completion.
-      const snapshot = status === "interrupted" || (!progressed && status !== "completed" && status !== "failed")
+      const snapshot = status === "interrupted" || status === "inProgress" || (!progressed && status !== "completed" && status !== "failed")
         ? await readSnapshot() : undefined;
       pollSignal.throwIfAborted();
-      const definitelyInterrupted = status === "interrupted" && (snapshot?.state === "aborted" ||
-        (snapshot?.state !== "completed" && candidates.indexOf(matched) < candidates.length - 1));
-      if (status !== "completed" && status !== "failed" && !definitelyInterrupted) continue;
+      const interrupted = status === "inProgress" && snapshot?.explicitAbort === true ||
+        status === "interrupted" && (snapshot?.state === "aborted" ||
+          (snapshot?.state !== "completed" && candidates.indexOf(matched) < candidates.length - 1));
+      if (status !== "completed" && status !== "failed" && !interrupted) continue;
 
       watchdog.clear();
       const complete = status === "completed";
-      const interrupted = status === "interrupted";
       const replyText = turnAgentText(matched);
       const errDetail = asString(asRecord(matched.error)?.message);
       const error = complete ? undefined : interrupted ? "Turn interrupted." : errDetail ?? "Codex turn failed.";

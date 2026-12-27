@@ -24,6 +24,7 @@ type Usage = Partial<Record<keyof typeof counters, number>>;
 type Evidence = Pick<HarnessTurnResult, "turnUsage" | "toolObservable" | "toolCalls" | "nativeReasoningEffort"> & { finalAnswer?: string };
 type TurnScan = {
   state: "in_progress" | "aborted" | "completed";
+  explicitAbort?: true;
   observedEntries: number;
   usageRecords: number;
   reportedError: boolean;
@@ -100,10 +101,11 @@ async function readTurn(path: string, threadId: string, turnId: string, servers:
     let header = false, started = false, certainTools = true, lineNumber = 0;
     let unreadableTail = false;
     let usageValid = true, reportedError = false, observedEntries = 0;
-    let aborted = false;
+    let aborted = false, explicitAbort = false;
     let finalAnswer: string | undefined;
     const snapshot = (state: TurnScan["state"], evidence = usageEvidence(responses)): TurnScan => ({
       state, observedEntries, reportedError, usageRecords: usageValid ? responses.size : 0, evidence: usageValid ? evidence : {},
+      ...(state === "aborted" && explicitAbort && { explicitAbort: true }),
     });
     for await (const line of file.readLines({ autoClose: false, end: info.size - 1 })) {
       lineNumber++;
@@ -130,7 +132,10 @@ async function readTurn(path: string, threadId: string, turnId: string, servers:
       }
       if (!started) continue;
       if (entry.type === "event_msg" && (value.turn_id === turnId || value.turn_id === undefined)) {
-        if (value.type === "turn_aborted") aborted = true;
+        if (value.type === "turn_aborted") {
+          aborted = true;
+          explicitAbort ||= value.turn_id === turnId;
+        }
         if (value.type === "error") reportedError = true;
       }
       if (!allowIncomplete && entry.type === "turn_context" && value.turn_id === turnId &&

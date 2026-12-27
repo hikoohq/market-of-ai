@@ -390,6 +390,32 @@ test("ZCode selects the native TUI model in its launch profile and preserves the
   assert.deepEqual(JSON.parse(await readFile(personal, "utf8")), catalog);
 });
 
+test("W16-M06 CodeBuddy TUI resolves token limits from the selected alias of a shared request model", async t => {
+  const f = await fixture(t, "codebuddy");
+  const modelEndpoint = { baseUrl: "https://gateway.test/v1", apiKey: "fixture", selectedModelId: "alias", models: [
+    { id: "other", requestModel: "request-model", contextLength: 32_000 },
+    { id: "alias", requestModel: "request-model", contextLength: 256_000, maxOutputTokens: 24_000 },
+  ] };
+  const prepared = await f.prepare({ model: "request-model", modelEndpoint });
+  try {
+    const [model] = JSON.parse(await readFile(join(prepared.env.CODEBUDDY_CONFIG_DIR, "models.json"), "utf8")).models;
+    assert.deepEqual([model.id, model.maxInputTokens, model.maxOutputTokens], ["request-model", 256_000, 24_000]);
+  } finally { await f.cleanup(prepared); }
+});
+
+test("W16-M08 Grok TUI honors explicit permissions and rejects unsupported CLI flags", async t => {
+  const f = await fixture(t, "grok-cli"), { entryPath } = f.options;
+  assert.deepEqual((await f.prepare({ permissionMode: "inherit" })).args, []);
+  await mkdir(dirname(entryPath), { recursive: true });
+  const help = flags => writeFile(entryPath, `#!${process.execPath}\nconsole.log("${flags}");\n`, { mode: 0o755 });
+  await help("--resume");
+  await assert.rejects(f.prepare({ permissionMode: "read-only" }), { code: "FAILED_PRECONDITION" });
+  await help("--permission-mode --sandbox --always-approve");
+  const read = await f.prepare({ permissionMode: "read-only", nativeSessionId: sessionId });
+  assert.deepEqual(read.args, ["--resume", sessionId, "--permission-mode", "dontAsk", "--sandbox", "read-only"]);
+  assert.deepEqual((await f.prepare({ permissionMode: "full-access" })).args, ["--always-approve"]);
+});
+
 test("TUI gateway profiles carry the selected model and release launch-owned credentials", async t => {
   const endpoint = { baseUrl: "https://gateway.test/v1", apiKey: "fixture-gateway-secret", protocol: "openai-chat",
     models: [{ id: "fixture-model", contextLength: 256_000, maxOutputTokens: 16_384 }] };
