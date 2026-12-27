@@ -28,6 +28,19 @@ test('legacy owned Skill drafts move to the original account and origin', async 
   assert.deepEqual(await new MarketSkillPublication(home, host).view(), record);
 });
 
+test('Skill selection skips build output but keeps public environment examples', async t => {
+  const root = await temporaryHome(t), source = join(root, 'skill'), home = join(root, 'home');
+  for (const dir of ['node_modules', '__pycache__']) {
+    await mkdir(join(source, dir), { recursive: true });
+    await writeFile(join(source, dir, 'cache'), 'build');
+  }
+  for (const name of ['SKILL.md', '.env.dev.example', '.x.tmp', 'a.tmp']) await writeFile(join(source, name), 'sample');
+  const selected = await selectPublicationSkill(home, source);
+  assert.deepEqual(selected.files.map(file => file.path), ['.env.dev.example', 'SKILL.md', 'a.tmp']);
+  await writeFile(join(source, '.env.production'), 'LOCAL=only');
+  await assert.rejects(selectPublicationSkill(home, source), /本机配置/);
+});
+
 test('Skill selection rejects local configuration and an oversized tree before staging', async t => {
   const root = await temporaryHome(t);
   const home = join(root, 'home'), source = join(root, 'skill');
