@@ -1,5 +1,5 @@
 import { MARKET_PLUGIN_ID, type UiBridge } from "@hikoo-core/ai-law-contracts";
-import type { MarketSecretaryConfirmedChannel } from "@hikoo-core/ai-weaver-ui/react";
+import type { MarketSecretaryConfirmedChannel } from "./secretary-uninstall-preview.js";
 import {
   compareVersion,
   type MarketAdoptedCopy,
