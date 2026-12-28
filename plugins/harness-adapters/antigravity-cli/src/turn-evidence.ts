@@ -7,7 +7,7 @@ import {
   conflict, type HarnessQuotaUpdate, type HarnessSession, type HarnessTurnEvent, type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
 import { isPathWithin, readJsonlWindow } from "@hikoo-core/ai-tide-core";
-import { checkNativeSessionId } from "@hikoo-core/ai-tide-core/adapter";
+import { checkNativeSessionId, type AcpSendOptions } from "@hikoo-core/ai-tide-core/adapter";
 
 import { nativeTurnUsage } from "./usage.js";
 export { ANTIGRAVITY_CLI_TURN_USAGE_SOURCE } from "./usage.js";
@@ -142,7 +142,7 @@ function submittedText(row: Row): string {
   return content.startsWith(openingTag) && end >= openingTag.length ? content.slice(openingTag.length, end).trim() : content;
 }
 
-function evidenceFor(steps: Step[], userText: string, allowIncomplete: boolean) {
+function turnStepsAfterInput(steps: Step[], userText: string, allowIncomplete: boolean) {
   const inputs = steps.filter(({ row }) => row.type === "USER_INPUT");
   const [input, nextInput] = inputs;
   if (steps.some(({ row, step }) => (!input || step < input.step) && (row.type === "PLANNER_RESPONSE" || row.type === "GENERIC"))) return;
@@ -150,7 +150,47 @@ function evidenceFor(steps: Step[], userText: string, allowIncomplete: boolean) 
   const submitted = submittedText(input.row);
   if ((!allowIncomplete && nextInput) || (submitted !== userText && !submitted.endsWith(`\n\n${userText}`))) return;
 
-  const after = steps.filter(({ step }) => step > input.step && step < (nextInput?.step ?? Infinity));
+  return steps.filter(({ step }) => step > input.step && step < (nextInput?.step ?? Infinity));
+}
+
+function watchTurnActivity(
+  sessionId: string, dataDir: string, userText: string, baseline: AntigravityCliTranscriptCursor | undefined, touch: () => void,
+) {
+  const offset = baseline?.offset ?? 0;
+  let lastCheckedSize = offset, lastTouchedStep = baseline?.lastStep ?? -1;
+  const schedule = () => setTimeout(sample, 30_000).unref();
+  let timer: NodeJS.Timeout | undefined = schedule();
+
+  async function sample() {
+    const progress = await withTranscript(sessionId, dataDir, async (file, info) => {
+      if (info.size <= lastCheckedSize || info.size - offset > MAX_NATIVE_BYTES) return;
+      if (baseline && (info.dev !== baseline.device || info.ino !== baseline.inode ||
+          digest(await readBytes(file, baseline.prefixOffset, offset)) !== baseline.prefixDigest)) return;
+      const bytes = await readBytes(file, offset, info.size);
+      if (bytes.at(-1) !== 0x0a) return;
+      const text = decode(bytes);
+      const steps = text && nativeSteps(text, baseline?.lastStep ?? -1);
+      if (!steps) return;
+      const after = turnStepsAfterInput(steps, userText, true);
+      return { size: info.size, step: after === RETRY ? undefined : after?.at(-1)?.step };
+    });
+    if (!timer) return;
+    if (progress && progress !== RETRY) {
+      lastCheckedSize = progress.size;
+      if (progress.step !== undefined && progress.step > lastTouchedStep) {
+        lastTouchedStep = progress.step;
+        touch();
+      }
+    }
+    timer = schedule();
+  }
+
+  return () => { clearTimeout(timer); timer = undefined; };
+}
+
+function evidenceFor(steps: Step[], userText: string, allowIncomplete: boolean) {
+  const after = turnStepsAfterInput(steps, userText, allowIncomplete);
+  if (after === undefined || after === RETRY) return after;
   const planners = after.filter(({ row }) => row.type === "PLANNER_RESPONSE");
   let failed = false;
   for (const { row } of after) {
@@ -359,7 +399,11 @@ export function wrapAntigravityCliSession(
         };
         let result: HarnessTurnResult;
         try {
-          result = await session.send(text, { ...options, messageId });
+          const sendOptions: AcpSendOptions = {
+            ...options, messageId,
+            watchPromptActivity: skipEvidence ? undefined : touch => watchTurnActivity(nativeSessionId, dataDir, userText, baseline, touch),
+          };
+          result = await session.send(text, sendOptions);
         } catch (error) {
           if (!turn.accepted) {
             lastUnconfirmed = previousUnconfirmed;

@@ -2,9 +2,12 @@ import * as assert from "node:assert/strict";
 import { appendFile, mkdir, mkdtemp, rename, rm, symlink, truncate, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { PassThrough } from "node:stream";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { HarnessQuotaUpdate, HarnessSession, HarnessTurnEvent } from "@hikoo-core/ai-law-contracts";
+import { JsonRpcPeer, LineTransport } from "@hikoo-core/ai-tide-core";
+import { AcpStdioSession } from "@hikoo-core/ai-tide-core/adapter";
 import { createAntigravityCliAdapter } from "./index.js";
 import { readUsage } from "./usage.js";
 import {
@@ -45,6 +48,41 @@ async function writeTranscript(file: string, ...rows: Row[]) {
 function usage(steps: number[], inputTokens = 18, cachedInputTokens = 7, outputTokens = 3) {
   return { source: ANTIGRAVITY_CLI_TURN_USAGE_SOURCE, responseIds: steps.map(step => `step-${step}`),
     inputTokens, cachedInputTokens, outputTokens };
+}
+
+for (const active of [true, false]) {
+  test(`ACP native activity: ${active ? "a tool step sustains a long turn" : "user input alone times out"}`, async t => {
+    const { dataDir, file } = await fixture(t);
+    const pipe = new PassThrough(), peer = new JsonRpcPeer(new LineTransport({ input: pipe, output: pipe }));
+    const session = wrapAntigravityCliSession(new AcpStdioSession({
+      label: "Antigravity CLI", targetId: "antigravity-cli", nativeSessionId: sessionId,
+      connection: { peer, steering: false, closeSession: false, agentCapabilities: {}, failureContext: () => undefined,
+        stop: async () => peer.close() },
+    }), { dataDir, evidenceOptions: noRetry });
+    t.after(() => session.close());
+    let finish!: () => void, sample: unknown;
+    const started = new Promise<void>(resolve => peer.onRequest("session/prompt", () => new Promise(done => {
+      finish = () => done({ stopReason: "end_turn" });
+      resolve();
+    })));
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const clock = globalThis.setTimeout;
+    // Await the real transcript read before advancing the virtual idle deadline.
+    t.mock.method(globalThis, "setTimeout", (fn: () => unknown, ms?: number) =>
+      clock(ms === 30_000 ? () => { sample = fn(); } : fn, ms));
+    const pending = session.send("build");
+    await started;
+    await writeTranscript(file, user(0, "build"), ...(active ? [{ step_index: 1, type: "GENERIC" }] : []));
+    t.mock.timers.tick(600_000);
+    await sample;
+    t.mock.timers.tick(active ? 400_000 : 300_000);
+    finish();
+    if (active) assert.equal((await pending).complete, true);
+    else {
+      await assert.rejects(pending, { code: "TIMEOUT" });
+      assert.equal(peer.isClosed, true);
+    }
+  });
 }
 
 test("attributes multi-step usage to one USER_INPUT and advances the transcript cursor", async t => {
