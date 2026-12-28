@@ -85,7 +85,37 @@ export interface PluginVerifyResult {
   digestStatus: "skipped" | "pending-download" | "matched" | "mismatch" | "unreadable";
   actualSha256?: string;
   digestError?: string;
+  requiresMarket?: boolean;
+  reason?: string;
   reasons: string[];
+}
+
+const REQUIRES_MARKET_FALLBACK_REASON =
+  "Install this plugin through Market of AI for its approved isolation policy.";
+
+export function isOfflineVerifyInstallable(result: PluginVerifyResult | null | undefined): boolean {
+  return Boolean(result?.ok && !result.requiresMarket && result.signature);
+}
+
+export function isRequiresMarketError(failure: unknown): boolean {
+  if (!failure || typeof failure !== "object") return false;
+  const rec = failure as {
+    details?: { requiresMarket?: unknown };
+    cause?: { details?: { requiresMarket?: unknown } };
+  };
+  const details = rec.details ?? rec.cause?.details;
+  return details?.requiresMarket === true;
+}
+
+export function applyInstallRequiresMarket(
+  result: PluginVerifyResult,
+  reason = REQUIRES_MARKET_FALLBACK_REASON,
+): PluginVerifyResult {
+  const cleanReason = reason.trim() || REQUIRES_MARKET_FALLBACK_REASON;
+  const reasons = result.reasons.includes(cleanReason)
+    ? result.reasons
+    : [...result.reasons, cleanReason];
+  return { ...result, ok: false, requiresMarket: true, reason: cleanReason, reasons };
 }
 
 export interface ShellToolEntry {
@@ -361,10 +391,14 @@ export function mergeDiscoverCatalog(
     }
 
     let localStatus = item.local_status;
-    if (matchedPlugin && matchedPlugin.source !== "available") {
-      const hasNewerOnline =
-        matchedPlugin.activeVersion && compareVersion(item.version, matchedPlugin.activeVersion) > 0;
-      localStatus = hasNewerOnline ? "updatable" : "installed";
+    if (matchedPlugin) {
+      if (matchedPlugin.source === "available") {
+        localStatus = undefined;
+      } else {
+        const hasNewerOnline =
+          matchedPlugin.activeVersion && compareVersion(item.version, matchedPlugin.activeVersion) > 0;
+        localStatus = hasNewerOnline ? "updatable" : "installed";
+      }
     }
     const localCopyIds = copiesByMarketId.get(item.id);
 

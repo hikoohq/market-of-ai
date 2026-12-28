@@ -4,6 +4,7 @@ import type { PluginVerifyResult } from "../plugin-inventory.js";
 export interface PluginVerifyCardProps {
   result: PluginVerifyResult;
   onTrustPublisher?: (pluginId: string) => void;
+  onOpenMarket?: (pluginId?: string) => void;
 }
 
 function actionLabel(action: PluginVerifyResult["action"], en: boolean): string {
@@ -89,6 +90,9 @@ function localizeVerifyIssue(raw: string, isCommunity: boolean, en: boolean): st
   if (/^Community plugins cannot be installed offline/i.test(trimmed)) {
     return "社区插件（community.*）受安全策略限制，不支持离线包安装，请前往在线「发现」市场安装。";
   }
+  if (/Install this plugin through Market of AI/i.test(trimmed)) {
+    return "该插件需经由市场受控隔离策略运行（如社区插件或第三方 AI 引擎适配器），不支持离线安装，请前往在线「发现」市场安装。";
+  }
   if (/^Archive SHA-256 mismatch/i.test(trimmed)) {
     return "归档文件 SHA-256 摘要与签名声明不一致。";
   }
@@ -98,11 +102,12 @@ function localizeVerifyIssue(raw: string, isCommunity: boolean, en: boolean): st
   return trimmed;
 }
 
-export function PluginVerifyCard({ result, onTrustPublisher }: PluginVerifyCardProps) {
+export function PluginVerifyCard({ result, onTrustPublisher, onOpenMarket }: PluginVerifyCardProps) {
   const en = useUiLocale().startsWith("en");
   const sig = result.signature;
   const isCommunityPlugin = Boolean(sig?.pluginId.startsWith("community."));
-  const needsTrust = result.trustStatus === "untrusted" && Boolean(sig?.pluginId);
+  const requiresMarket = Boolean(result.requiresMarket);
+  const needsTrust = !requiresMarket && result.trustStatus === "untrusted" && Boolean(sig?.pluginId);
   const localizedIssues = Array.from(
     new Set(
       [
@@ -213,13 +218,27 @@ export function PluginVerifyCard({ result, onTrustPublisher }: PluginVerifyCardP
         )}
       </dl>
 
-      {needsTrust && isCommunityPlugin && sig && (
+      {(requiresMarket || (needsTrust && isCommunityPlugin)) && sig && (
         <div className="market-verify-trust-cta" role="status">
           <span>
-            {en
-              ? `Community plugin “${sig.pluginId}” cannot be trusted or installed offline. Review its publisher key and install from Discover.`
-              : `社区插件「${sig.pluginId}」受安全策略限制，不支持离线信任公钥与离线导入；请前往在线「发现」市场审查发布者公钥后安装。`}
+            {isCommunityPlugin
+              ? (en
+                  ? `Community plugin “${sig.pluginId}” cannot be trusted or installed offline. Review its publisher key and install from Discover.`
+                  : `社区插件「${sig.pluginId}」受安全策略限制，不支持离线信任公钥与离线导入；请前往在线「发现」市场审查发布者公钥后安装。`)
+              : (en
+                  ? `Plugin “${sig.pluginId}” requires Market-approved isolation (such as third-party engine adapters) and cannot be installed offline. Install it from Discover instead.`
+                  : `插件「${sig.pluginId}」需在市场批准的隔离策略下运行（如第三方 AI 引擎适配器），不支持离线安装；请前往在线「发现」市场安装。`)}
           </span>
+          {onOpenMarket && (
+            <Button
+              size="small"
+              variant="primary"
+              data-action="verify-open-market"
+              onClick={() => onOpenMarket(sig.pluginId)}
+            >
+              {en ? "Install from Discover →" : "前往发现市场安装 →"}
+            </Button>
+          )}
         </div>
       )}
 

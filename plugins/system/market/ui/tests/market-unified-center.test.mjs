@@ -14,7 +14,7 @@ const bundle = await build({
       'import { DEFAULT_UI_PREFERENCES } from "@hikoo-core/ai-law-contracts";',
       'import { UiBridgeProvider } from "@hikoo-core/ai-weaver-ui/react";',
       'export { compareVersion } from "@hikoo-plugins/system-shared/browser";',
-      'export { mergeDiscoverCatalog, buildInstalledEntries, findInstalledEntryByFocusId, resolveInstalledFocusMatch, matchesInstalledStatusFilter, discoverCardBadge, isPluginMutable, uninstallRuntimePlugin, uninstallAdoptedResource, classifyInventoryPlugin, fineTypeToGroup } from "./src/plugin-inventory.ts";',
+      'export { mergeDiscoverCatalog, buildInstalledEntries, findInstalledEntryByFocusId, resolveInstalledFocusMatch, matchesInstalledStatusFilter, discoverCardBadge, isPluginMutable, isOfflineVerifyInstallable, isRequiresMarketError, applyInstallRequiresMarket, uninstallRuntimePlugin, uninstallAdoptedResource, classifyInventoryPlugin, fineTypeToGroup } from "./src/plugin-inventory.ts";',
       'export { isManagementDeniedError } from "./src/usePluginInventory.ts";',
       'export { buildMajorGroupOptions, buildFineTypeOptions, filterCatalogItems } from "./src/components/market-catalog-filter.ts";',
       'import { renderDiscoverCardComposition } from "./src/components/MarketBrowsePanel.tsx";',
@@ -557,4 +557,69 @@ test("resolveCardStatus marks alternate-copy installs distinctly from canonical 
   assert.deepEqual(mod.resolveCardStatus(altRow, true), { tone: "info", label: "Copy: release-handoff-2" });
   assert.deepEqual(mod.resolveCardStatus(altRow, false), { tone: "info", label: "已装副本：release-handoff-2" });
   assert.deepEqual(mod.resolveCardStatus({ ...altRow, local_copy_ids: ["release-handoff"] }, true), { tone: "ok", label: "Installed" });
+});
+
+test("M01/M03/M05: available bundled clears stale local_status, reinstall stays installable, and requiresMarket points to Discover", () => {
+  // M01: uninstalled bundled official plugin with stale online local_status must be treated as not installed.
+  const staleCatalog = {
+    ...sampleOnlineCatalog,
+    items: sampleOnlineCatalog.items.map((item) =>
+      item.id === "channels/telegram" ? { ...item, local_status: "installed" } : item,
+    ),
+  };
+  const merged = mod.mergeDiscoverCatalog(staleCatalog, sampleInventory);
+  const telegram = merged?.items.find((row) => row.id === "channels/telegram");
+  assert.equal(telegram?.local_status, undefined);
+  assert.equal(
+    mod.buildInstalledEntries(sampleInventory, [], staleCatalog.items, []).some((e) => e.id === "hikoo.channel-telegram"),
+    false,
+  );
+
+  // M03: same-version reinstall of a broken plugin must not be blocked when verify reports ok:true.
+  const reinstallVerify = {
+    ok: true,
+    sourceKind: "local",
+    sourceValid: true,
+    action: "reinstall",
+    signature: { pluginId: "hikoo.demo", version: "1.0.0", target: "any", sha256: "a".repeat(64), signature: "sig" },
+    digestStatus: "matched",
+    reasons: [],
+  };
+  assert.equal(mod.isOfflineVerifyInstallable(reinstallVerify), true);
+
+  // M05: trusted third-party adapter flagged requiresMarket:true is blocked offline and offers Discover CTA.
+  const adapterVerify = {
+    ok: false,
+    requiresMarket: true,
+    reason: "Install this plugin through Market of AI for its approved isolation policy.",
+    sourceKind: "local",
+    sourceValid: true,
+    trustStatus: "trusted",
+    signatureValid: true,
+    signature: { pluginId: "vendor.custom.adapter", version: "1.0.0", target: "any", sha256: "b".repeat(64), signature: "sig" },
+    digestStatus: "matched",
+    reasons: ["Install this plugin through Market of AI for its approved isolation policy."],
+  };
+  assert.equal(mod.isOfflineVerifyInstallable(adapterVerify), false);
+  assert.equal(mod.isRequiresMarketError({ code: "FORBIDDEN", details: { requiresMarket: true } }), true);
+  assert.equal(mod.isRequiresMarketError({ code: "FORBIDDEN" }), false);
+
+  const adapterHtml = mod.renderWithBridge(
+    mod.createElement(mod.PluginVerifyCard, {
+      result: adapterVerify,
+      onTrustPublisher: () => {},
+      onOpenMarket: () => {},
+    }),
+  );
+  assert.equal(adapterHtml.includes('data-action="verify-open-market"'), true);
+  assert.equal(adapterHtml.includes('data-action="verify-open-trust"'), false);
+  assert.equal(adapterHtml.includes("前往发现市场安装"), true);
+
+  // T4: HTTPS pending-download verifyResult updated in-place when install returns requiresMarket.
+  const httpsPending = { ...reinstallVerify, sourceKind: "https", digestStatus: "pending-download", signature: adapterVerify.signature };
+  assert.equal(mod.isOfflineVerifyInstallable(httpsPending), true);
+  const blockedAfterInstall = mod.applyInstallRequiresMarket(httpsPending);
+  assert.equal(mod.isOfflineVerifyInstallable(blockedAfterInstall), false);
+  const httpsBlockedHtml = mod.renderWithBridge(mod.createElement(mod.PluginVerifyCard, { result: blockedAfterInstall, onOpenMarket: () => {} }));
+  assert.equal(httpsBlockedHtml.includes('data-verify-ok="false"') && httpsBlockedHtml.includes('data-action="verify-open-market"'), true);
 });

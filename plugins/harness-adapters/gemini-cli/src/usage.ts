@@ -3,9 +3,11 @@ import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import type { HarnessReadUsageOptions, HarnessUsageRecord } from "@hikoo-core/ai-law-contracts";
 import { walkFiles } from "@hikoo-core/ai-tide-core";
-import { collectExtraUsageTargets, scanLocalUsage, usageCount, usageId, usageObject, usageText, usageTime } from "@hikoo-core/ai-tide-core/adapter";
+import { collectExtraUsageTargets, scanLocalUsage, usageCount, usageId, usageJsonLines, usageObject, usageText, usageTime } from "@hikoo-core/ai-tide-core/adapter";
 
 const HEADER_BYTES = 64 * 1024;
+
+const sessionFile = (path: string) => basename(path).startsWith("session-") && /\.jsonl?$/.test(path);
 
 async function readSessionId(path: string): Promise<string | undefined> {
   try {
@@ -43,7 +45,7 @@ export async function findGeminiSessionFile(geminiDir: string, sessionId: string
   const root = await realpath(tmp).catch(() => undefined);
   if (!root) return;
   const paths = (await walkFiles(root, "").catch(() => []))
-    .filter(path => basename(path).startsWith("session-") && (path.endsWith(".json") || path.endsWith(".jsonl")));
+    .filter(sessionFile);
   const matches: string[] = [];
   for (const path of paths) {
     if (await readSessionId(path) === sessionId) matches.push(path);
@@ -56,58 +58,63 @@ export async function findGeminiSessionFile(geminiDir: string, sessionId: string
   }
 }
 
-function parseSessionChat(raw: string, filePath: string, usageRoot: string): HarnessUsageRecord[] {
-  let doc: unknown;
-  try {
-    doc = JSON.parse(raw);
-  } catch {
-    return [];
+function messageUsage(msg: Record<string, unknown>, type: string, usageRoot: string, sessionId: string, index: number,
+  fallbackTime?: string): HarnessUsageRecord | undefined {
+  if (type !== "gemini" && type !== "assistant" && type !== "model") return;
+  const tokens = usageObject(msg.tokens) ?? usageObject(msg.usage);
+  if (!tokens) return;
+  const inputTokens = usageCount(tokens.input) ?? usageCount(tokens.promptTokens);
+  const outputTokens = usageCount(tokens.output) ?? usageCount(tokens.candidatesTokens);
+  const cacheReadTokens = usageCount(tokens.cached);
+  const reasoningTokens = usageCount(tokens.thoughts);
+  if (inputTokens === undefined && outputTokens === undefined && cacheReadTokens === undefined && reasoningTokens === undefined) {
+    return;
   }
-  const root = usageObject(doc);
-  const messages = Array.isArray(root?.messages) ? root.messages : [];
-  const sessionId = usageText(root?.sessionId) ?? basename(filePath, ".json");
-  const records: HarnessUsageRecord[] = [];
-  for (let i = 0; i < messages.length; i++) {
-    const msg = usageObject(messages[i]);
-    if (!msg) continue;
-    const type = usageText(msg.type) ?? usageText(msg.role);
-    if (type !== "gemini" && type !== "assistant" && type !== "model") continue;
-    const tokens = usageObject(msg.tokens) ?? usageObject(msg.usage);
-    if (!tokens) continue;
-    const inputTokens = usageCount(tokens.input) ?? usageCount(tokens.promptTokens);
-    const outputTokens = usageCount(tokens.output) ?? usageCount(tokens.candidatesTokens);
-    const cacheReadTokens = usageCount(tokens.cached);
-    const reasoningTokens = usageCount(tokens.thoughts);
-    if (inputTokens === undefined && outputTokens === undefined && cacheReadTokens === undefined && reasoningTokens === undefined) {
-      continue;
-    }
-    const ts = usageTime(msg.timestamp) ?? usageTime(root?.lastUpdated) ?? usageTime(root?.startTime);
-    if (!ts) continue;
-    const model = usageText(msg.model);
-    const id = usageId(usageRoot, sessionId, usageText(msg.id) ?? String(i), ts);
-    if (!id) continue;
-    records.push({
-      id,
-      ts,
-      nativeSessionId: sessionId,
-      ...(model ? { model } : {}),
-      ...(inputTokens !== undefined ? { inputTokens } : {}),
-      ...(outputTokens !== undefined ? { outputTokens } : {}),
-      ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
-      ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
-    });
-  }
-  return records;
+  const ts = usageTime(msg.timestamp) ?? fallbackTime;
+  if (!ts) return;
+  const model = usageText(msg.model);
+  const messageId = usageText(msg.id);
+  const id = messageId ? usageId(usageRoot, sessionId, messageId) : usageId(usageRoot, sessionId, String(index), ts);
+  if (!id) return;
+  return {
+    id,
+    ts,
+    nativeSessionId: sessionId,
+    ...(model ? { model } : {}),
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
+  };
 }
 
 export async function readUsage(targetId: string, geminiDir: string, options: HarnessReadUsageOptions = {}) {
   const targets = await collectExtraUsageTargets(geminiDir, options.extraDirs, async (root, extra) => {
     const dirs = extra ? [join(root, ".gemini", "tmp"), join(root, "tmp")] : [join(root, "tmp")];
-    return (await Promise.all(dirs.map(dir => walkFiles(dir, ".json")))).flat()
-      .filter(filePath => basename(filePath).startsWith("session-"));
+    return (await Promise.all(dirs.map(dir => walkFiles(dir, "")))).flat().filter(sessionFile);
   });
-  return scanLocalUsage(targetId, targets, options, async function* (file, filePath, _size, { root }) {
-    const raw = await file.readFile({ encoding: "utf8" });
-    yield* parseSessionChat(raw, filePath, root);
-  });
+  return scanLocalUsage(targetId, targets, options, async function* (file, filePath, size, { root }) {
+    if (filePath.endsWith(".jsonl")) {
+      let header: Record<string, unknown> | undefined, index = 0;
+      for await (const msg of usageJsonLines(file, size)) {
+        if (!header) { header = msg; continue; }
+        const type = usageText(msg.type) ?? usageText(msg.role);
+        if (!type || !["user", "gemini", "assistant", "model", "system", "info", "error", "warning", "debug"].includes(type)) continue;
+        const row = messageUsage(msg, type, root, usageText(header.sessionId) ?? basename(filePath, ".jsonl"), index++,
+          usageTime(header.lastUpdated) ?? usageTime(header.startTime));
+        if (row) yield row;
+      }
+      return;
+    }
+    const doc = usageObject(JSON.parse(await file.readFile("utf8")));
+    if (!Array.isArray(doc?.messages)) return;
+    const sessionId = usageText(doc.sessionId) ?? basename(filePath, ".json");
+    for (const [index, raw] of doc.messages.entries()) {
+      const msg = usageObject(raw);
+      if (!msg) continue;
+      const row = messageUsage(msg, usageText(msg.type) ?? usageText(msg.role) ?? "", root, sessionId, index,
+        usageTime(doc.lastUpdated) ?? usageTime(doc.startTime));
+      if (row) yield row;
+    }
+  }, 3);
 }

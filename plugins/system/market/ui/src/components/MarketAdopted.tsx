@@ -32,6 +32,7 @@ import {
   pluginPublisherLabel,
   pluginStatusBadge,
   resolveInstalledFocusMatch,
+  resolveOnlineNativePluginId,
   uninstallAdoptedResource,
   type InstalledEntry,
   type InstalledStatusFilter,
@@ -72,6 +73,7 @@ interface Props {
   onApplied: () => void;
   onBusy: (busy: boolean) => void;
   onMarket: (pin?: MarketPin) => void;
+  onOpenBrowseItem?: (itemId: string) => void;
   reloadInventory?: () => Promise<void>;
   refreshCatalog?: (refresh: boolean) => Promise<void>;
   onViewLocalIdentity?: (localId: string) => void;
@@ -153,6 +155,7 @@ export function MarketAdopted({
   onApplied,
   onBusy,
   onMarket,
+  onOpenBrowseItem,
   reloadInventory,
   refreshCatalog,
   onViewLocalIdentity,
@@ -1079,6 +1082,30 @@ export function MarketAdopted({
         onRequestTrustPublisher={(pluginId) => {
           setImportDrawerOpen(false);
           setTrustDrawer({ initialPluginId: pluginId, returnToImport: true });
+        }}
+        onOpenMarket={(pluginId) => {
+          setImportDrawerOpen(false);
+          const cleanId = pluginId?.trim();
+          if (cleanId) {
+            const matchedCatalog = (catalogItems ?? []).find(
+              (item) =>
+                item.id === cleanId ||
+                resolveOnlineNativePluginId(item as MarketCatalogItem & { community?: { native_plugin_id?: string } }) === cleanId,
+            );
+            if (matchedCatalog) {
+              onMarket({
+                id: matchedCatalog.id,
+                version: matchedCatalog.version,
+                commit: matchedCatalog.commit_sha,
+              });
+              return;
+            }
+            if (onOpenBrowseItem) {
+              onOpenBrowseItem(cleanId);
+              return;
+            }
+          }
+          onMarket();
         }}
       />
 

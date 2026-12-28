@@ -359,6 +359,7 @@ function MarketHubAppInner() {
                 else marketNavigation.onClear();
                 openMarket();
               }}
+              onOpenBrowseItem={openBrowseItem}
               reloadInventory={reloadInventory}
               refreshCatalog={refreshCatalogItems}
               onViewLocalIdentity={viewLocalIdentity}
