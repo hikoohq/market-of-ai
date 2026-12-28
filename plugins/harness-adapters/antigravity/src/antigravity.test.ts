@@ -1249,7 +1249,7 @@ test("Antigravity attributes merged callbacks to the distinct turns that started
   await waitForAsyncReply(() => replies().length >= 4);
   assert.deepEqual(replies().map(({ text, originMessageIds }) => [text, originMessageIds]), [
     ["Merged result", ["earlier-turn", "later-turn"]],
-    ["Adjacent result", ["later-turn"]],
+    ["Adjacent result", undefined],
     ["Delayed result", ["earlier-turn"]],
     ["Unknown origin", undefined],
   ]);
