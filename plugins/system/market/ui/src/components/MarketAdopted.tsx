@@ -13,6 +13,15 @@ import {
   type ListDetailMode,
 } from "@hikoo-core/ai-weaver-ui/react";
 import {
+  describeSecretaryUninstallPreview,
+  formatSecretaryIdentityMatchLabel,
+  parseSecretaryChannelConfirmationDetails,
+  parseSecretaryDeletePreview,
+  parseSecretaryIdentityInUseDetails,
+  type MarketSecretaryDeletePreview,
+  type MarketSecretaryIdentityInUseDetails,
+} from "../secretary-uninstall-preview.js";
+import {
   assessmentSubjectType,
   type MarketAdoptedCopy,
   type MarketCatalogItem,
@@ -184,6 +193,18 @@ export function MarketAdopted({
   const [showUpgradePreview, setShowUpgradePreview] = useState(false);
   const [confirmUninstallKey, setConfirmUninstallKey] = useState<string | null>(null);
   const [removeBrowsers, setRemoveBrowsers] = useState(false);
+  const [secretaryPreview, setSecretaryPreview] = useState<
+    | null
+    | { key: string; status: "loading" }
+    | { key: string; status: "ready"; data: MarketSecretaryDeletePreview; staleChanged?: boolean }
+    | { key: string; status: "missing" }
+    | { key: string; status: "error"; message: string }
+  >(null);
+  const [identityInUseBlock, setIdentityInUseBlock] = useState<{
+    key: string;
+    details: MarketSecretaryIdentityInUseDetails;
+  } | null>(null);
+  const previewSeqRef = useRef(0);
   const [workingKey, setWorkingKey] = useState<string | null>(null);
   const [refreshingManual, setRefreshingManual] = useState(false);
 
@@ -327,9 +348,12 @@ export function MarketAdopted({
   }, [ambiguousNotice, filteredEntries, selected, selectedKey]);
 
   useEffect(() => {
+    previewSeqRef.current += 1;
     setShowUpgradePreview(false);
     setConfirmUninstallKey(null);
     setRemoveBrowsers(false);
+    setSecretaryPreview(null);
+    setIdentityInUseBlock(null);
   }, [activeEntry?.key]);
 
   const hasFilters =
@@ -457,18 +481,75 @@ export function MarketAdopted({
     }
   };
 
-  async function handleUninstallAdopted(copy: MarketAdoptedCopy) {
+  const loadSecretaryUninstallPreview = (entryKey: string, localId: string) => {
+    if (!bridge) return;
+    const seq = ++previewSeqRef.current;
+    setSecretaryPreview({ key: entryKey, status: "loading" });
+    void bridge
+      .invoke<unknown>("market.secretaries.previewDelete", { id: localId })
+      .then((res) => {
+        if (seq !== previewSeqRef.current) return;
+        const parsed = parseSecretaryDeletePreview(res);
+        if (parsed) {
+          setSecretaryPreview({ key: entryKey, status: "ready", data: parsed });
+        } else {
+          setSecretaryPreview({
+            key: entryKey,
+            status: "error",
+            message: en ? "Could not read linked channel bindings for this secretary." : "未能读取该秘书关联的外部渠道，请重试。",
+          });
+        }
+      })
+      .catch((failure) => {
+        if (seq !== previewSeqRef.current) return;
+        const rec = failure as { code?: string; details?: { code?: string } } | null;
+        if (rec?.code === "NOT_FOUND" || rec?.details?.code === "SECRETARY_NOT_FOUND") {
+          setSecretaryPreview({ key: entryKey, status: "missing" });
+        } else {
+          setSecretaryPreview({ key: entryKey, status: "error", message: errorText(failure) });
+        }
+      });
+  };
+
+  async function handleUninstallAdopted(copy: MarketAdoptedCopy, entryKey: string) {
     if (!bridge || disabledAll) return;
+    const activeSecPreview =
+      copy.type === "secretary_template" && secretaryPreview?.key === entryKey ? secretaryPreview : null;
+    if (copy.type === "secretary_template" && (activeSecPreview?.status === "loading" || activeSecPreview?.status === "error")) {
+      return;
+    }
+    const confirmedChannels =
+      copy.type === "secretary_template" &&
+      activeSecPreview?.status === "ready" &&
+      activeSecPreview.data.affectedChannels.length > 0
+        ? activeSecPreview.data.affectedChannels
+        : undefined;
     const actionKey = `uninstall:adopted:${copy.type}/${copy.localId}`;
     setWorkingKey(actionKey);
+    setIdentityInUseBlock(null);
     onBusy(true);
     try {
-      const result = await uninstallAdoptedResource(bridge, copy.type, copy.localId, removeBrowsers);
+      const result = await uninstallAdoptedResource(
+        bridge,
+        copy.type,
+        copy.localId,
+        copy.type === "identity_template"
+          ? { removeBrowsers }
+          : confirmedChannels
+            ? { confirmedChannels }
+            : undefined,
+      );
+      previewSeqRef.current += 1;
       setConfirmUninstallKey(null);
       setRemoveBrowsers(false);
+      setSecretaryPreview(null);
+      setIdentityInUseBlock(null);
       if (selected?.localId === copy.localId && selected.type === copy.type) onClose?.();
       setSelectedKey(undefined);
-      const display = copy.name ?? (en ? "Unnamed item" : "未命名条目");
+      const display =
+        (copy.type === "secretary_template" && activeSecPreview?.status === "ready" && activeSecPreview.data.secretaryName) ||
+        copy.name ||
+        (en ? "Unnamed item" : "未命名条目");
       if (result.receiptPending) {
         toast.push({
           tone: "warn",
@@ -512,6 +593,18 @@ export function MarketAdopted({
       }
       onApplied();
     } catch (failure) {
+      const stalePreview = parseSecretaryChannelConfirmationDetails(failure);
+      if (stalePreview && copy.type === "secretary_template") {
+        setSecretaryPreview({ key: entryKey, status: "ready", data: stalePreview, staleChanged: true });
+        toast.push({ tone: "warn", text: errorText(failure) });
+        return;
+      }
+      const inUse = parseSecretaryIdentityInUseDetails(failure);
+      if (inUse && copy.type === "identity_template") {
+        setIdentityInUseBlock({ key: entryKey, details: inUse });
+        toast.push({ tone: "error", text: errorText(failure) });
+        return;
+      }
       toast.push({ tone: "error", text: errorText(failure) });
     } finally {
       setWorkingKey(null);
@@ -730,7 +823,12 @@ export function MarketAdopted({
               data-action="installed-adopted-uninstall"
               onClick={() => {
                 setRemoveBrowsers(false);
+                setIdentityInUseBlock(null);
+                setSecretaryPreview(null);
                 setConfirmUninstallKey(activeEntry.key);
+                if (activeCopy.type === "secretary_template") {
+                  loadSecretaryUninstallPreview(activeEntry.key, activeCopy.localId);
+                }
               }}
             >
               {en ? "Uninstall" : "卸载"}
@@ -738,48 +836,175 @@ export function MarketAdopted({
           )}
         </div>
 
-        {confirmingHere && (
-          <div className="market-uninstall-confirm market-adopted-confirm" role="alert">
-            <span>{adoptedUninstallConfirmText(activeCopy, en)}</span>
-            {activeCopy.type === "identity_template" && (
-              <label className="market-check">
-                <input
-                  type="checkbox"
-                  checked={removeBrowsers}
-                  disabled={workingKey === uninstallActionKey}
-                  onChange={(e) => setRemoveBrowsers(e.target.checked)}
-                />
+        {confirmingHere && (() => {
+          const activeSecPreview =
+            activeCopy.type === "secretary_template" && secretaryPreview?.key === activeEntry.key
+              ? secretaryPreview
+              : null;
+          const activeIdentityBlock =
+            activeCopy.type === "identity_template" && identityInUseBlock?.key === activeEntry.key
+              ? identityInUseBlock.details
+              : null;
+          const display =
+            (activeCopy.type === "secretary_template" && activeSecPreview?.status === "ready" && activeSecPreview.data.secretaryName) ||
+            activeCopy.name ||
+            (en ? "Unnamed item" : "未命名条目");
+          const secPreviewCopy =
+            activeSecPreview?.status === "ready"
+              ? describeSecretaryUninstallPreview(activeSecPreview.data, display, en)
+              : null;
+          const secPreviewBlocked = Boolean(
+            activeCopy.type === "secretary_template" &&
+            (activeSecPreview?.status === "loading" || activeSecPreview?.status === "error"),
+          );
+          const confirmBtnText = activeIdentityBlock
+            ? (en ? "Retry uninstall" : "重试卸载")
+            : secPreviewCopy
+              ? secPreviewCopy.confirmLabel
+              : (en ? "Confirm uninstall" : "确认卸载");
+          return (
+            <div className="market-uninstall-confirm market-adopted-confirm" role="alert">
+              {!(activeCopy.type === "secretary_template" && activeSecPreview?.status === "loading") && (
                 <span>
-                  {en
-                    ? "Also delete isolated browser profile (kept locally by default)"
-                    : "同时删除独立浏览器资料（默认保留本机资料目录）"}
+                  {activeCopy.type === "secretary_template" && secPreviewCopy
+                    ? secPreviewCopy.summaryText
+                    : activeCopy.type === "secretary_template" && activeSecPreview?.status === "missing"
+                      ? (en
+                          ? `Secretary “${display}” was not found locally. Confirming will clean up its market record.`
+                          : `本机未找到秘书「${display}」，确认后仅清理其市场安装记录。`)
+                      : adoptedUninstallConfirmText(activeCopy, en)}
                 </span>
-              </label>
-            )}
-            <div className="market-installed-actions">
-              <Button
-                size="small"
-                variant="danger"
-                busy={workingKey === uninstallActionKey}
-                data-action="installed-confirm-uninstall"
-                onClick={() => void handleUninstallAdopted(activeCopy)}
-              >
-                {en ? "Confirm uninstall" : "确认卸载"}
-              </Button>
-              <Button
-                size="small"
-                variant="quiet"
-                disabled={workingKey === uninstallActionKey}
-                onClick={() => {
-                  setRemoveBrowsers(false);
-                  setConfirmUninstallKey(null);
-                }}
-              >
-                {en ? "Cancel" : "取消"}
-              </Button>
+              )}
+              {activeCopy.type === "secretary_template" && activeSecPreview?.status === "loading" && (
+                <div className="market-uninstall-preview" role="status">
+                  <span className="market-uninstall-preview-note">
+                    {en ? "Checking linked external channel accounts…" : "正在检查该秘书关联的外部渠道账号…"}
+                  </span>
+                </div>
+              )}
+              {activeCopy.type === "secretary_template" && activeSecPreview?.status === "error" && (
+                <div className="market-uninstall-preview is-error">
+                  <span>{activeSecPreview.message}</span>
+                  <div className="market-uninstall-preview-actions">
+                    <Button
+                      size="small"
+                      variant="quiet"
+                      onClick={() => loadSecretaryUninstallPreview(activeEntry.key, activeCopy.localId)}
+                    >
+                      {en ? "Retry check" : "重试检查"}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {activeCopy.type === "secretary_template" && secPreviewCopy?.hasAffected && (
+                <div className="market-uninstall-preview" data-secretary-channel-preview="">
+                  {activeSecPreview?.status === "ready" && activeSecPreview.staleChanged && (
+                    <span className="market-uninstall-preview-stale">
+                      {en
+                        ? "Linked channel bindings changed before uninstall. Review the latest destination below and confirm again:"
+                        : "渠道绑定状态在提交前发生了变化，请核对最新去向后再次确认："}
+                    </span>
+                  )}
+                  <div className="market-uninstall-preview-list">
+                    {secPreviewCopy.accountLines.map((line, idx) => (
+                      <span key={idx} className="market-uninstall-preview-item">{line}</span>
+                    ))}
+                  </div>
+                  {bridge && (
+                    <div className="market-uninstall-preview-actions">
+                      <Button
+                        size="small"
+                        variant="quiet"
+                        onClick={() => {
+                          void bridge
+                            .invoke("shell.navigate", { pageId: "written-secretary", section: "secretary", tab: "channels" })
+                            .catch(() => undefined);
+                        }}
+                      >
+                        {en ? "Manage channel bindings first ↗" : "先去处理外部渠道绑定 ↗"}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {activeCopy.type === "identity_template" && (
+                <label className="market-check">
+                  <input
+                    type="checkbox"
+                    checked={removeBrowsers}
+                    disabled={workingKey === uninstallActionKey}
+                    onChange={(e) => setRemoveBrowsers(e.target.checked)}
+                  />
+                  <span>
+                    {en
+                      ? "Also delete isolated browser profile (kept locally by default)"
+                      : "同时删除独立浏览器资料（默认保留本机资料目录）"}
+                  </span>
+                </label>
+              )}
+              {activeIdentityBlock && (
+                <div className="market-uninstall-preview is-error" data-identity-in-use="">
+                  <span>
+                    {en
+                      ? "Cannot uninstall yet: the following secretar(ies) still bind this identity. Rebind them first, then retry:"
+                      : "暂无法卸载：以下秘书仍绑定了该身份。请先前往为相关秘书改绑其他身份后再重试："}
+                  </span>
+                  <div className="market-uninstall-preview-list">
+                    {activeIdentityBlock.secretaries.map((sec) => (
+                      <div key={sec.id} className="market-uninstall-preview-item">
+                        <span>{sec.name} · {formatSecretaryIdentityMatchLabel(sec.match, en)}</span>
+                        {bridge && (
+                          <Button
+                            size="small"
+                            variant="quiet"
+                            onClick={() => {
+                              void bridge
+                                .invoke("shell.navigate", {
+                                  pageId: "written-secretary",
+                                  section: "secretary",
+                                  secretaryId: sec.id,
+                                  tab: "mine",
+                                })
+                                .catch(() => undefined);
+                            }}
+                          >
+                            {en ? "Rebind ↗" : "去改绑 ↗"}
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="market-installed-actions">
+                <Button
+                  size="small"
+                  variant="danger"
+                  busy={workingKey === uninstallActionKey}
+                  disabled={secPreviewBlocked}
+                  data-action="installed-confirm-uninstall"
+                  onClick={() => void handleUninstallAdopted(activeCopy, activeEntry.key)}
+                >
+                  {confirmBtnText}
+                </Button>
+                <Button
+                  size="small"
+                  variant="quiet"
+                  disabled={workingKey === uninstallActionKey}
+                  onClick={() => {
+                    previewSeqRef.current += 1;
+                    setRemoveBrowsers(false);
+                    setSecretaryPreview(null);
+                    setIdentityInUseBlock(null);
+                    setConfirmUninstallKey(null);
+                  }}
+                >
+                  {en ? "Cancel" : "取消"}
+                </Button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </section>
     );
   };

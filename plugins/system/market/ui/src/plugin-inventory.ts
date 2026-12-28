@@ -1,4 +1,5 @@
 import { MARKET_PLUGIN_ID, type UiBridge } from "@hikoo-core/ai-law-contracts";
+import type { MarketSecretaryConfirmedChannel } from "./secretary-uninstall-preview.js";
 import {
   compareVersion,
   type MarketAdoptedCopy,
@@ -658,12 +659,15 @@ export async function uninstallAdoptedResource(
   bridge: Pick<UiBridge, "invoke">,
   type: MarketAdoptedType,
   localId: string,
-  removeBrowsers?: boolean,
+  options?: boolean | { removeBrowsers?: boolean; confirmedChannels?: readonly MarketSecretaryConfirmedChannel[] },
 ): Promise<MarketUninstallResult> {
+  const removeBrowsers = typeof options === "boolean" ? options : Boolean(options?.removeBrowsers);
+  const confirmedChannels = typeof options === "object" && options ? options.confirmedChannels : undefined;
   const raw = await bridge.invoke<Partial<MarketUninstallResult> | undefined>("market.uninstall", {
     type,
     localId,
-    ...(type === "identity_template" ? { removeBrowsers: Boolean(removeBrowsers) } : {}),
+    ...(type === "identity_template" ? { removeBrowsers } : {}),
+    ...(type === "secretary_template" && confirmedChannels ? { confirmedChannels } : {}),
   });
   return {
     removed: true,
@@ -672,7 +676,7 @@ export async function uninstallAdoptedResource(
     dataPreserved:
       typeof raw?.dataPreserved === "boolean"
         ? raw.dataPreserved
-        : !(type === "identity_template" && Boolean(removeBrowsers)),
+        : !(type === "identity_template" && removeBrowsers),
     ...(raw?.alreadyMissing ? { alreadyMissing: true as const } : {}),
     ...(raw?.receiptPending ? { receiptPending: true as const } : {}),
     ...(Array.isArray(raw?.unboundChannels) && raw.unboundChannels.length

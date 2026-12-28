@@ -165,6 +165,7 @@ test('a NOT_FOUND error converges only when the owner read confirms the copy is 
   const missing = notFound('Identity not found.');
   let exists = true;
   const { methods, read } = await fixture(t, { [id]: receipt({ kind: 'identity', id: localId }) }, (capability, method, params) => {
+    if (method === 'market.secretaries.assertIdentityUnused') return true;
     if (method === 'identities.remove') throw missing;
     assert.deepEqual([capability, method, params], ['identities', 'market.identities.exists', { ids: [localId] }]);
     return { exists: { [localId]: exists } };
@@ -270,4 +271,16 @@ test('secretary uninstall passes through optional unboundChannels when returned 
     dataPreserved: true,
     unboundChannels,
   });
+});
+
+test('market retains the identity and its receipt when a secretary references it', async t => {
+  const blocked = failedPrecondition('In use', { code: 'SECRETARY_IDENTITY_IN_USE' });
+  const { methods, read } = await fixture(t, { 'identity-templates/notes': receipt({ kind: 'identity', id: localId }) },
+    (capability, method, input) => {
+      assert.deepEqual([capability, method, input], ['groups', 'market.secretaries.assertIdentityUnused', { id: localId }]);
+      throw blocked;
+    });
+  const before = await read();
+  await assert.rejects(async () => methods['market.uninstall']({ type: 'identity_template', localId }, marketUi), blocked);
+  assert.deepEqual(await read(), before);
 });

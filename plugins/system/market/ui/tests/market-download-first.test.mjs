@@ -17,6 +17,11 @@ const bundle = await build({
       'import { MarketCatalogList } from "./src/components/MarketCatalogList.tsx";',
       'import { MarketInstallPanel } from "./src/components/MarketInstallPanel.tsx";',
       'import { MarketBrowsePanel } from "./src/components/MarketBrowsePanel.tsx";',
+      'export {',
+      '  describeSecretaryUninstallPreview,',
+      '  parseSecretaryChannelConfirmationDetails,',
+      '  parseSecretaryIdentityInUseDetails,',
+      '} from "./src/secretary-uninstall-preview.ts";',
       'export const capturedSharedProps = [];',
       'function makeBridge(invokeImpl) {',
       '  return {',
@@ -80,7 +85,16 @@ const bundle = await build({
   define: { "process.env.NODE_ENV": '"production"' },
 });
 
-const { renderAdopted, renderCatalogList, renderInstallPanel, renderBrowsePanel, renderNode } = await import(
+const {
+  renderAdopted,
+  renderCatalogList,
+  renderInstallPanel,
+  renderBrowsePanel,
+  renderNode,
+  describeSecretaryUninstallPreview,
+  parseSecretaryChannelConfirmationDetails,
+  parseSecretaryIdentityInUseDetails,
+} = await import(
   "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64")
 );
 
@@ -244,6 +258,7 @@ test("MarketInstallPanel passes onUninstallLocal for all package types, protects
     const latestShared = captured.at(-1);
     await latestShared.onUninstallLocal({ kind: "skill", id: "example" });
     await latestShared.onUninstallLocal({ kind: "identity", id: "neko" }, { removeBrowsers: true });
+    await latestShared.onUninstallLocal({ kind: "secretary", id: "sec-1" });
     await latestShared.onUninstallLocal({ kind: "plugin", id: "hikoo.channel-telegram" });
     await assert.rejects(
       () => latestShared.onUninstallLocal({ kind: "plugin", id: "hikoo.market" }),
@@ -252,6 +267,7 @@ test("MarketInstallPanel passes onUninstallLocal for all package types, protects
     assert.deepEqual(calls, [
       { method: "market.uninstall", payload: { type: "skill", localId: "example" } },
       { method: "market.uninstall", payload: { type: "identity_template", localId: "neko", removeBrowsers: true } },
+      { method: "market.uninstall", payload: { type: "secretary_template", localId: "sec-1" } },
       { method: "throne.plugins.uninstall", payload: { id: "hikoo.channel-telegram" } },
       { method: "market.adopted.forgetPlugin", payload: { pluginId: "hikoo.channel-telegram" } },
     ]);
@@ -409,6 +425,110 @@ test("MarketBrowsePanel keeps active decoupled from list loading and returns a r
     await readbackPromise;
     assert.equal(notifiedParent, 1);
     assert.deepEqual(listCalls, [{ refresh: false }]);
+  } finally {
+    delete globalThis.__capturedSharedInstallProps;
+  }
+});
+
+test("secretary uninstall preview helpers parse identity-in-use and per-account transfer/unbind/chat-only plans", async () => {
+  const inUse = parseSecretaryIdentityInUseDetails({
+    code: "FAILED_PRECONDITION",
+    details: {
+      code: "SECRETARY_IDENTITY_IN_USE",
+      identityId: "neko",
+      secretaries: [
+        { id: "sec-a", name: "大秘书", match: "primary" },
+        { id: "sec-b", name: "副秘书", match: "both" },
+      ],
+    },
+  });
+  assert.deepEqual(inUse, {
+    identityId: "neko",
+    secretaries: [
+      { id: "sec-a", name: "大秘书", match: "primary" },
+      { id: "sec-b", name: "副秘书", match: "both" },
+    ],
+  });
+
+  const preview = parseSecretaryChannelConfirmationDetails({
+    code: "FAILED_PRECONDITION",
+    details: {
+      code: "SECRETARY_CHANNEL_CONFIRMATION_REQUIRED",
+      secretaryName: "渠道值班秘书",
+      takeoverSecretary: { id: "chief", name: "秘书长" },
+      affectedChannels: [
+        { pluginId: "hikoo.channel-telegram", accountId: "bot-1", label: "主群 Bot", reassignedToSecretaryId: "chief" },
+        { pluginId: "hikoo.channel-lark", accountId: "lark-2", reassignedToSecretaryId: null, chatBindingsOnly: true },
+      ],
+    },
+  });
+  assert.ok(preview);
+  assert.equal(preview.secretaryName, "渠道值班秘书");
+  assert.equal(preview.affectedChannels[1].chatBindingsOnly, true);
+  const zhCopy = describeSecretaryUninstallPreview(preview, "模板名", false);
+  assert.equal(zhCopy.hasAffected, true);
+  assert.equal(zhCopy.hasReassigned, true);
+  assert.match(zhCopy.summaryText, /渠道值班秘书/);
+  assert.match(zhCopy.accountLines[0], /主群 Bot.*秘书长/);
+  assert.match(zhCopy.accountLines[1], /仅清理会话级绑定/);
+
+  // M3 positive case: chatBindingsOnly with takeoverSecretary=null (account ownership stays with another secretary).
+  const chatOnlyCopy = describeSecretaryUninstallPreview(
+    {
+      secretaryName: "渠道值班秘书",
+      takeoverSecretary: null,
+      affectedChannels: [{ pluginId: "hikoo.channel-lark", accountId: "default", reassignedToSecretaryId: null, chatBindingsOnly: true }],
+    },
+    "模板名",
+    true,
+  );
+  assert.equal(chatOnlyCopy.hasReassigned, false);
+  assert.match(chatOnlyCopy.accountLines[0], /Clear chat bindings only/i);
+  assert.doesNotMatch(chatOnlyCopy.accountLines[0], /Unbind|Transfer/i);
+  assert.equal(chatOnlyCopy.confirmLabel, "Confirm clear & uninstall");
+
+  const unbindCopy = describeSecretaryUninstallPreview(
+    {
+      secretaryName: "唯一秘书",
+      takeoverSecretary: null,
+      affectedChannels: [{ pluginId: "hikoo.channel-telegram", accountId: "bot-1", reassignedToSecretaryId: null }],
+    },
+    "模板名",
+    true,
+  );
+  assert.equal(unbindCopy.hasReassigned, false);
+  assert.match(unbindCopy.accountLines[0], /Unbind/i);
+  assert.equal(unbindCopy.confirmLabel, "Confirm unbind & uninstall");
+
+  // S1: Discover uninstall invokes market.uninstall directly and surfaces backend confirmation error without synthetic preview throw.
+  const captured = [];
+  globalThis.__capturedSharedInstallProps = captured;
+  const calls = [];
+  const backendConfirmErr = Object.assign(new Error("confirm required"), {
+    code: "FAILED_PRECONDITION",
+    details: { code: "SECRETARY_CHANNEL_CONFIRMATION_REQUIRED", ...preview },
+  });
+  try {
+    renderInstallPanel({
+      pin: { id: "secretary-templates/assistant", version: "1.0.0", commit: "a".repeat(40) },
+      subjectMeta: { id: "secretary-templates/assistant", name: "模板名", type: "secretary_template" },
+      versions: [],
+      active: true,
+      onSelect: () => {},
+      onCancel: () => {},
+      onInstalled: () => {},
+      onBusy: () => {},
+    }, async (method, payload) => {
+      calls.push({ method, payload });
+      if (method === "market.uninstall") throw backendConfirmErr;
+      return undefined;
+    });
+    const shared = captured.at(-1);
+    await assert.rejects(
+      () => shared.onUninstallLocal({ kind: "secretary", id: "sec-bound" }),
+      (err) => err === backendConfirmErr,
+    );
+    assert.deepEqual(calls, [{ method: "market.uninstall", payload: { type: "secretary_template", localId: "sec-bound" } }]);
   } finally {
     delete globalThis.__capturedSharedInstallProps;
   }
