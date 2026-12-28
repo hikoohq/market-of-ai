@@ -72,9 +72,12 @@ for (const active of [true, false]) {
       clock(ms === 30_000 ? () => { sample = fn(); } : fn, ms));
     const pending = session.send("build");
     await started;
-    await writeTranscript(file, user(0, "build"), ...(active ? [{ step_index: 1, type: "GENERIC" }] : []));
-    t.mock.timers.tick(600_000);
-    await sample;
+    await writeTranscript(file, user(0, "build"));
+    for (let elapsed = 0; elapsed < 600_000; elapsed += 30_000) {
+      if (active && elapsed === 570_000) await appendFile(file, jsonl([{ step_index: 1, type: "GENERIC" }]));
+      t.mock.timers.tick(30_000);
+      await sample;
+    }
     t.mock.timers.tick(active ? 400_000 : 300_000);
     finish();
     if (active) assert.equal((await pending).complete, true);
