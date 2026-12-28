@@ -25,6 +25,7 @@ const event = (type, turn_id) => append("event_msg", { type, turn_id });
 const load = () => fs.existsSync(queued) ? JSON.parse(fs.readFileSync(queued)) : [];
 const turnStatus = (turn, last) => {
   if (turn !== last || turn.text === "retry") return "completed";
+  if (turn.text === "lagging") return "inProgress";
   if (turn.text === "streaming") return turn.polls >= 12 ? "completed" : "inProgress";
   if (turn.text === "progress" && turn.polls >= 9) return "completed";
   if (turn.text === "progress" && turn.polls < 6) return "inProgress";
@@ -36,7 +37,7 @@ if (process.argv[2] === "queue") {
   event("task_started", id);
   const usage = { input_tokens: 7, output_tokens: 2 };
   append("token_usage_record", { turn_id: id, thread_id: "desktop", response_id: id + "-reply", usage, turn_token_usage: usage });
-  if (text === "stop") event("turn_aborted", id);
+  if (text === "stop" || text === "lagging") event("turn_aborted", id);
   if (text === "next started") event("task_started", "turn-next");
   if (text === "retry") event("task_complete", id);
   turns.push({ text, id, polls: 0 });
@@ -93,6 +94,14 @@ test("M-32 settles the last Desktop turn from its rollout abort evidence", { tim
   }
   assert.deepEqual(events.filter(event => event.type === "turn-failed").map(event => event.error),
     ["Turn interrupted.", "Turn interrupted."]);
+});
+
+test("W16-M01 a matching rollout abort settles a stale inProgress turn and permits retry", async t => {
+  const { session, send } = await desktopSession(t);
+  const result = await send("lagging");
+  assert.deepEqual([result.accepted, result.complete, result.error, (await session.status()).state],
+    [true, false, "Turn interrupted.", "idle"]);
+  assert.equal((await send("retry")).complete, true);
 });
 
 test("M-32 local interrupt waits for queue polling to settle and permits a new turn", { timeout: 20_000 }, async t => {

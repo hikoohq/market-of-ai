@@ -84,6 +84,7 @@ export interface PairingSessionState {
 
 export interface LineTestResponse {
   ok: true;
+  verified: boolean;
   botUserId: string;
   botBasicId?: string;
   botDisplayName: string;

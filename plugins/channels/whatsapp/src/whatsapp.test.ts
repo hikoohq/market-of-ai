@@ -359,6 +359,14 @@ test("Baileys loads authorized media lazily, sends image/audio/document and wait
   assert.equal(sent[1].content.ptt, false);
   assert.equal(sent[2].content.fileName, "report.pdf");
   assert.equal(f.inboundRows.length, 7);
+
+  // W16-M25 A successful socket write without a server ACK is not confirmed delivery.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const text = f.call("channel.deliver", { externalChatId: SELF, text: "no ack" });
+  await until(() => sent.length === 4);
+  t.mock.timers.tick(10_000);
+  await assert.rejects(text, { code: "UNAVAILABLE", details: { deliveryUncertain: true, externalMessageId: sent[3].id } });
+  assert.equal(sent.length, 4);
 });
 
 test("Baileys loads authenticated ciphertext through channel fetch and checks the tag before forwarding", async t => {

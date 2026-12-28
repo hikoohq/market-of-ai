@@ -35,8 +35,9 @@ export function discordTransport(io: SocketChannelIO, credentials: Credentials, 
     !guildId || ((!guilds.size || guilds.has(guildId)) && (!channels.size || channels.has(channelId) || Boolean(parentId && channels.has(parentId))));
 
   let sessionId = "", sequence: number | null = null, resumeUrl = "", botId = "";
+  let resumeAttempts = 0;
   const threadParents = new Map<string, string>();
-  const reset = () => { sessionId = resumeUrl = ""; sequence = null; threadParents.clear(); };
+  const reset = () => { sessionId = resumeUrl = ""; sequence = null; resumeAttempts = 0; threadParents.clear(); };
 
   function channelAllowed(guildId: string, chatId: string, senderId: string) {
     return snowflake.test(chatId) && snowflake.test(senderId) && (!users.size || users.has(senderId))
@@ -89,6 +90,9 @@ export function discordTransport(io: SocketChannelIO, credentials: Credentials, 
   const socket = new ChannelSocket({
     ...options, agent: io.agent, state: io.state,
     async endpoint(signal) {
+      // A stale resume URL can fail before HELLO, before we can send op 6.
+      if (resumeAttempts >= 3) reset();
+      if (sessionId && resumeUrl) resumeAttempts++;
       const raw = sessionId && resumeUrl ? resumeUrl
         : string((await request("/gateway/bot", signal)).url);
       const url = channelEndpoint(raw, "wss:", DISCORD_GATEWAY_HOSTS, fixtureGateway);
@@ -129,9 +133,11 @@ export function discordTransport(io: SocketChannelIO, credentials: Credentials, 
                 if (!snowflake.test(botId) || !sessionId) return session.reconnect();
                 // Validate the resume URL before retaining a session that depends on it.
                 channelEndpoint(resumeUrl, "wss:", DISCORD_GATEWAY_HOSTS, fixtureGateway);
+                resumeAttempts = 0;
                 authenticated = true;
                 session.ready();
               } else if (frame.t === "RESUMED" && resuming) {
+                resumeAttempts = 0;
                 authenticated = true;
                 session.ready();
               } else {

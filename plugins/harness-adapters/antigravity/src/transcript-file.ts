@@ -707,6 +707,12 @@ export async function readAsyncCallbackTurns(file: string, offset: number): Prom
       }
 
       if (mode === "async" && current) {
+        if (nativeStepOutcome(row) === "failed") {
+          current.finalReply = undefined;
+          sealCurrent(absEnd, true);
+          mode = "none";
+          continue;
+        }
         current.rawLines.push(line);
         if (row.type === "PLANNER_RESPONSE") {
           const text = content.trim();

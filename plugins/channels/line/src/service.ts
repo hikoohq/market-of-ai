@@ -150,7 +150,10 @@ export class LineService {
       const rotate = secrets.accessToken !== undefined || secrets.channelSecret !== undefined;
       if (rotate || listenerChanged(this.config, next)) await this.stop();
       // A new public address invalidates whatever was verified for the previous one.
-      if (next.webhook.publicUrl !== this.config.webhook.publicUrl) this.verified = false;
+      if (next.webhook.publicUrl !== this.config.webhook.publicUrl) {
+        this.remoteRound++;
+        this.verified = false;
+      }
       try {
         if (rotate) {
           this.credentials = undefined;
@@ -180,26 +183,15 @@ export class LineService {
   async testConnection(): Promise<LineTestResponse> {
     const signal = this.activity.signal;
     const auth = await this.withConfig(() => this.authorize(signal));
+    const round = ++this.remoteRound;
     const [bot, webhook] = await Promise.all([this.api.getBotInfo(auth), this.api.getWebhookEndpoint(auth)]).catch((error) => {
       if (!signal.aborted && this.state !== "error" && isVortexError(error)) this.setState(this.state, error.message);
       throw error;
     });
-    this.authorize(signal);
+    await this.checkRemote(auth, webhook, round);
     this.bot = bot;
-    this.remoteRound++;
-    this.remote = { endpoint: webhook.endpoint, active: webhook.active };
-    this.remoteChecked = true;
-    if (this.state !== "error") this.lastError = undefined;
-    const endpoint = this.config.webhook.publicUrl;
-    if (endpoint && webhook.endpoint === endpoint && webhook.active !== false) {
-      const probe = await this.api.testWebhookEndpoint(auth, endpoint).catch(() => undefined);
-      if (probe?.success) this.verified = true;
-      else if (probe && this.state !== "error") this.lastError = probeFailure(probe);
-    }
-    this.syncState();
-    this.changed();
     return {
-      ok: true, botUserId: bot.userId, botBasicId: bot.basicId, botDisplayName: bot.displayName,
+      ok: true, verified: this.verified, botUserId: bot.userId, botBasicId: bot.basicId, botDisplayName: bot.displayName,
       webhookEndpoint: webhook.endpoint, webhookActive: webhook.active,
     };
   }
@@ -214,7 +206,7 @@ export class LineService {
       });
       await this.api.setWebhookEndpoint(auth, endpoint);
       const remote = await this.api.getWebhookEndpoint(auth).catch(() => undefined);
-      await this.withConfig(async () => {
+      const round = await this.withConfig(async () => {
         this.authorize(signal);
         this.remoteRound++;
         this.remote = { endpoint: remote?.endpoint ?? endpoint, active: remote?.active };
@@ -225,19 +217,10 @@ export class LineService {
         }
         this.syncState();
         this.changed();
+        return this.remoteRound;
       });
-      const probe = await this.api.testWebhookEndpoint(auth, endpoint);
-      const failure = probe.success ? undefined : probeFailure(probe, true);
-      await this.withConfig(() => {
-        if (signal.aborted) return;
-        // An explicit sync is authoritative: LINE's own probe decides whether we are reachable.
-        this.verified = probe.success;
-        this.lastError = failure;
-        this.syncState();
-        this.changed();
-      });
-      // The endpoint is written, but the sync did not achieve what the button promises: LINE still cannot reach us.
-      if (failure) throw unavailable(failure);
+      const probe = await this.checkRemote(auth, this.remote, round, true);
+      if (!probe?.success) throw unavailable(probeFailure(probe ?? {}, true));
       return { ok: true, endpoint, verified: probe.success, statusCode: probe.statusCode, reason: probe.reason, detail: probe.detail };
     });
   }
@@ -415,28 +398,34 @@ export class LineService {
     this.changed();
   }
 
+  private async checkRemote(auth: LineAuthorization, remote: { endpoint?: string; active?: boolean }, round: number, written = false) {
+    const endpoint = this.config.webhook.publicUrl;
+    const matches = endpoint && remote.endpoint === endpoint && remote.active !== false;
+    const probe = matches ? await this.api.testWebhookEndpoint(auth, endpoint).catch(() => undefined) : undefined;
+    await this.withConfig(() => {
+      this.authorize(auth.signal);
+      if (round !== this.remoteRound) throw failedPrecondition("LINE Webhook 配置已更新，请重试。");
+      this.remote = remote;
+      this.remoteChecked = true;
+      this.verified = probe?.success === true;
+      if (!this.listenError) this.lastError = matches && !this.verified ? probeFailure(probe ?? {}, written) : undefined;
+      this.syncState();
+      this.changed();
+    });
+    return probe;
+  }
+
   /** Reads LINE's own view of the webhook and, when it already points here, asks LINE to probe us once. */
   private async refreshRemote(signal: AbortSignal): Promise<void> {
     const prepared = await this.withConfig(() => {
       const publicUrl = this.config.webhook.publicUrl;
       if (!publicUrl) return;
-      return { auth: this.authorize(signal), publicUrl, round: this.remoteRound };
+      return { auth: this.authorize(signal), round: this.remoteRound };
     }).catch(() => undefined);
     if (!prepared || signal.aborted) return;
     const remote = await this.api.getWebhookEndpoint(prepared.auth).catch(() => undefined);
     if (!remote || signal.aborted) return;
-    const probe = remote.endpoint === prepared.publicUrl && remote.active !== false
-      ? await this.api.testWebhookEndpoint(prepared.auth, prepared.publicUrl).catch(() => undefined)
-      : undefined;
-    if (signal.aborted) return;
-    await this.withConfig(() => {
-      if (prepared.round !== this.remoteRound) return;
-      this.remote = { endpoint: remote.endpoint, active: remote.active };
-      this.remoteChecked = true;
-      if (probe?.success) this.verified = true;
-      this.syncState();
-      this.changed();
-    }).catch(() => {});
+    await this.checkRemote(prepared.auth, remote, prepared.round).catch(() => {});
   }
 
   /** Explains, in the connection tab, what is still missing before LINE can deliver messages. */

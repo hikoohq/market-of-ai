@@ -31,6 +31,7 @@ if (args.includes("--help")) {
 const prev = fs.existsSync(${JSON.stringify(callsFile)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(callsFile)}, "utf8")) : [];
 prev.push(args);
 fs.writeFileSync(${JSON.stringify(callsFile)}, JSON.stringify(prev));
+if (args[args.indexOf("--execute") + 1].endsWith("stop before init")) process.kill(process.pid, "SIGTERM");
 const isContinue = args[0] === "threads" && args[1] === "continue";
 const sid = isContinue ? args[2] : "T-amp-thread-1";
 console.log(JSON.stringify({ type: "system", subtype: "init", session_id: sid }));
@@ -87,4 +88,14 @@ console.log(JSON.stringify({ type: "result", subtype: "success", session_id: sid
   assert.equal(calls[1][0], "threads");
   assert.equal(calls[1][1], "continue");
   assert.equal(calls[1][2], "T-amp-thread-1");
+
+  const retry = await adapter.openSession({ entryPath: fakeBin, cwd: root, action: "new", systemPrompt: "policy", environment: loc.environment });
+  try {
+    assert.equal((await retry.send("stop before init")).complete, false);
+    await retry.send("again");
+    await retry.send("next");
+    const attempts = (JSON.parse(await readFile(callsFile, "utf8")) as string[][]).slice(2);
+    assert.deepEqual(attempts.map(args => args[args.indexOf("--execute") + 1]),
+      ["policy\n\nstop before init", "policy\n\nagain", "next"]);
+  } finally { await retry.close(); }
 });

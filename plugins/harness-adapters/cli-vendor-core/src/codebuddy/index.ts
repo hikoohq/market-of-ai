@@ -22,7 +22,7 @@ import { ensureDir, findPathExecutables, runProcess, writeJsonAtomic } from "@hi
 import {
   probeCliVersion,
   DEFAULT_ACP_SESSION_OPEN_TIMEOUT_MS, withAcpColdStartRetry,
-  composeTuiCleanups, configureModelsJsonGateway, reserveGatewayProfile, connectAcpStdio, discoverStandardNativeAssets, isConfiguredAcpMcpPermission,
+  codebuddyEndpointModel, composeTuiCleanups, configureModelsJsonGateway, reserveGatewayProfile, connectAcpStdio, discoverStandardNativeAssets, isConfiguredAcpMcpPermission,
   listAcpNativeSessions, mountHarnessSkills, openAcpSession, openCodebuddyHeadlessSession, readAcpHistory,
   prepareStandardCliTuiLaunch,
 } from "@hikoo-core/ai-tide-core/adapter";
@@ -282,7 +282,7 @@ export class CodebuddyAdapter implements HarnessAdapter {
 
     const modelId = resolveTargetModel(options)?.model;
     if (!modelId) throw failedPrecondition("A CodeBuddy gateway model is required.");
-    const matchedModel = endpoint.models?.find(({ id }) => id === modelId);
+    const matchedModel = codebuddyEndpointModel(endpoint, modelId);
     const profile = basename(baseDir) === "hikoo-profile" ? resolve(baseDir) : resolve(baseDir, "hikoo-profile");
     const file = join(profile, "models.json");
     const release = await reserveGatewayProfile(profile);
@@ -302,7 +302,7 @@ export class CodebuddyAdapter implements HarnessAdapter {
       });
       const configured = await configureModelsJsonGateway(profile, {
         modelId, baseUrl: endpoint.baseUrl, protocol: endpoint.protocol, apiKey: "${HIKOO_CODEBUDDY_GATEWAY_KEY}",
-        contextLength: matchedModel?.contextLength,
+        contextLength: options.contextWindowTokens ?? matchedModel?.contextLength,
         maxOutputTokens: matchedModel?.maxOutputTokens,
       });
       if (!configured.ok) throw failedPrecondition("Could not configure the CodeBuddy gateway model.");

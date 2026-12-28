@@ -20,11 +20,23 @@ import { findAntigravityProjectId } from "./location.js";
 import type { HostMcpName, StdioMcpProxy } from "./mcp-proxy.js";
 import { quotaUpdateFromError } from "./quota.js";
 import { AntigravityDesktopSession } from "./session.js";
-import { extractAntigravityMetrics, parseAntigravityTranscript, readTranscriptRange, transcriptFile,
+import { extractAntigravityMetrics, parseAntigravityTranscript, readAsyncCallbackTurns, readTranscriptRange, transcriptFile,
   type AntigravityTurnInput } from "./transcript-file.js";
 import { readAntigravityNativeCursor, readAntigravityTurnEvidence } from "./turn-evidence.js";
 
 const jsonl = (rows: unknown[]) => rows.map((row) => JSON.stringify(row)).join("\n") + "\n";
+
+test("W16-M02 cancelled callback text and replies with failed checkpoints are consumed silently", async t => {
+  const root = await mkdtemp(join(tmpdir(), "antigravity-callback-")), file = join(root, "turns.jsonl");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const callback = { type: "SYSTEM_MESSAGE", source: "background_callback", content: "Task finished" };
+  const reply = { type: "PLANNER_RESPONSE", content: "partial" };
+  await writeFile(file, jsonl([callback, { ...reply, status: "CANCELED" }, callback, { ...reply, status: "DONE" },
+    { type: "CHECKPOINT", status: "ERROR" }, callback, { ...reply, status: "DONE", content: "ok" }]));
+  const { turns } = await readAsyncCallbackTurns(file, 0);
+  assert.deepEqual(turns.map(turn => [turn.sealed, turn.text]), [[true, undefined], [true, undefined], [false, "ok"]]);
+});
+
 const restartNotice = { type: "SYSTEM_MESSAGE",
   content: "<SYSTEM_MESSAGE>\n[Message] priority=MESSAGE_PRIORITY_LOW content=[Notice] Background tasks stopped due to server restart.\n</SYSTEM_MESSAGE>" };
 const sidecarScript = fileURLToPath(new URL("./sidecar-bridge.js", import.meta.url));
