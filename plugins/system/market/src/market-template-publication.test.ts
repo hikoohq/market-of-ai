@@ -4,14 +4,16 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import type { Document } from '@hikoo-core/ai-scroll-spec';
+import { validateGateway } from '@hikoo-core/ai-scroll-spec';
 import { writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import { receiptPath, templateReceipt, templateReceiptKey, validPublicAvatarUrl, validTemplateField,
   type TemplateContribution, type TemplateContributionPreview, type TemplateType, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 import { MarketCatalog } from './market-catalog.js';
+import { MarketInstaller } from './market-install.js';
 import { MarketTemplatePublication, type TemplatePublicationForm } from './market-template-publication.js';
 import { MarketTemplates } from './market-template-lifecycle.js';
 import { marketPlugin } from './plugin.js';
-import { fixtureRelease } from './testing/catalog.js';
+import { fixtureCatalog, fixtureRelease, pin } from './testing/catalog.js';
 import { temporaryHome } from './testing/home.js';
 import { writeIntakeResponseFixture } from './testing/publication.js';
 
@@ -78,6 +80,47 @@ async function fixture(t: TestContext, type: TemplateType = 'group_template', ba
   await writeFile(join(home, 'avatars/photo.png'), Buffer.from(png, 'base64'));
   return { home, host, templates, publication: new MarketTemplatePublication(home, host, type, templates), state, exports, uploads, previews };
 }
+
+test('DeepSeek preset contribution keeps installed URLs and exports edited or disabled endpoints', async t => {
+  const source = JSON.parse(await readFile(new URL('../../../../provider-presets/deepseek/preset.json', import.meta.url), 'utf8'));
+  const base = fixtureRelease('c'.repeat(40), { id: 'provider-presets/' + source.id, name: String(source.name),
+    type: 'provider_preset', market_group: 'infra', entrypoints: { preset: 'preset.json' } },
+  { 'preset.json': JSON.stringify(source) });
+  const home = await temporaryHome(t);
+  const document: Document = {};
+  const host = { async callCapability(_: string, method: string, params: unknown) {
+    if (method === 'gateways.adapters') return { subscriptionTargets: [] };
+    if (method === 'gateways.list') return { gateways: document.name
+      ? [{ id: localId, protocol: document.protocol, endpoints: document.endpoints, document }] : [] };
+    if (method === 'market.gateways.create') {
+      const input = params as { id: string; document: Document };
+      assert.equal(input.id, localId);
+      Object.assign(document, validateGateway(input.id, input.document).document);
+    }
+    return {};
+  } } as PluginHostBridge;
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [base]), host);
+  const request = { ...pin(base), options: { localIds: { [base.id]: localId } } };
+  const plan = await installer.preview(request);
+  assert.equal(plan.ready, true, JSON.stringify(plan.issues));
+  const result = await installer.install({ ...request, previewId: plan.previewId });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const templates = new MarketTemplates(home, { templateBase: async () => base }, host);
+  const copy = { resourceType: 'provider_preset', localId } as const;
+  const exportChanges = async () => {
+    const { previewId, changes } = await templates.contributionPreview(copy);
+    return (await templates.contributionExport(copy, previewId, changes.map(c => c.id))).changes;
+  };
+  const secondary = (document.endpoints as Record<string, Document>)['anthropic-messages'];
+  assert.equal(secondary.upstreamUrl, source.protocolUpstreamUrls['anthropic-messages']);
+  assert.deepEqual((await templates.contributionPreview(copy)).changes, []);
+  secondary.upstreamUrl = 'https://example.test/anthropic';
+  const urls = { ...source.protocolUpstreamUrls, 'anthropic-messages': secondary.upstreamUrl };
+  assert.deepEqual(await exportChanges(), [{ path: ['protocolUpstreamUrls'], before: source.protocolUpstreamUrls, after: urls }]);
+  secondary.enabled = false;
+  const disabled = await exportChanges();
+  assert.deepEqual(disabled.find(c => c.path[0] === 'protocolUpstreamUrls')?.after, { 'openai-chat': source.defaultUpstreamUrl });
+});
 
 function groupRelease(fields: Document, identities = dependencies) {
   return fixtureRelease('c'.repeat(40), { id: 'group-templates/team', type: 'group_template', name: group.name,
