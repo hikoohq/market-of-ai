@@ -32,7 +32,7 @@ import {
   type HarnessTurnResult,
   type PluginModule,
 } from "@hikoo-core/ai-law-contracts";
-import { buildIsolatedEnv, ensureDir, findPathExecutables, runProcess, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
+import { buildIsolatedEnv, ensureDir, findPathExecutables, prepareSpawn, runProcess, writeJsonAtomic } from "@hikoo-core/ai-tide-core";
 import {
   probeCliVersion,
   unwrapWorkspaceSandboxPlan,
@@ -187,6 +187,7 @@ class AmpStreamSession implements HarnessSession {
   private transcriptBytes = 0;
   private activeChild?: ChildProcessWithoutNullStreams;
   private running = false;
+  private interruptRequested = false;
   private closed = false;
   private sentFirstTurn = false;
 
@@ -233,6 +234,7 @@ class AmpStreamSession implements HarnessSession {
     }
 
     this.running = true;
+    this.interruptRequested = false;
     this.emit({ type: "turn-started", messageId });
     this.messages.push({ id: `${messageId}:user`, role: "user", createdAt: new Date().toISOString(), parts: [{ type: "text", text: trimmed }] });
     this.transcriptBytes += Buffer.byteLength(trimmed);
@@ -242,11 +244,16 @@ class AmpStreamSession implements HarnessSession {
     let errorMessage: string | undefined;
 
     try {
-      const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
-        const plan = unwrapWorkspaceSandboxPlan({ ...this.plan, args });
-        const child = spawn(plan.command, plan.args, {
+      const plan = unwrapWorkspaceSandboxPlan({ ...this.plan, args });
+      const launch = await prepareSpawn(plan.command, plan.args, plan);
+      // An interrupt can arrive while the Windows entry is being resolved, before there is a child to kill.
+      const interrupted = this.closed || this.interruptRequested || options.signal?.aborted;
+      if (interrupted) errorMessage = "Amp CLI turn interrupted.";
+      const exitCode = interrupted ? null : await new Promise<number | null>((resolveExit, rejectExit) => {
+        const child = spawn(launch.command, launch.args, {
           cwd: plan.cwd,
-          env: plan.env,
+          env: launch.env,
+          windowsVerbatimArguments: launch.windowsVerbatimArguments,
           stdio: ["pipe", "pipe", "pipe"],
         });
         this.activeChild = child;
@@ -337,7 +344,7 @@ class AmpStreamSession implements HarnessSession {
         });
       });
 
-      this.sentFirstTurn = true;
+      if (!interrupted) this.sentFirstTurn = true;
       const finalText = textParts.length ? textParts.join("") : (finalResultText ?? "");
       if (errorMessage || (exitCode !== 0 && !finalText)) {
         const err = errorMessage ?? "Amp CLI execution failed.";
@@ -378,6 +385,7 @@ class AmpStreamSession implements HarnessSession {
   }
 
   async interrupt(): Promise<void> {
+    this.interruptRequested = true;
     this.activeChild?.kill("SIGTERM");
   }
 

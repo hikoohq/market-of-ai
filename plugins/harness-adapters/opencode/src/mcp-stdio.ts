@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { buildIsolatedEnv } from '@hikoo-core/ai-tide-core';
+import { buildIsolatedEnv, prepareSpawn } from '@hikoo-core/ai-tide-core';
 
 const [cwd, keysJson, command, ...args] = process.argv.slice(2);
 const keys: unknown = JSON.parse(keysJson);
@@ -9,7 +9,10 @@ const locations = Object.fromEntries(['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME'
 const env = buildIsolatedEnv(process.env, locations);
 for (const key of keys as string[]) if (process.env[key] !== undefined) env[key] = process.env[key]!;
 if (command === process.execPath && process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
-const child = spawn(command, args, { cwd, env, stdio: 'inherit', windowsHide: true });
+const launch = await prepareSpawn(command, args, { cwd, env });
+const child = spawn(launch.command, launch.args, {
+  cwd, env: launch.env, stdio: 'inherit', windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments,
+});
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => child.kill(signal));
 child.once('error', () => { process.exitCode = 1; });
 child.once('exit', code => { process.exitCode = code ?? 1; });

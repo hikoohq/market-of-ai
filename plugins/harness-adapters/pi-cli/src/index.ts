@@ -31,6 +31,7 @@ import {
   ensureDir,
   findPathExecutables,
   isExecutableFile,
+  prepareSpawn,
   runProcess,
   writeJsonAtomic,
 } from "@hikoo-core/ai-tide-core";
@@ -394,7 +395,9 @@ export class PiCliAdapter implements HarnessAdapter {
     const cleanup = await prepareSessionResources(options, plan.env) ?? (async () => {});
     let session: PiRpcSession | undefined;
     try {
-      session = new PiRpcSession(this.targetId, unwrapWorkspaceSandboxPlan(plan), cleanup);
+      const sandbox = unwrapWorkspaceSandboxPlan(plan);
+      const launch = await prepareSpawn(sandbox.command, sandbox.args, sandbox);
+      session = new PiRpcSession(this.targetId, { ...launch, cwd: sandbox.cwd }, cleanup);
       await session.initialize(options.timeoutMs ?? 15_000);
       return session;
     } catch (error) {
