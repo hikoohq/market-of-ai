@@ -41,7 +41,7 @@ import {
 import { queueCodexMessage, readQueuedTurn } from "./desktop-queue.js";
 import { handleTurnNotification, type PendingTurn } from "./turn-events.js";
 import { parseCodexRateLimits, quotaReadRejection, readCodexOfflineQuota } from "./quota.js";
-import { readCodexAccountFingerprint } from "./auth-fingerprint.js";
+import { codexAuthFingerprint, readCodexAccountFingerprint } from "./auth-fingerprint.js";
 import { discoverCodexCommandSkills, discoverCodexPrompts, expandCodexPrompt, fingerprintCodexSkillInputs,
   SKILLS_LIST_TIMEOUT_MS, type CodexCommandSkill } from "./native-commands.js";
 
@@ -486,8 +486,9 @@ export class CodexAppServerSession implements HarnessSession {
   }
 
   private async tagConnQuota(conn: AppServerConn, quota: HarnessQuotaUpdate): Promise<HarnessQuotaUpdate | null> {
-    if (!await this.matchesConnAccount(conn)) return null;
-    return conn.accountFingerprint ? { ...quota, accountFingerprint: conn.accountFingerprint } : quota;
+    const live = await codexAuthFingerprint(codexHistoryHome({ env: this.launch.env }));
+    if (this.closed || this.conn !== conn || (live?.fingerprint ?? null) !== conn.accountFingerprint) return null;
+    return live ? { ...quota, accountFingerprint: live.fingerprint, ...live.subscription } : quota;
   }
 
   send(text: string, options: HarnessSendOptions = {}): Promise<HarnessTurnResult> {

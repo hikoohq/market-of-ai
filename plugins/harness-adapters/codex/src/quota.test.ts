@@ -107,6 +107,28 @@ type QuotaServerEvent = { pid: number; cwd: string; args: string[]; codexHome?: 
 
 const quotaAuth = JSON.stringify({ account_id: "quota-fixture-account" });
 
+test("Codex subscription exposes only known plan and expiry from the current profile", async t => {
+  const root = await temporary(t), configDir = join(root, "harness-accounts", "codex-cli", "work");
+  await mkdir(configDir, { recursive: true });
+  const claim = { chatgpt_plan_type: "pro_lite", chatgpt_subscription_active_until: "2027-02-01T08:00:00+08:00" };
+  const payload = Buffer.from(JSON.stringify({ email: "hidden@example.invalid", "https://api.openai.com/auth": claim })).toString("base64url");
+  const save = (dir: string, id_token: string) =>
+    writeFile(join(dir, "auth.json"), JSON.stringify({ tokens: { account_id: "private-id", id_token } }));
+  await save(configDir, `e30.${payload}.sig`);
+  const quota = await readCodexOfflineQuota({ environment: { configDir } });
+  assert.deepEqual([quota?.planLabel, quota?.subscriptionExpiresAt], ["Pro Lite", "2027-02-01T00:00:00.000Z"]);
+  assert.doesNotMatch(JSON.stringify(quota), new RegExp(`private-id|hidden@|id_token|${payload}`));
+  const adapter = new CodexAdapter(), check = { environment: { configDir }, expectedSubscriptionExpiresAt: quota?.subscriptionExpiresAt };
+  assert.equal(await adapter.readAccountFingerprint(check), quota?.accountFingerprint);
+  await save(configDir, "broken.jwt.value");
+  assert.equal(await adapter.readAccountFingerprint(check), null);
+  assert.equal(await adapter.readAccountFingerprint({ environment: { configDir } }), quota?.accountFingerprint);
+  await save(root, "broken.jwt.value");
+  const { entryPath } = await quotaServer(root);
+  const native = await readCodexOfflineQuota({ environment: { env: { CODEX_HOME: root } }, manual: true, entryPath });
+  assert.deepEqual([native?.windows?.[0].usedPercent, native?.subscriptionExpiresAt], [40, undefined]);
+});
+
 async function quotaServer(root: string, onRead = `reply(request, ${JSON.stringify({ rateLimits })});`) {
   const log = join(root, "quota-server.jsonl");
   await writeFile(log, "");
