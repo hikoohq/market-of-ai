@@ -376,6 +376,7 @@ function MarketHubAppInner() {
               onLoadingChange={setBrowseLoading}
               headerActionsMoved
               updates={updates}
+              adoptedCopies={adopted.copies}
               reloadAdopted={reloadAdopted}
               inventory={pluginInventory.inventory}
               managementAvailable={pluginInventory.managementAvailable}

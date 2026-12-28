@@ -1250,7 +1250,17 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
     )}
     {identity && !remote && <IdentityPublicationForm draft={identity} sources={sources} taxonomy={taxonomy} busy={busy} signedIn={sameAccount} slugConflict={slugConflict}
       draftKey={draftKey(identity.form, identity.localId)} publishedPin={publishedPin?.("identity_template", identity.form.slug)}
-      onSelect={localId => { onLocalIdChange?.(localId); void action("select", { localId }); }} onChange={change} onPreview={() => void action("preview", {
+      onSelect={localId => { onLocalIdChange?.(localId); void action("select", { localId }); }}
+      onVerifyTools={localId => void run(async () => {
+        if (!bridge) return;
+        await editQueueRef.current.catch(() => undefined);
+        const currentForm = identity.form;
+        const selected = await bridge.invoke<IdentityPublicationDraft>(base + "select", { localId });
+        const mergedForm: IdentityForm = { ...currentForm, tools: selected.form.tools };
+        const saved = await bridge.invoke<Draft>(base + "edit", mergedForm);
+        setDraft(saved);
+      })}
+      onChange={change} onPreview={() => void action("preview", {
         ...identity.form,
         license: identity.form.license || (taxonomy?.allowedLicenses.includes("MIT") ? "MIT" : taxonomy?.allowedLicenses[0] ?? "MIT"),
       })}/>}

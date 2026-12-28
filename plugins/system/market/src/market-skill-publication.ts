@@ -2,13 +2,12 @@ import { basename, isAbsolute, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { lstat, readdir, readFile, rm } from 'node:fs/promises';
 import type { PluginHostBridge } from '@hikoo-core/ai-law-contracts';
-import { checkId, directories } from '@hikoo-core/ai-scroll-spec';
+import { checkId, directories, isPublicMarketSkillPath } from '@hikoo-core/ai-scroll-spec';
 import { readJsonFile, writeJsonAtomic, z } from '@hikoo-core/ai-tide-core';
 import { MarketInstallError, readSnapshot } from '@hikoo-plugins/system-shared';
 import { unsafeContributionText } from '@hikoo-plugins/system-shared';
 import { MarketPublication, publicationSlug, type PublicationDraft } from './market-publication.js';
 import { publicTemplateValue } from '@hikoo-plugins/system-shared';
-import { localOnly } from '@hikoo-plugins/system-shared';
 
 export interface PublicationFile {
   path: string;
@@ -49,12 +48,18 @@ export async function selectPublicationSkill(home: string, directory: string): P
     if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
   });
   if (!entry?.isFile()) throw invalid('请选择直接包含 SKILL.md 的目录。');
-  const tree = await readSnapshot(directory, false, { skip: localOnly, limitBytes: 100 * 1024 * 1024 });
+  const tree = await readSnapshot(directory, false, {
+    limitBytes: 100 * 1024 * 1024,
+    skip(path) {
+      if (isPublicMarketSkillPath(path)) return false;
+      if (basename(path).toLowerCase().startsWith('.env')) throw invalid('请移除本机配置或无效路径后重选目录。' + path);
+      return true;
+    },
+  });
   if (tree?.kind !== 'directory' || !tree.files.some(entry => entry.path === 'SKILL.md'))
     throw invalid('请选择直接包含 SKILL.md 的目录。');
   const files = tree.files.map(({ path, mode, bytes }): PublicationFile => {
-    const name = basename(path).toLowerCase();
-    if (/[\\:\x00-\x1f\x7f-\x9f]/.test(path) || name === '.env' || (name.startsWith('.env.') && !name.endsWith('.example')))
+    if (/[\\:\x00-\x1f\x7f-\x9f]/.test(path))
       throw invalid('请移除本机配置或无效路径后重选目录。' + path);
     if (unsafeContributionText(bytes.toString('utf8')))
       throw invalid('请移除文件中的疑似凭据或本机绝对路径。' + path);

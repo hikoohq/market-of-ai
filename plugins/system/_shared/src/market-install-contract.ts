@@ -468,6 +468,7 @@ export interface MarketChange {
   confirmationId?: string;
   confirmed: boolean;
   canKeepExisting?: boolean;
+  danglingCombinations?: { id: string; name: string }[];
   suggestedLocalId?: string;
   collision?: true;
 }

@@ -3,7 +3,7 @@ import type { PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { checkId, getProviderNativeProtocols, isProviderGateway, type Document } from '@hikoo-core/ai-scroll-spec';
 import type { MarketCatalog, VerifiedMarketPackage } from './market-catalog.js';
 import {
-  assignTemplateValue, error, fingerprint, identityMarketId, publicTemplate, publicTemplateField, receiptPath, receiptState,
+  assignTemplateValue, error, fingerprint, qualify, publicTemplate, publicTemplateField, receiptPath, receiptState,
   resourceSnapshot, templateFields, templateReceiptKey, templateSource, templateValue, validPublicAvatarUrl, validTemplateField,
   type GatewayChoiceSource, type Installations, type McpValue, type TemplateContribution, type TemplateContributionPreview,
   type TemplateCopy, type TemplateFieldChange, type TemplateInstanceReceipt, type TemplateType,
@@ -25,15 +25,18 @@ function bindingsFor(state: Installations, row: TemplateInstanceReceipt, base: V
   if (row.bindings) return row.bindings;
   const bindings: Record<string, string> = {};
   for (const dependency of base.dependency_lock) {
-    const matches = Object.values(state.identityInstances).filter(copy => copy.marketId === dependency.id && copy.base.version === dependency.version &&
+    const copies = dependency.id.startsWith('identity-templates/') ? state.identityInstances :
+      dependency.id.startsWith('skills/') ? state.skillInstances : dependency.id.startsWith('mcps/') ? state.mcpInstances : undefined;
+    if (!copies) continue;
+    const matches = Object.values(copies).filter(copy => copy.marketId === dependency.id && copy.base.version === dependency.version &&
       copy.base.commit === dependency.commit_sha && copy.base.content_sha256 === dependency.content_sha256);
     if (matches.length === 1) bindings[dependency.id] = matches[0].localId;
   }
   return bindings;
 }
 
-function localTemplate(type: TemplateType, native: Document, approved: Document, bindings: Record<string, string>) {
-  const document = publicTemplate(type, native), hidden = new Set<string>();
+function localTemplate(type: TemplateType, native: Document, approved: Document, bindings: Record<string, string>, declaredTools: Set<string>) {
+  const document: Document = publicTemplate(type, native), hidden = new Set<string>();
   if (type === 'provider_preset') {
     for (const field of ['description', 'categories', 'tags', 'capabilities']) {
       if (document[field] === undefined && approved[field] !== undefined) document[field] = approved[field];
@@ -45,25 +48,37 @@ function localTemplate(type: TemplateType, native: Document, approved: Document,
         [protocol, protocol === native.protocol ? native.defaultUpstreamUrl : endpoints?.[protocol]?.upstreamUrl]));
     }
   }
-  function portableIdentity(value: unknown, before: unknown, field: string) {
-    if (typeof value === 'string' && typeof before === 'string' && bindings[identityMarketId(before)] === value) return before;
-    const matches = Object.entries(bindings).filter(([, localId]) => localId === value);
-    if (matches.length === 1) {
-      const reference = matches[0][0];
-      return typeof before === 'string' && identityMarketId(before) === reference ? before : reference.split('/')[1];
+  function portable(category: string, value: unknown, prior: unknown[], field: string) {
+    const matches = Object.keys(bindings).filter(key => key.startsWith(category + '/') && bindings[key] === value);
+    const reference = matches[0];
+    if (matches.length !== 1 || (category !== 'identity-templates' && !declaredTools.has(reference))) {
+      hidden.add(field);
+      return hiddenText;
     }
-    hidden.add(field);
-    return hiddenText;
+    return prior.find(id => typeof id === 'string' && id && qualify(category, id) === reference) ?? reference.split('/')[1];
+  }
+  function tools(value: unknown, before: unknown, field: string) {
+    if (!Array.isArray(value)) return value;
+    const prior = Array.isArray(before) ? before : [];
+    return value.map(tool => {
+      if (tool?.kind !== 'skill' && tool?.kind !== 'mcp') {
+        hidden.add(field);
+        return hiddenText;
+      }
+      const ids = prior.filter(row => row.kind === tool.kind).map(row => row.id);
+      return { kind: tool.kind, id: portable(tool.kind + 's', tool.id, ids, field) };
+    });
   }
   function portableChain(member: Document, before: Document, group: boolean) {
+    if (group && member.tools !== undefined) member.tools = tools(member.tools, before.tools, 'members');
     if (member.identity !== undefined || before.identity !== undefined) {
-      member.identity = portableIdentity(member.identity, before.identity, group ? 'members' : 'identity');
+      member.identity = portable('identity-templates', member.identity, [before.identity], group ? 'members' : 'identity');
     }
     if (!Array.isArray(member.fallbackIdentities)) return member;
     const prior = Array.isArray(before.fallbackIdentities) ? before.fallbackIdentities : [];
     const hints = member.fallbackIdentityHints as Record<string, unknown> | undefined;
-    const fallbacks = member.fallbackIdentities.map((id: string, index: number) => [id,
-      portableIdentity(id, prior[index], group ? 'members' : 'fallbackIdentities')] as const);
+    const fallbacks = member.fallbackIdentities.map((id: string) => [id,
+      portable('identity-templates', id, prior, group ? 'members' : 'fallbackIdentities')] as const);
     member.fallbackIdentities = fallbacks.map(([, id]) => id);
     if (hints) {
       member.fallbackIdentityHints = Object.fromEntries(fallbacks.flatMap(([localId, upstreamId]) =>
@@ -72,6 +87,7 @@ function localTemplate(type: TemplateType, native: Document, approved: Document,
     }
     return member;
   }
+  if (document.sharedTools !== undefined) document.sharedTools = tools(document.sharedTools, approved.sharedTools, 'sharedTools');
   if (type === 'secretary_template') portableChain(document, approved, false);
   if (type === 'group_template' && Array.isArray(document.members)) {
     const prior = new Map((Array.isArray(approved.members) ? approved.members : []).map((row: Document) => [row.id, row]));
@@ -103,7 +119,7 @@ export class MarketTemplates {
     const { type, document, hidden, dependencies } = revision;
     const source: Document = Object.fromEntries(templateFields[type].flatMap(field => {
       const value = templateValue(document, field);
-      return value !== null && !hidden.has(field) && validTemplateField(type, field, value, dependencies)
+      return value !== null && !hidden.has(field) && validTemplateField(type, field, value, dependencies, undefined, revision.declaredTools)
         ? [[field, value]] : [];
     }));
     if (type === 'group_template' || type === 'secretary_template') source.avatar = native.avatar;
@@ -123,7 +139,8 @@ export class MarketTemplates {
     if (!instance || !base) return { native: native.document };
     const baseDoc = templateSource(base, type);
     const approved = publicTemplate(type, baseDoc), bindings = bindingsFor(state, instance, base);
-    const { document, hidden } = localTemplate(type, native.document, approved, bindings);
+    const declaredTools = new Set([...(base.manifest.dependencies.skills ?? []), ...(base.manifest.dependencies.mcps ?? [])]);
+    const { document, hidden } = localTemplate(type, native.document, approved, bindings, declaredTools);
     if (typeof approved.avatar === 'string') {
       const avatar = approved.avatar.trim();
       if (document.avatar === approved.avatar) document.avatar = avatar;
@@ -149,7 +166,7 @@ export class MarketTemplates {
       }
     }
     const dependencies = new Set(base.manifest.dependencies.identity_templates ?? []);
-    return { native: native.document, revision: { copy, type, instance, approved, document, hidden, dependencies } };
+    return { native: native.document, revision: { copy, type, instance, approved, document, hidden, dependencies, declaredTools } };
   }
 
   private async export(type: TemplateType, id: string): Promise<{ document: Document } | null> {
@@ -179,7 +196,7 @@ export class MarketTemplates {
         return { path: change.path, id: fingerprint(change.path), before: this.visible(field, change.before, trustedOrigin),
           after: this.visible(field, change.after, trustedOrigin, hidden),
           selectable: !hidden && publicTemplateField(field, change.before, trustedOrigin)
-            && validTemplateField(local.type, field, change.after, local.dependencies, trustedOrigin) };
+            && validTemplateField(local.type, field, change.after, local.dependencies, trustedOrigin, local.declaredTools) };
       }) };
     return { local, preview, changes };
   }

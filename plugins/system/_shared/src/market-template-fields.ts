@@ -12,8 +12,8 @@ export const identityMarketId = (value: string) => value.startsWith('identity-te
 export const templateSource = (pkg: VerifiedMarketPackage, type: TemplateType) => packageDocument(pkg, pkg.manifest, templateEntries[type]);
 const pick = (doc: Document, keys: readonly string[]) => Object.fromEntries(keys.flatMap(key =>
   Object.hasOwn(doc, key) && doc[key] !== undefined ? [[key, doc[key]]] : []));
-const revisionRoleFields = ['id', 'name', 'role', 'identity', 'identityHint', 'fallbackIdentities', 'fallbackIdentityHints', 'instructions'] as const;
-export const roleFields = [...revisionRoleFields, 'tools', 'overrideAvatar'] as const;
+const revisionRoleFields = ['id', 'name', 'role', 'identity', 'identityHint', 'fallbackIdentities', 'fallbackIdentityHints', 'instructions', 'tools'] as const;
+export const roleFields = [...revisionRoleFields, 'overrideAvatar'] as const;
 
 export function publicTemplate(type: TemplateType, source: Document) {
   const result = pick(source, templateFields[type]);
@@ -95,7 +95,7 @@ export function validPublicAvatarDataURI(value: unknown): boolean {
   return data.length >= 12 && data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP';
 }
 
-function validToolRefList(value: unknown): boolean {
+function validToolRefList(value: unknown, declared?: Set<string>): boolean {
   if (!Array.isArray(value) || value.length > 32) return false;
   return value.every(entry => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
@@ -103,7 +103,7 @@ function validToolRefList(value: unknown): boolean {
     if (rec.kind !== 'skill' && rec.kind !== 'mcp') return false;
     const rawId = typeof rec.id === 'string' ? rec.id.trim() : '';
     const slug = rec.kind === 'skill' ? rawId.replace(/^skills\//, '') : rawId.replace(/^mcps\//, '');
-    return isValidHikooId(slug);
+    return isValidHikooId(slug) && (!declared || declared.has(rec.kind + 's/' + slug));
   });
 }
 
@@ -143,7 +143,8 @@ function validFallbackHints(value: unknown, knownIdentity: (value: unknown) => b
     && Object.entries(value).every(([id, hint]) => knownIdentity(id) && validIdentityHint(hint)));
 }
 
-export function validTemplateField(type: TemplateType, field: string, value: McpValue, dependencies: Set<string>, trustedOrigin?: string) {
+export function validTemplateField(type: TemplateType, field: string, value: McpValue, dependencies: Set<string>, trustedOrigin?: string,
+  declaredTools?: Set<string>) {
   if (!templateFields[type].includes(field) || !publicTemplateField(field, value, trustedOrigin)) return false;
   if (value === null) return !required[type].includes(field);
   if (field === 'categories' || field === 'tags') return Array.isArray(value) && value.every(label => typeof label === 'string' && label.trim());
@@ -168,7 +169,7 @@ export function validTemplateField(type: TemplateType, field: string, value: Mcp
         (row.fallbackIdentities !== undefined && !validIdentityList(row.fallbackIdentities, knownIdentity)) ||
         (row.fallbackIdentityHints !== undefined && !validFallbackHints(row.fallbackIdentityHints, knownIdentity)) ||
         (row.instructions !== undefined && typeof row.instructions !== 'string') ||
-        (row.tools !== undefined && !validToolRefList(row.tools))) return false;
+        (row.tools !== undefined && !validToolRefList(row.tools, declaredTools))) return false;
       ids.add(row.id);
       return true;
     });
@@ -206,7 +207,7 @@ export function validTemplateField(type: TemplateType, field: string, value: Mcp
     value.every(protocol => providerProtocols.some(allowed => allowed === protocol));
   if (field === 'defaultUpstreamUrl' || field === 'protocolUpstreamUrls' || field === 'avatar') return true;
   if (field === 'defaultModel') return typeof value === 'string' && value.length > 0 && value.length <= 128 && !/\s/.test(value);
-  if (field === 'sharedTools') return validToolRefList(value);
+  if (field === 'sharedTools') return validToolRefList(value, declaredTools);
   if (field === 'leadDispatchOnly' || field === 'allowNonLeadSecretaryContact' || field === 'dispatchOnly') return typeof value === 'boolean';
   if (field === 'patrolIntervalMinutes') return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 1440;
   if (field === 'recommendedGovernance') {

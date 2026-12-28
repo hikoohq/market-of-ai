@@ -3,8 +3,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { PluginHostBridge } from '@hikoo-core/ai-law-contracts';
-import type { Document } from '@hikoo-core/ai-scroll-spec';
-import { validateGateway } from '@hikoo-core/ai-scroll-spec';
+import { validateGateway, writeResource, type Document } from '@hikoo-core/ai-scroll-spec';
+import { MarketIdentityPublication } from './market-identity-publication.js';
 import { writeJsonAtomic } from '@hikoo-core/ai-tide-core';
 import { receiptPath, templateReceipt, templateReceiptKey, validPublicAvatarUrl, validTemplateField,
   type TemplateContribution, type TemplateContributionPreview, type TemplateType, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
@@ -127,6 +127,53 @@ function groupRelease(fields: Document, identities = dependencies) {
     market_group: 'people', dependencies: { identity_templates: identities }, entrypoints: { group: 'group.json' },
   }, { 'group.json': JSON.stringify({ ...group, ...fields }) });
 }
+
+test('template contributions reverse typed tool bindings and block ambiguous local references', async t => {
+  const lead = { ...seat('lead'), tools: [{ kind: 'mcp', id: 'browser' }] };
+  const base = groupRelease({ members: [lead], sharedTools: [{ kind: 'skill', id: 'notes' }] });
+  base.manifest.dependencies.skills = ['skills/notes', 'skills/other'];
+  base.manifest.dependencies.mcps = ['mcps/browser'];
+  const f = await fixture(t, 'group_template', base);
+  const copy = { resourceType: 'group_template' as const, localId };
+  const bindings = { 'identity-templates/reviewer': 'reviewer-local', 'skills/notes': 'local', 'mcps/browser': 'local', 'skills/other': 'other' };
+  const save = () => writeJsonAtomic(receiptPath(f.home), { schemaVersion: 2, packages: {}, templateInstances: {
+    [templateReceiptKey(copy.resourceType, localId)]: templateReceipt(base, copy.resourceType, localId, bindings) } });
+  await save();
+  f.state.native = { ...group, members: [{ ...lead, identity: 'reviewer-local', role: 'Updated', tools: [{ kind: 'mcp', id: 'local' }] }],
+    sharedTools: [{ kind: 'skill', id: 'local' }] };
+  const preview = await f.templates.contributionPreview(copy);
+  assert.deepEqual(preview.changes.map(row => row.path), [['members']]);
+  const exported = await f.templates.contributionExport(copy, preview.previewId, [preview.changes[0].id]);
+  assert.deepEqual(exported.changes[0].after, [{ ...lead, role: 'Updated' }]);
+  bindings['skills/other'] = 'local';
+  await save();
+  const blocked = await f.templates.contributionPreview(copy);
+  const field = blocked.changes.find(row => row.path[0] === 'sharedTools')!;
+  assert.equal(field.selectable, false);
+  await assert.rejects(f.templates.contributionExport(copy, blocked.previewId, [field.id]));
+});
+
+test('identity publication expands combinations and deduplicates public IDs without sending private aliases', async t => {
+  const { home } = await fixture(t);
+  let mcps = ['mcps/playwright'];
+  const host = { async callCapability(_: string, method: string) {
+    if (method === 'platform.account.status') return { origin, state: 'logged-in', user: { id: 'author' } };
+    return { status: 200, body: { mcps } };
+  } } as PluginHostBridge;
+  const pub = new MarketIdentityPublication(home, host);
+  const items = ['my-pw', 'private'].map(id => ({ kind: 'mcp', id }));
+  for (const { id } of items) await writeResource(home, 'mcp', id, { name: id, type: 'stdio', command: 'node' });
+  await writeResource(home, 'combination', 'kit', { name: 'Kit', items });
+  await writeResource(home, 'identity', 'writer', { name: 'Writer', harness: 'local', tools: [{ kind: 'combination', id: 'kit' }, items[0]] });
+  await writeJsonAtomic(receiptPath(home), { schemaVersion: 2, packages: {}, mcpInstances: {
+    'my-pw': { localId: 'my-pw', marketId: 'mcps/playwright' } } });
+  const draft = await pub.select('writer');
+  assert.deepEqual(draft.form.tools, [{ kind: 'mcp', id: 'playwright' }]);
+  assert.partialDeepStrictEqual(draft, { omittedTools: [{ ...items[1], reason: 'local-only' }] });
+  mcps = [];
+  const offline = await pub.select('writer');
+  assert.ok(Reflect.get(offline, 'toolCatalogUnavailable') && !offline.form.tools && !Reflect.get(offline, 'omittedTools'));
+});
 
 async function templateRpc(t: TestContext, { home, host }: Awaited<ReturnType<typeof fixture>>, base: VerifiedMarketPackage) {
   t.mock.method(MarketCatalog.prototype, 'templateBase', async () => base);

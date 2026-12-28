@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
+import { editableDigest, receiptPath } from '@hikoo-plugins/system-shared';
 import { temporaryHome } from './testing/home.js';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +9,31 @@ import { MarketInstaller } from './market-install.js';
 import { MarketSkills } from './market-skill-lifecycle.js';
 import { fixtureCatalog, fixtureRelease, pin } from './testing/catalog.js';
 import { ownerRpc } from './testing/owners.js';
+
+test('public Skill attachments survive installation and only an exact legacy receipt excludes absent files', async t => {
+  const home = await temporaryHome(t);
+  const text = '---\nname: notes\ndescription: Notes\n---\nNotes\n';
+  const pkg = fixtureRelease('a'.repeat(40), { id: 'skills/notes', name: 'Notes', type: 'skill', market_group: 'gear',
+    entrypoints: { skill: 'payload/SKILL.md' } }, { 'payload/SKILL.md': text, 'payload/manifest.json': '{}', 'payload/.env.example': 'PORT=\n' });
+  const catalog = { ...fixtureCatalog(1, [pkg]), skillBase: async () => pkg };
+  const host = { callCapability: (_: string, method: string, params: unknown) => ownerRpc(home, method, params) } as PluginHostBridge;
+  const installer = new MarketInstaller(home, catalog, host);
+  const skills = new MarketSkills(home, catalog, host);
+  const preview = await installer.preview(pin(pkg));
+  assert.ok((await installer.install({ ...pin(pkg), previewId: preview.previewId })).ok);
+  const files = ['manifest.json', '.env.example'].map(name => join(home, 'skills', 'notes', name));
+  assert.deepEqual(await Promise.all(files.map(path => readFile(path, 'utf8'))), ['{}', 'PORT=\n']);
+  assert.deepEqual((await skills.contributionPreview('notes')).hunks, []);
+  await Promise.all(files.map(path => unlink(path)));
+  const state = JSON.parse(await readFile(receiptPath(home), 'utf8'));
+  const receipt = state.skillInstances.notes.base;
+  receipt.approvedEditableDigest = editableDigest([{ path: 'SKILL.md', bytes: Buffer.from(text), mode: 0o600 }]);
+  await writeFile(receiptPath(home), JSON.stringify(state));
+  assert.deepEqual((await skills.contributionPreview('notes')).hunks, []);
+  receipt.approvedEditableDigest = '0'.repeat(64);
+  await writeFile(receiptPath(home), JSON.stringify(state));
+  await assert.rejects(skills.contributionPreview('notes'), { code: 'BASE_SNAPSHOT_UNAVAILABLE_OFFLINE' });
+});
 
 test('a Skill contribution uses the selected file and an upgrade checks its preview against the current copy', async t => {
   const home = await temporaryHome(t);

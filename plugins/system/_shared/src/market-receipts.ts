@@ -1,4 +1,4 @@
-import { marketStateDir, object } from '@hikoo-core/ai-scroll-spec';
+import { isPublicMarketSkillPath, marketStateDir, object } from '@hikoo-core/ai-scroll-spec';
 import { join } from 'node:path';
 import type { VerifiedMarketPackage } from './market-catalog-format.js';
 import { mcpUpstreamSchema, packageDigest, pinSchema, skillUpstreamSchema } from './market-catalog-format.js';
@@ -101,7 +101,7 @@ export function templateReceipt(pkg: VerifiedMarketPackage, resourceType: Templa
 }
 
 export const localOnly = (name: string) => name.split('/').some(part => part === '.DS_Store' || part.toLowerCase() === '.git' || part.startsWith('.hikoo-'));
-export const editableFiles = (tree: SkillTree) => tree.files.filter(file => !localOnly(file.path));
+export const editableFiles = (tree: SkillTree) => tree.files.filter(file => isPublicMarketSkillPath(file.path));
 export const gitMode = (file: InstallFile): SkillGitMode => file.link ? '120000' : file.mode & 0o100 ? '100755' : '100644';
 export const editableDigest = (files: InstallFile[]) => packageDigest(files.map(file => ({ ...file, mode: gitMode(file) })), []);
 

@@ -75,22 +75,28 @@ export class MarketSkills {
     return (await prepareSkill(pkg, pkg.manifest, localId)).snapshot;
   }
 
-  private async historical(row: SkillInstanceReceipt) {
+  private async historical(row: SkillInstanceReceipt, local: InstallFile[]) {
     const pkg = await this.catalog.skillBase({ id: row.marketId, ...row.base });
     const tree = await this.approved(pkg, row.localId);
-    if (row.base.approvedEditableDigest && row.base.approvedEditableDigest !== editableDigest(editableFiles(tree))) {
-      throw fail('BASE_SNAPSHOT_UNAVAILABLE_OFFLINE', '安装记录与官方基线摘要不一致。');
+    const files = editableFiles(tree);
+    if (row.base.approvedEditableDigest && row.base.approvedEditableDigest !== editableDigest(files)) {
+      // Older installers dropped these payload files. Only that exact receipt can explain an absent attachment.
+      const legacy = files.filter(file => file.path !== 'manifest.json' && !file.path.split('/').some(part => part.startsWith('.env')));
+      if (row.base.approvedEditableDigest !== editableDigest(legacy))
+        throw fail('BASE_SNAPSHOT_UNAVAILABLE_OFFLINE', '安装记录与官方基线摘要不一致。');
+      const present = new Set([...legacy, ...local].map(file => file.path));
+      return { pkg, tree, before: files.filter(file => present.has(file.path)) };
     }
-    return { pkg, tree };
+    return { pkg, tree, before: files };
   }
 
   private async contributionPlan(localId: string) {
     const local = await this.local(localId), row = local.instance;
     if (!row) throw fail('BASE_SNAPSHOT_UNAVAILABLE_OFFLINE', '所选副本没有已审安装基线。');
-    const approved = await this.historical(row).catch(() => undefined);
+    const approved = await this.historical(row, local.files).catch(() => undefined);
     if (!approved) throw fail('BASE_SNAPSHOT_UNAVAILABLE_OFFLINE', '无法核对所选副本的封存基线，请联网重试。');
     if (approved.pkg.manifest.entrypoints.skill !== sealedSkillEntry) throw fail('SKILL_LEGACY_LAYOUT', '请先升级到使用 payload 封存的版本，再导出贡献。');
-    const origin = approved.pkg.upstream && skillUpstreamSchema.parse(approved.pkg.upstream), before = editableFiles(approved.tree);
+    const origin = approved.pkg.upstream && skillUpstreamSchema.parse(approved.pkg.upstream), { before } = approved;
     const target = origin ? { repository: origin.repository, path: origin.path, commit: origin.commit }
       : { repository: marketRepo, path: `${row.marketId}/payload`, commit: row.base.commit };
     const diff = await skillDiff(before, before, local.files);

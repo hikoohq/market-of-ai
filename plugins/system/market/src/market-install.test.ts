@@ -16,6 +16,30 @@ import { fixtureCatalog, fixtureRelease, pin } from './testing/catalog.js';
 import { identityOptions, ownerRpc } from './testing/owners.js';
 
 const commit = 'a'.repeat(40);
+
+test('reinstalling a missing Skill requires review of the affected combinations or an alternate ID', async t => {
+  const home = await temporaryHome(t);
+  const pkg = fixtureRelease(commit, { id: 'skills/notes', name: 'Notes', type: 'skill', market_group: 'gear',
+    entrypoints: { skill: 'payload/SKILL.md' } }, { 'payload/SKILL.md': '---\nname: notes\ndescription: Notes\n---\nNotes\n' });
+  const danglingCombinations = [{ id: 'kit', name: 'Kit' }];
+  let applied: unknown;
+  const host = { async callCapability(_: string, method: string, p: Document) {
+    if (method === 'market.skills.apply') applied = p.confirmedCombinationIds;
+    const result = await ownerRpc(home, method, p);
+    return method === 'market.skills.export' && p.id === 'notes' && !(result as Document).exists
+      ? { ...result as Document, danglingCombinations } : result;
+  } } as PluginHostBridge;
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [pkg]), host);
+  const pending = await installer.preview(pin(pkg));
+  assert.equal(pending.ready, false);
+  const { confirmationId } = pending.reviews[0];
+  assert.partialDeepStrictEqual(pending.changes[0], { danglingCombinations, confirmationId, suggestedLocalId: 'notes-2' });
+  assert.ok((await installer.preview({ ...pin(pkg), options: { localIds: { 'skills/notes': 'notes-2' } } })).ready);
+  const request = { ...pin(pkg), options: { confirmations: [confirmationId] } };
+  const preview = await installer.preview(request);
+  assert.ok(preview.ready && (await installer.install({ ...request, previewId: preview.previewId })).ok);
+  assert.deepEqual(applied, ['kit']);
+});
 const groupsCaller = { callerKind: 'plugin', callerId: 'hikoo.as-ai-has-written', callerPrivileges: ['groups'] } satisfies RpcCallContext;
 
 test('market.preview exposes the pin mismatch reference and the invalid argument category', async t => {
