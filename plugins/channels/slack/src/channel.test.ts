@@ -105,6 +105,7 @@ test("Slack Socket Mode acks envelopes, renews tickets and posts split replies t
         return { body: { ok: true, file: { name: "spec.pdf", url_private_download: f.apiBaseUrl + "/media/2" } } };
       }
       if (request.url.pathname === "/api/conversations.open") {
+        if (request.json.users === "WUNKNOWN") return { body: { ok: true, channel: { id: channel } } };
         assert.equal(request.json.users, "UHUMAN");
         return { body: { ok: true, channel: { id: dm } } };
       }
@@ -124,6 +125,10 @@ test("Slack Socket Mode acks envelopes, renews tickets and posts split replies t
   });
   await f.activate(createSlackPlugin({ apiBaseUrl: f.apiBaseUrl, gatewayUrl: f.gatewayUrl, heartbeatMs: 20, reconnectMs: 100 }), { appToken, botToken });
   await f.call("channel.auth.action", { action: "test" });
+  await f.bind("UHUMAN");
+  assert.deepEqual((await f.config()).bindings.map(row => row.externalChatId), [dm]);
+  await assert.rejects(f.call("channel.bindings.set", { bindings: [{ externalChatId: "WUNKNOWN", target: { kind: "secretary" } }] }), /配对/);
+  assert.deepEqual((await f.config()).bindings.map(row => row.externalChatId), [dm]);
   await f.bind(dm);
   await f.bind(channel);
   await f.call("channel.pairing.manage", { action: "addSender", senderId: "UHUMAN", privateChatId: dm });
@@ -157,6 +162,8 @@ test("Slack Socket Mode acks envelopes, renews tickets and posts split replies t
   assert.ok(posts.every(row => row.thread_ts === root && row.unfurl_links === false));
   await assert.rejects(f.call("channel.deliver", { externalChatId: dm, replyToExternalId, text: "wrong chat" }), { code: "INVALID_ARGUMENT" });
   await f.call("channel.sendTest", { externalChatId: "UHUMAN", text: "open a DM" });
+  assert.equal(f.requests.at(-1)?.json.channel, dm);
+  await f.call("channel.deliver", { externalChatId: f.inbound[0].externalChatId, text: "DM reply" });
   assert.equal(f.requests.at(-1)?.json.channel, dm);
   const attachments = f.inbound[1].attachments;
   assert.deepEqual(await f.call("channel.deliver", { externalChatId: channel, replyToExternalId, text: "Media caption", attachments }),

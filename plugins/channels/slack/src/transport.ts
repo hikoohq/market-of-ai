@@ -9,7 +9,7 @@ import { SLACK_FILE_HOSTS, SLACK_GATEWAY_HOSTS, SLACK_UPLOAD_HOSTS } from "./con
 type Credentials = { appToken?: string; botToken?: string };
 type Options = SocketTiming & { apiBaseUrl?: string; gatewayUrl?: string };
 const conversation = /^[CDG][A-Z0-9]{2,}$/;
-const user = /^[UW][A-Z0-9]{2,}$/;
+export const user = /^[UW][A-Z0-9]{2,}$/;
 const timestamp = /^\d{1,16}\.\d{6}$/;
 const authErrors = new Set(["invalid_auth", "not_authed", "token_revoked", "account_inactive", "missing_scope", "not_allowed_token_type"]);
 
@@ -118,12 +118,15 @@ export function slackTransport(io: SocketChannelIO, credentials: Credentials, op
     },
   });
 
-  return { socket, async send({ externalChatId, text, replyToExternalId, attachments }: SocketDelivery, signal: AbortSignal, beforeSend: () => void) {
-    let channel = externalChatId;
-    if (user.test(channel)) {
-      const result = await call("conversations.open", signal, { users: channel }, credentials.botToken, beforeSend);
-      channel = string(object(result.channel).id);
-    }
+  async function openDirect(userId: string, signal: AbortSignal, beforeSend?: () => void) {
+    const result = await call("conversations.open", signal, { users: userId }, credentials.botToken, beforeSend);
+    const channel = string(object(result.channel).id);
+    if (!channel.startsWith("D") || !conversation.test(channel)) throw unavailable("Slack 未返回有效的私聊会话。");
+    return channel;
+  }
+
+  return { socket, openDirect, async send({ externalChatId, text, replyToExternalId, attachments }: SocketDelivery, signal: AbortSignal, beforeSend: () => void) {
+    const channel = user.test(externalChatId) ? await openDirect(externalChatId, signal, beforeSend) : externalChatId;
     if (!conversation.test(channel)) throw unavailable("Slack 未返回有效的会话。");
     let thread: string | undefined;
     if (replyToExternalId) {

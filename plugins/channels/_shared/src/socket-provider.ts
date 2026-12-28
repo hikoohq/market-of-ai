@@ -2,7 +2,7 @@ import { definePlugin, type PluginEventBus } from "@hikoo-core/ai-tide-core/plug
 import { SerialQueue, z } from "@hikoo-core/ai-tide-core";
 import {
   alreadyExists, CHANNEL_BRIDGE_CAPABILITY, CHANNEL_STATE_CHANGED_EVENT, failedPrecondition, invalidArgument,
-  isVortexError, unavailable, VortexError, type ChannelAttachment, type ChannelConnectionState, type ChannelDeliverInput,
+  isVortexError, unavailable, VortexError, type ChannelAttachment, type ChannelBinding, type ChannelConnectionState, type ChannelDeliverInput,
   type ChannelDeliverResponse, type PluginContext, type PluginManifest,
 } from "@hikoo-core/ai-law-contracts";
 import type { ChannelAccount } from "./accounts.js";
@@ -53,6 +53,7 @@ interface SocketAdapter<C extends Credentials, D extends ChannelDeliverInput> {
   credentials: C;
   chatId: z.ZodType<string>;
   isPrivateChat?(chatId: string): boolean;
+  userId?: RegExp;
   deliverSchema: z.ZodType<D>;
   textLimit: number;
   utf8Limit?: boolean;
@@ -61,6 +62,7 @@ interface SocketAdapter<C extends Credentials, D extends ChannelDeliverInput> {
 
 interface Transport<D extends ChannelDeliverInput> {
   socket: ChannelSocket;
+  openDirect?(userId: string, signal: AbortSignal): Promise<string>;
   send(input: SocketDelivery<D>, signal: AbortSignal, beforeSend: () => void):
     Promise<string | { messageId: string; externalMessageIds?: string[]; warnings?: string[] }>;
 }
@@ -105,6 +107,15 @@ export function createSocketChannel<C extends Credentials, D extends ChannelDeli
     });
     return { methods: kit.rpc({
       ...provider.methods,
+      ...(adapter.userId && {
+        "channel.bindings.upsert": provider.byAccount(bindingSchemas.bindingUpsertInputSchema, async (service, input) =>
+          service.bindings.upsert({ ...input, binding: await service.resolveBinding(input.binding) })),
+        "channel.bindings.set": provider.byAccount(bindingSchemas.bindingsSetInputSchema, async (service, { bindings }) => {
+          const rows = await Promise.all(bindings.map(binding => service.resolveBinding(binding)));
+          if (new Set(rows.map(row => row.externalChatId)).size !== rows.length) throw alreadyExists("渠道会话绑定已存在。");
+          return service.bindings.set(rows);
+        }),
+      }),
       "channel.deliver": provider.byAccount(adapter.deliverSchema, (service, input) => service.deliver(input)),
       "channel.config.save": provider.save(configSave, (service, input) => service.save(input as SaveCredentials)),
       "channel.secret.reveal": provider.byAccount(z.object({ key: id }), (service, { key }) => service.reveal(key)),
@@ -322,6 +333,17 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
         }
       }
     });
+  }
+
+  async resolveBinding(binding: ChannelBinding) {
+    if (!this.adapter.userId?.test(binding.externalChatId)) return binding;
+    try {
+      const externalChatId = await this.withTransport(true, (transport, signal) => transport.openDirect!(binding.externalChatId, signal));
+      return { ...binding, externalChatId };
+    } catch (error) {
+      const cause = isVortexError(error) ? error : unavailable("无法打开私聊。");
+      throw new VortexError(cause.code, cause.message + " 请通过私聊配对后再试。", cause.details);
+    }
   }
 
   async test() {

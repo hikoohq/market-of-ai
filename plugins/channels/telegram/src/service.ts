@@ -361,6 +361,7 @@ export class TelegramService {
         ...(attachments.length && { attachments }),
         target,
       });
+      if (message.video && notices.length) await this.notify(token, chatId, notices.join("\n"), signal);
     } catch (error) {
       if (isVortexError(error) && error.code === "ALREADY_EXISTS") return;
       const reason = errorMessage(error, token);

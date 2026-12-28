@@ -22,8 +22,9 @@ test('reinstalling a missing Skill requires review of the affected combinations 
   const pkg = fixtureRelease(commit, { id: 'skills/notes', name: 'Notes', type: 'skill', market_group: 'gear',
     entrypoints: { skill: 'payload/SKILL.md' } }, { 'payload/SKILL.md': '---\nname: notes\ndescription: Notes\n---\nNotes\n' });
   const danglingCombinations = [{ id: 'kit', name: 'Kit' }];
-  let applied: unknown;
+  let applied: unknown, copyTarget: unknown;
   const host = { async callCapability(_: string, method: string, p: Document) {
+    if (method === 'market.skills.apply' && p.id === 'notes-2') copyTarget = (p.metadata as Document | undefined)?.targetId ?? p.id;
     if (method === 'market.skills.apply') applied = p.confirmedCombinationIds;
     const result = await ownerRpc(home, method, p);
     return method === 'market.skills.export' && p.id === 'notes' && !(result as Document).exists
@@ -39,6 +40,9 @@ test('reinstalling a missing Skill requires review of the affected combinations 
   const preview = await installer.preview(request);
   assert.ok(preview.ready && (await installer.install({ ...request, previewId: preview.previewId })).ok);
   assert.deepEqual(applied, ['kit']);
+  const copy = { ...pin(pkg), options: { localIds: { [pkg.id]: 'notes-2' } } };
+  assert.ok((await installer.install({ ...copy, previewId: (await installer.preview(copy)).previewId })).ok);
+  assert.equal(copyTarget, 'notes-2');
 });
 const groupsCaller = { callerKind: 'plugin', callerId: 'hikoo.as-ai-has-written', callerPrivileges: ['groups'] } satisfies RpcCallContext;
 
@@ -797,6 +801,31 @@ test('old secretary templates retain unlocked backups but cannot promote one by 
     const result = await installer.install({ ...request, previewId: preview.previewId });
     assert.equal(result.ok, false);
     await assert.rejects(readFile(join(home, 'secretaries/review-team.json')), { code: 'ENOENT' });
+  }
+});
+
+test('W18-D4-02 an explicit secretary rebind resolves to one preview, file and receipt identity', async t => {
+  for (const choice of ['use-upstream', 'keep-local'] as const) {
+    const { home, installer, first, next, lead, deputy, observer, spare, added, read } = await seatFixture(t, 'secretary');
+    const omit = { mode: 'omit' } as const;
+    const seed = { ...pin(first), options: { identityBindings: { [lead.id]: { mode: 'use-existing' as const, localId: 'mixed' },
+      [deputy.id]: omit, [observer.id]: omit, [spare.id]: omit } } };
+    assert.ok((await installer.install({ ...seed, previewId: (await installer.preview(seed)).previewId })).ok);
+    const path = 'secretaries/review-team.json', original = await read(path);
+    await writeFile(join(home, path), JSON.stringify({ ...original, identity: 'frugal' }));
+    const identityBindings = { [added.id]: omit, [lead.id]: { mode: 'use-existing' as const, localId: original.identity } };
+    const request = { ...pin(choice === 'keep-local' ? first : next), options: { identityBindings } };
+    const pending = await installer.preview(request);
+    assert.ok(!pending.ready && pending.issues.some(issue => issue.code === 'MARKET_CHOICE_REQUIRED'));
+    assert.partialDeepStrictEqual(pending.upgrades!.find(row => row.packageId === next.id)!.fields.find(row => row.id === 'identity')!,
+      { kind: 'conflict', defaultChoice: null, local: 'frugal', upstream: original.identity });
+    const confirmed = { ...request, options: { identityBindings, choices: { [next.id]: { identity: choice } } } };
+    const preview = await installer.preview(confirmed);
+    assert.ok((await installer.install({ ...confirmed, previewId: preview.previewId })).ok, JSON.stringify(preview.issues));
+    const expected = choice === 'keep-local' ? 'frugal' : original.identity;
+    const receipt = (await read('market/installations.json')).templateInstances['secretary_template/review-team'];
+    assert.deepEqual([preview.seatIdentityPlan!.seats[0].entries[0].effectiveChoice, (await read(path)).identity, receipt.bindings[lead.id]],
+      [{ mode: 'use-existing', localId: expected }, expected, expected]);
   }
 });
 

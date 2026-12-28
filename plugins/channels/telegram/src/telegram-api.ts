@@ -30,6 +30,7 @@ export interface TelegramMessage {
   audio?: TelegramFile;
   voice?: TelegramFile;
   document?: TelegramFile;
+  video?: TelegramFile;
 }
 
 export interface TelegramUpdate {
@@ -129,7 +130,7 @@ export class TelegramApi {
       return !best || (file.width ?? 0) * (file.height ?? 0) >= (best.width ?? 0) * (best.height ?? 0) ? file : best;
     }, undefined);
     const sources: ChannelMediaSource[] = [];
-    for (const [kind, file] of [["image", photo ?? photos.at(-1)], ["audio", message.voice ?? message.audio], ["file", message.document]] as const) {
+    for (const [kind, file] of [["image", photo ?? photos.at(-1)], ["audio", message.voice ?? message.audio], ["file", message.document ?? message.video]] as const) {
       if (!file) continue;
       sources.push({ kind, filename: file.file_name, mimeType: file.mime_type, bytes: file.file_size, width: file.width, height: file.height,
         durationSec: file.duration, load: maxBytes => this.downloadFile(token, file.file_id, maxBytes, signal) });

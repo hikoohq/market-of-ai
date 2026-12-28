@@ -904,7 +904,7 @@ export class MarketInstallPlan {
         ...(applyRecommendedGovernance && governance),
       } };
     }
-    return type === 'skill' && !previous ? { metadata: { targetId: localSlug(pkg.id) } } : {};
+    return {};
   }
 
   private async occupied(type: ResourceType, id: string) {
@@ -1030,6 +1030,17 @@ export class MarketInstallPlan {
     const firstInstall = install && !own;
     const merge = threeWayMerge({ base, local: current, remote, excludedFields: local.excludedFields,
       driftWatchFields: type === 'identity_template' ? modelFields : undefined });
+    const seat = type === 'secretary_template' && baseReceipt ? this.seatIdentityPlan?.seats[0] : undefined;
+    const primary = seat?.effectivePrimary;
+    const binding = primary && this.options.identityBindings?.[primary];
+    if (binding && binding.mode === 'use-existing' && binding.localId !== current?.identity) {
+      const field = merge.fields.find(field => field.id === 'identity' && field.kind === 'local');
+      if (field) {
+        field.kind = 'conflict';
+        field.defaultChoice = null;
+        merge.status = 'conflicts';
+      }
+    }
     const item: MarketUpgradeItem = { packageId: pkg.id, type, name: pkg.name, localId: ref.id, baseVersion: baseReceipt?.base.version,
       targetVersion: pkg.version, status: merge.status, fields: merge.fields.map(previewField), usedBySeats: this.seats.get(pkg.id) };
     this.upgrades.push(item);
@@ -1047,6 +1058,16 @@ export class MarketInstallPlan {
       if (this.seatIdentityPlan) for (const seat of this.seatIdentityPlan.seats) seat.fallbackPolicy = effectiveFallback;
     }
     await this.checkTemplateSeats(pkg, type, candidate);
+    const chosenIdentity = text(candidate.identity);
+    if (primary && chosenIdentity && chosenIdentity !== bindings[primary] &&
+        (choices.identity || !merge.fields.some(field => field.id === 'identity' && !field.defaultChoice))) {
+      const effectiveChoice = { mode: 'use-existing' as const, localId: chosenIdentity };
+      bindings[primary] = chosenIdentity;
+      const entry = seat.entries.find(row => row.depMarketId === primary);
+      const selection = this.seatIdentityPlan?.identities.find(row => row.depMarketId === primary);
+      if (entry) entry.effectiveChoice = effectiveChoice;
+      if (selection) selection.effectiveChoice = effectiveChoice;
+    }
     const applyOptions = await this.localOptions(pkg, type, source, candidate, current);
     if (type === 'mcp') {
       pkg.mcpSource = describeMcpSource(candidate);
@@ -1092,7 +1113,8 @@ export class MarketInstallPlan {
       change.confirmed = review.confirmed;
       if (review.confirmed) applyOptions.confirmedCombinationIds = combinationIds;
     }
-    if (!changed && !baseReceipt?.pendingCommit && sameRelease(baseReceipt?.base, pkg) && equal(omitted, oldOmitted)) {
+    if (!changed && !baseReceipt?.pendingCommit && sameRelease(baseReceipt?.base, pkg) && equal(omitted, oldOmitted) &&
+        (!primary || bindings[primary] === oldBindings[primary])) {
       item.status = 'up-to-date';
       this.step(pkg, ref, 'reuse', baseReceipt?.base.version);
       return;

@@ -31,6 +31,7 @@ async function fixture(t: TestContext, failures: Record<string, Error> = {}) {
       const filename = new URL(url).pathname.split("/").at(-1)!;
       assert.ok(url.includes(TOKEN));
       await state.onMedia?.(filename);
+      if (filename === "video") return new Response(Buffer.from("000000186674797069736f6d", "hex"));
       return new Response(mediaBytes[filename as keyof typeof mediaBytes]);
     }
     const method = url.split("/").at(-1)!;
@@ -216,6 +217,23 @@ test("authenticated sends preserve replies and offsets survive duplicate and rej
   assert.deepEqual(JSON.parse(await readFile(f.offsetFile, "utf8")), { botId: "123456", lastUpdateId: 24 });
   assert.deepEqual(f.sent.map(({ text }) => text), ["当前绑定的目标不可用，请在 Hikoo 中检查路由绑定。"]);
   assert.ok(f.warnings.length === 1 && !f.warnings[0].includes(TOKEN));
+});
+
+test("W18-D3-08 Telegram forwards a captioned video or notifies its sender when oversized", async t => {
+  const f = await fixture(t);
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: "85" });
+  const video = (id: number, bytes: number) => {
+    const event = update(id, 85, "");
+    return { ...event, message: { ...event.message!, text: undefined, caption: "clip",
+      video: { file_id: "video", file_name: "clip.mp4", mime_type: "video/mp4", file_size: bytes } } };
+  };
+  (await f.enable()).send(video(40, 12), video(41, 11 * 1024 ** 2));
+  await f.nextPoll();
+  const [ok, large] = f.mediaRows;
+  assert.deepEqual([ok.text, ok.attachments?.[0].kind, ok.attachments?.[0].filename], ["clip", "file", "clip.mp4"]);
+  assert.equal(large.attachments, undefined);
+  assert.match(large.text, /clip.*\n.*未接收/);
+  assert.match(f.sent.at(-1)!.text, /clip.mp4.*未接收/);
 });
 
 test("Telegram routes the best eligible photo, voice and document and sends media with text or caption", async t => {

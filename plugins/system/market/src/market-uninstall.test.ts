@@ -142,6 +142,13 @@ test('market.uninstall dispatches all six resource types and persists only succe
   }
 });
 
+test('W18-D4-04 a tool in use retains its market receipt', async t => {
+  const blocked = failedPrecondition('Release the combination first.', { code: 'TOOL_IN_USE' });
+  const { methods, read } = await fixture(t, { 'skills/notes': receipt({ kind: 'skill', id: localId }) }, () => { throw blocked; });
+  await assert.rejects(async () => methods['market.uninstall']({ type: 'skill', localId }, marketUi), error => error === blocked);
+  assert.ok((await read()).skillInstances[localId]);
+});
+
 test('a valid per-copy receipt permits an already-missing Skill to converge', async t => {
   const state = receiptState(undefined);
   const { targets: _targets, ...base } = receipt();
