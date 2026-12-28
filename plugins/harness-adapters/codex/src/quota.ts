@@ -20,13 +20,15 @@ const onlineQuotaReads = new Map<string, Promise<HarnessQuotaUpdate | null>>();
 
 function isBlockingRateLimitReached(row: Record<string, unknown>, outer: Record<string, unknown>, allowOrdinaryFallback = false): boolean {
   if ([row.spendControlReached, row.spend_control_reached, outer.spendControlReached, outer.spend_control_reached].includes(true)) return true;
-  const raw = row.rate_limit_reached_type ?? row.rateLimitReachedType
-    ?? outer.rate_limit_reached_type ?? outer.rateLimitReachedType;
-  const value = typeof raw === "string" ? raw : asRecord(raw)?.type;
-  if (typeof value !== "string") return false;
-  const normalized = value.trim().toLowerCase();
-  if (allowOrdinaryFallback && normalized === "rate_limit_reached") return false;
-  return normalized.length > 0 && normalized !== "none" && normalized !== "null";
+  for (const raw of [row.rate_limit_reached_type, row.rateLimitReachedType, outer.rate_limit_reached_type, outer.rateLimitReachedType]) {
+    if (raw == null) continue;
+    const value = typeof raw === "string" ? raw : asRecord(raw)?.type;
+    const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
+    const reached = normalized.length > 0 && normalized !== "none" && normalized !== "null";
+    if (!allowOrdinaryFallback) return reached;
+    if (reached && normalized !== "rate_limit_reached") return true;
+  }
+  return false;
 }
 
 function number(value: unknown): number | undefined {

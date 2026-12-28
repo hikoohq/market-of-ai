@@ -101,7 +101,7 @@ test("Codex account/rateLimits/read allows paid credits only for a full standard
     [{ rateLimits: { ...row, credits: { ...row.credits, balance: "0" } } }],
     [{ rateLimits: { ...row, spendControlReached: true } }],
     [{ spend_control_reached: true, rateLimits: { ...row, rateLimitReachedType: null } }],
-    [{ rateLimits: { ...row, rateLimitReachedType: "workspace_owner_credits_depleted" } }],
+    [{ rateLimitReachedType: "workspace_owner_credits_depleted", rateLimits: { ...row } }],
     [{ rateLimits: { ...row, primary: { usedPercent: 99 } }, rateLimitsByLimitId: { codex_bengalfox: { primary: row.primary } } }],
     [raw, "runtime-error"], [sparkBlock],
   ] as const) {
