@@ -18,9 +18,13 @@ const bundle = await build({
       'import { MarketInstallPanel } from "./src/components/MarketInstallPanel.tsx";',
       'import { MarketBrowsePanel } from "./src/components/MarketBrowsePanel.tsx";',
       'export {',
+      '  buildToolConsumerNavigatePayload,',
       '  describeSecretaryUninstallPreview,',
+      '  formatToolConsumerKindLabel,',
+      '  parseGroupIdentityInUseDetails,',
       '  parseSecretaryChannelConfirmationDetails,',
       '  parseSecretaryIdentityInUseDetails,',
+      '  parseToolInUseDetails,',
       '} from "./src/secretary-uninstall-preview.ts";',
       'export const capturedSharedProps = [];',
       'function makeBridge(invokeImpl) {',
@@ -91,9 +95,13 @@ const {
   renderInstallPanel,
   renderBrowsePanel,
   renderNode,
+  buildToolConsumerNavigatePayload,
   describeSecretaryUninstallPreview,
+  formatToolConsumerKindLabel,
+  parseGroupIdentityInUseDetails,
   parseSecretaryChannelConfirmationDetails,
   parseSecretaryIdentityInUseDetails,
+  parseToolInUseDetails,
 } = await import(
   "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64")
 );
@@ -532,4 +540,46 @@ test("secretary uninstall preview helpers parse identity-in-use and per-account 
   } finally {
     delete globalThis.__capturedSharedInstallProps;
   }
+
+  // W18-D4-04 & D4-05: parse TOOL_IN_USE and GROUP_IDENTITY_IN_USE blocking details & navigation payloads
+  const toolInUse = parseToolInUseDetails({
+    code: "FAILED_PRECONDITION",
+    details: {
+      code: "TOOL_IN_USE",
+      kind: "mcp",
+      id: "github-mcp",
+      users: [{ ref: "member:ws-core:lead", label: "项目组席位", name: "核心组 · 负责人" }],
+      combinations: [{ id: "combo-dev", name: "研发组合" }],
+      complete: true,
+    },
+  });
+  assert.deepEqual(toolInUse, {
+    kind: "mcp",
+    id: "github-mcp",
+    users: [{ ref: "member:ws-core:lead", label: "项目组席位", name: "核心组 · 负责人" }],
+    combinations: [{ id: "combo-dev", name: "研发组合" }],
+    complete: true,
+  });
+  assert.equal(formatToolConsumerKindLabel("member:ws-core:lead", "项目组席位", true), "Group seat");
+  assert.deepEqual(buildToolConsumerNavigatePayload("member:ws-core:lead"), {
+    pageId: "written-groups",
+    section: "groups",
+    workspaceId: "ws-core",
+    tab: "members",
+    memberId: "lead",
+  });
+  assert.equal(parseToolInUseDetails({ code: "FAILED_PRECONDITION", details: { code: "TOOL_IN_USE", kind: "skill", id: "empty", users: [], combinations: [] } }), null);
+
+  const groupInUse = parseGroupIdentityInUseDetails({
+    code: "FAILED_PRECONDITION",
+    details: {
+      code: "GROUP_IDENTITY_IN_USE",
+      identityId: "worker",
+      seats: [{ workspaceId: "ws-core", groupName: "核心组", memberId: "lead", memberName: "负责人", match: "fallback" }],
+    },
+  });
+  assert.deepEqual(groupInUse, {
+    identityId: "worker",
+    seats: [{ workspaceId: "ws-core", groupName: "核心组", memberId: "lead", memberName: "负责人", match: "fallback" }],
+  });
 });

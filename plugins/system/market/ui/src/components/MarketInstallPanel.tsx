@@ -11,11 +11,11 @@ import {
 } from "@hikoo-core/ai-weaver-ui/react";
 import {
   describeSecretaryUninstallPreview,
-  formatSecretaryIdentityMatchLabel,
+  parseGroupIdentityInUseDetails,
   parseSecretaryChannelConfirmationDetails,
   parseSecretaryIdentityInUseDetails,
+  parseToolInUseDetails,
   type MarketSecretaryDeletePreview,
-  type MarketSecretaryIdentityInUseDetails,
 } from "../secretary-uninstall-preview.js";
 import type {
   MarketAdoptedType,
@@ -47,6 +47,7 @@ import {
   type MarketRelationEntry,
 } from "../market-relations.js";
 import { MarketHistoryBackBar, MarketPackageRelations } from "./MarketPackageRelations.js";
+import { MarketUninstallBlockCard, type MarketUninstallBlock } from "./MarketUninstallBlockCard.js";
 
 interface SubjectOverviewMeta {
   id: string;
@@ -125,9 +126,9 @@ export function MarketInstallPanel({
     staleChanged?: boolean;
   } | null>(null);
   const [uninstallingSecretaryId, setUninstallingSecretaryId] = useState<string | null>(null);
-  const [identityInUseBlock, setIdentityInUseBlock] = useState<{
+  const [uninstallBlock, setUninstallBlock] = useState<{
     targetId: string;
-    details: MarketSecretaryIdentityInUseDetails;
+    block: MarketUninstallBlock;
   } | null>(null);
   const busySourcesRef = useRef({ bundled: false, shared: false, lifecycle: false, uninstall: false });
   const updateBusy = useCallback(
@@ -372,7 +373,7 @@ export function MarketInstallPanel({
 
   useEffect(() => {
     setPendingSecretaryUninstall(null);
-    setIdentityInUseBlock(null);
+    setUninstallBlock(null);
   }, [pin.id, pin.version, pin.commit, refreshKey]);
 
   const handleConfirmSecretaryChannelUninstall = useCallback(
@@ -489,15 +490,25 @@ export function MarketInstallPanel({
           } else if (target.kind === "identity") {
             const inUse = parseSecretaryIdentityInUseDetails(failure);
             if (inUse) {
-              setIdentityInUseBlock({ targetId: target.id, details: inUse });
+              setUninstallBlock({ targetId: target.id, block: { kind: "secretary-identity", details: inUse } });
+            } else {
+              const groupInUse = parseGroupIdentityInUseDetails(failure);
+              if (groupInUse) {
+                setUninstallBlock({ targetId: target.id, block: { kind: "group-identity", details: groupInUse } });
+              }
+            }
+          } else if (target.kind === "skill" || target.kind === "mcp") {
+            const toolInUse = parseToolInUseDetails(failure);
+            if (toolInUse) {
+              setUninstallBlock({ targetId: target.id, block: { kind: "tool", details: toolInUse } });
             }
           }
           throw failure;
         }
         if (target.kind === "secretary") {
           setPendingSecretaryUninstall((prev) => (prev?.targetId === target.id ? null : prev));
-        } else if (target.kind === "identity") {
-          setIdentityInUseBlock((prev) => (prev?.targetId === target.id ? null : prev));
+        } else if (target.kind === "identity" || target.kind === "skill" || target.kind === "mcp") {
+          setUninstallBlock((prev) => (prev?.targetId === target.id ? null : prev));
         }
         if (result.receiptPending) {
           const targetName =
@@ -832,40 +843,19 @@ export function MarketInstallPanel({
                 </div>
               );
             }
-            if (p.type === "identity_template" && identityInUseBlock) {
+            if (
+              uninstallBlock &&
+              ((p.type === "identity_template" &&
+                (uninstallBlock.block.kind === "secretary-identity" || uninstallBlock.block.kind === "group-identity")) ||
+                ((p.type === "skill" || p.type === "mcp") && uninstallBlock.block.kind === "tool"))
+            ) {
               return (
-                <div className="market-uninstall-preview is-error" role="alert" data-identity-in-use="">
-                  <span>
-                    {en
-                      ? "Cannot uninstall yet: the following secretar(ies) still bind this identity. Rebind them first, then retry:"
-                      : "暂无法卸载：以下秘书仍绑定了该身份。请先前往为相关秘书改绑其他身份后再重试："}
-                  </span>
-                  <div className="market-uninstall-preview-list">
-                    {identityInUseBlock.details.secretaries.map((sec) => (
-                      <div key={sec.id} className="market-uninstall-preview-item">
-                        <span>{sec.name} · {formatSecretaryIdentityMatchLabel(sec.match, en)}</span>
-                        {bridge && (
-                          <Button
-                            size="small"
-                            variant="quiet"
-                            onClick={() => {
-                              void bridge
-                                .invoke("shell.navigate", {
-                                  pageId: "written-secretary",
-                                  section: "secretary",
-                                  secretaryId: sec.id,
-                                  tab: "mine",
-                                })
-                                .catch(() => undefined);
-                            }}
-                          >
-                            {en ? "Rebind ↗" : "去改绑 ↗"}
-                          </Button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <MarketUninstallBlockCard
+                  block={uninstallBlock.block}
+                  bridge={bridge}
+                  en={en}
+                  onViewLocalIdentity={onViewLocalIdentity}
+                />
               );
             }
             return null;
