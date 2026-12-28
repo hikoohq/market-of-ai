@@ -5,11 +5,11 @@ import {
   type HarnessSessionMetrics, type HarnessSessionStatus, type HarnessSteerOptions,
   type HarnessSteerResult, type HarnessTurnEvent, type HarnessTurnResult,
 } from "@hikoo-core/ai-law-contracts";
-import { buildSessionMetrics, cachedFileSize, createActivityWatchdog, DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS, pageHistory,
+import { buildSessionMetrics, cachedFileSize, createActivityWatchdog, DEFAULT_ACTIVITY_IDLE_TIMEOUT_MS,
   type ActivityWatchdog } from "@hikoo-core/ai-tide-core/adapter";
 import type { ZcodeProtocolClient } from "./protocol.js";
 import { asRecord, asString, ZCODE_TARGET_ID } from "./shared.js";
-import { mapZcodeMessages } from "./transcript.js";
+import { readZcodeHistory } from "./transcript.js";
 import { nativeCount, ZcodeTurnEvidence } from "./turn-evidence.js";
 
 const NATIVE_PROMPT_COMMANDS = new Set(["init", "workflow"]);
@@ -525,11 +525,7 @@ export class ZcodeSession implements HarnessSession {
   }
 
   async history(options: HarnessHistoryOptions = {}) {
-    const res = asRecord(await this.client.call("session/messages", {
-      sessionId: this.nativeSessionId,
-      ...(options.limit ? { limit: options.limit } : {}),
-    }, 10_000));
-    return pageHistory(mapZcodeMessages(Array.isArray(res?.messages) ? res.messages : []), options);
+    return readZcodeHistory(this.client, this.nativeSessionId, options, 10_000);
   }
 
   onEvent(listener: (event: HarnessTurnEvent) => void) {

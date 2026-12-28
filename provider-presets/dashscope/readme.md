@@ -22,6 +22,6 @@
 - **国内北京**：openai-chat: `https://dashscope.aliyuncs.com/compatible-mode/v1`；openai-responses: `https://dashscope.aliyuncs.com/compatible-mode/v1`；anthropic-messages: `https://dashscope.aliyuncs.com/apps/anthropic`
 - **国际新加坡**：openai-chat: `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`；openai-responses: `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`；anthropic-messages: `https://dashscope-intl.aliyuncs.com/apps/anthropic`
 - **美区弗吉尼亚**：openai-chat: `https://dashscope-us.aliyuncs.com/compatible-mode/v1`；openai-responses: `https://dashscope-us.aliyuncs.com/compatible-mode/v1`；anthropic-messages: `https://dashscope-us.aliyuncs.com/apps/anthropic`
-- **中国香港**：`https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1`
+- **中国香港**需填写业务空间 ID。将 `<WorkspaceId>` 替换为实际 ID，Chat 和 Responses 使用 `https://<WorkspaceId>.cn-hongkong.maas.aliyuncs.com/compatible-mode/v1`，Messages 使用 `https://<WorkspaceId>.cn-hongkong.maas.aliyuncs.com/apps/anthropic`。
 
 在网关创建表单中选定协议与区域端点后保存，API Key 与代理凭据在 Hikoo 本机 Vault 中安全配置。

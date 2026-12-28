@@ -88,6 +88,10 @@ console.log("2.3.2");
   const plan = await adapter.prepareTuiLaunch({ options });
   assert.deepEqual(JSON.parse(await readFile(observed, "utf8")), { cwd, home: homeDir, launcher: "1" });
   assert.equal(JSON.parse(plan.env.OPENCODE_CONFIG_CONTENT).providers["vortex-gateway"].models.fixture.name, "fixture");
+  const native = await adapter.prepareTuiLaunch({ options: { ...options, modelEndpoint: undefined,
+    permissionMode: "inherit", systemPrompt: "Native instructions" } });
+  const config = JSON.parse(native.env.OPENCODE_CONFIG_CONTENT ?? "{}");
+  assert.equal(config.agents?.[config.default_agent]?.system, "Native instructions");
 });
 
 test("OpenCode rejects native context overrides before preparing or starting a process", async t => {

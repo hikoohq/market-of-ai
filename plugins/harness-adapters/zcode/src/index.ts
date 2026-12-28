@@ -37,14 +37,14 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, findPathExecutables, isExecutableFile, isPathWithin, quitMacApp, runProcess, SerialQueue } from "@hikoo-core/ai-tide-core";
 import { adapterMethods, checkNativeSessionId, composeTuiCleanups, discoverStandardNativeAssets, effectiveSessionPermissionMode,
-  mountHarnessSkills, pageHistory, probeCliVersion, serveHarnessAdapter, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
+  mountHarnessSkills, probeCliVersion, serveHarnessAdapter, prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
 import { ZcodeAuthController } from "./auth.js";
 import { prepareZcodeProfile, shareZcodeLogin, zcodeLocation, zcodeLoginStatus } from "./location.js";
 import { connectZcodeAppServer, type ZcodeProtocolClient } from "./protocol.js";
 import { zcodeProtocolMcpServers } from "./mcp.js";
 import { listZcodeModels, prepareZcodeCliConfig, prepareZcodeGatewayConfig, prepareZcodeTuiModelFile, seedZcodeCliConfig } from "./provider.js";
 import { ZcodeSession, zcodeNativeCommands } from "./session.js";
-import { mapZcodeMessages } from "./transcript.js";
+import { readZcodeHistory } from "./transcript.js";
 import { readZcodeUsage } from "./usage.js";
 import {
   asRecord,
@@ -548,11 +548,7 @@ export class ZcodeAdapter implements HarnessAdapter {
         sessionId: options.nativeSessionId,
         workspace: { workspacePath: cwd, workspaceKey: cwd },
       });
-      const res = asRecord(await client.call("session/messages", {
-        sessionId: options.nativeSessionId,
-        ...(options.limit ? { limit: options.limit } : {}),
-      }));
-      return pageHistory(mapZcodeMessages(Array.isArray(res?.messages) ? res.messages : []), options);
+      return readZcodeHistory(client, options.nativeSessionId, options);
     });
   }
 }

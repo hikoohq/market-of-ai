@@ -52,33 +52,24 @@ export async function shareDshLogin({ nativeDir, harnessDir, identityProfileDir 
   }
   if (identityProfileDir === harnessDir) return;
   const target = join(harnessDir, CREDENTIALS_FILE);
-  if (identityProfileDir) {
-    const source = join(identityProfileDir, CREDENTIALS_FILE);
-    const info = await lstat(source).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return undefined;
-      throw error;
-    });
-    if (!info?.isFile()) {
-      throw failedPrecondition("Log in with the isolated DeepSeek Harness identity.", {
-        code: "LOGIN_REQUIRED",
-        loginMode: "identity",
-      });
-    }
-    if (source !== target) await linkLoginFile(source, target);
-    return;
-  }
-  const nativeCreds = join(nativeDir, CREDENTIALS_FILE);
-  const info = await lstat(nativeCreds).catch((error: NodeJS.ErrnoException) => {
+  const source = join(identityProfileDir ?? nativeDir, CREDENTIALS_FILE);
+  const inspect = (path: string) => lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined;
     throw error;
   });
-  if (!info?.isFile()) {
-    throw failedPrecondition("Log in with DeepSeek Harness (dsh) before sharing credentials.", {
-      code: "LOGIN_REQUIRED",
+  if (!(await inspect(source))?.isFile()) {
+    if (identityProfileDir) throw failedPrecondition("Log in with the isolated DeepSeek Harness identity.", {
+      code: "LOGIN_REQUIRED", loginMode: "identity",
     });
+    throw failedPrecondition("Log in with DeepSeek Harness (dsh) before sharing credentials.", { code: "LOGIN_REQUIRED" });
   }
-  await linkLoginFile(nativeCreds, target);
-  if (resolve(nativeDir) !== resolve(harnessDir)) {
+  if (resolve(source) === resolve(target)) return;
+  const existing = await inspect(target);
+  if (existing && !existing.isSymbolicLink()) {
+    throw failedPrecondition("Cannot share the dsh login because the target already contains a local .credentials.yaml file.");
+  }
+  await linkLoginFile(source, target, { replaceSymlink: true });
+  if (!identityProfileDir) {
     await patchSyncQueue.run(resolve(harnessDir), () => syncDshPatchFiles(nativeDir, harnessDir));
   }
 }
@@ -171,31 +162,30 @@ async function syncDshPatchFile(
   }
 }
 
-export async function hasDshCredentialsFile(path: string): Promise<boolean> {
+export async function readDshCredentials(path: string): Promise<Record<string, unknown>> {
   const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined;
     throw error;
   });
-  if (!info?.isFile() || info.size === 0) return false;
+  if (!info?.isFile() || info.size === 0) return {};
   const content = await readFile(path, "utf8").catch(() => "");
   const trimmed = content.trim();
-  if (!trimmed || trimmed === "{}" || trimmed === "[]") return false;
+  if (!trimmed || trimmed === "{}" || trimmed === "[]") return {};
   try {
     const body = trimmed.replace(/^\uFEFF?(?:---[ \t]*\r?\n)?/, "").replace(/\r?\n\.\.\.[ \t]*\s*$/, "");
     const parsed = asRecord(splitFrontmatter(`---\n${body}\n---\n`, { label: "DSH credentials", maxAliasCount: 100 })?.data);
-    if (!parsed) return false;
-    const records = asRecord(parsed.records);
-    if (records && Object.keys(records).length > 0) return true;
-    const refs = asRecord(parsed.refs);
-    if (refs && Object.keys(refs).length > 0) return true;
-    return Object.entries(parsed).some(([key, value]) => {
-      if (key === "version" || key === "records" || key === "refs") return false;
-      if (typeof value === "string") return value.trim().length > 0;
-      if (value && typeof value === "object") return Object.keys(value as Record<string, unknown>).length > 0;
-      return Boolean(value);
-    });
+    if (!parsed) return {};
+    const { version: _version, records, refs, ...legacy } = parsed;
+    const entries = records || refs
+      ? [...Object.entries(asRecord(records) ?? {}), ...Object.entries(asRecord(refs) ?? {}).map(([key, val]) => ["ref:" + key, val])]
+      : Object.entries(legacy);
+    return Object.fromEntries(entries.filter(([, value]) => {
+      const token = asRecord(value)?.token;
+      if (typeof token === "string" && !token.trim()) return false;
+      return typeof value === "string" ? value.trim() : value && typeof value === "object" && Object.keys(value).length;
+    }));
   } catch {
-    return false;
+    return {};
   }
 }
 
@@ -206,6 +196,6 @@ export async function dshLoginStatus({ environment }: HarnessLoginStatusOptions)
   const env = dshEnv(environment);
   if (env.DEEPSEEK_API_KEY?.trim()) return { state: "logged-in" };
   const root = env.DSH_HOME ?? nativeDshHome();
-  if (await hasDshCredentialsFile(join(root, CREDENTIALS_FILE))) return { state: "logged-in" };
+  if (Object.keys(await readDshCredentials(join(root, CREDENTIALS_FILE))).length) return { state: "logged-in" };
   return { state: "logged-out" };
 }

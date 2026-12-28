@@ -344,7 +344,7 @@ export class CliAuthManager {
         emitOnce("failed", "LOGIN_EXPIRED");
         return;
       }
-      if (result.code === 0) {
+      if (result.code === 0 && (spec.mode !== "web-watcher" || await spec.isAuthenticated?.().catch(() => false))) {
         await spec.onCompleted?.().catch(() => undefined);
         emitOnce("completed");
         return;
@@ -384,7 +384,7 @@ export class CliAuthManager {
       await launchAuthBrowser(spec.browserLauncherPath, launchUrl);
     }
 
-    if (spec.mode === "web-watcher" && spec.isAuthenticated) {
+    if (spec.mode === "web-watcher" && spec.isAuthenticated && this.flows.has(flowId)) {
       const checkAuth = async () => {
         if (polling || cancelled || watcherAuthenticated || !this.flows.has(flowId)) return;
         polling = true;

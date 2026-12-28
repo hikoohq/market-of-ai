@@ -5,7 +5,6 @@ import { basename, join, resolve } from "node:path";
 import {
   registerErrorRefs,
   HARNESS_ADAPTER_CAPABILITY,
-  HOST_MCP_BY_SCOPE,
   PLUGIN_MANIFEST_VERSION,
   PLUGIN_PROTOCOL_MAJOR,
   notSupported,
@@ -80,7 +79,7 @@ const CAPABILITIES: HarnessCapabilities = Object.freeze<HarnessCapabilities>({
   interrupt: true,
   history: true,
   nativeCommands: [{ name: "compact", description: "压缩当前 Pi 会话", argHint: "压缩提示", dispatch: "rpc", source: "builtin" }],
-  mcp: true,
+  mcp: false,
   skills: true,
   skillInjection: "native-directory",
   modelOverride: true,
@@ -339,6 +338,8 @@ export class PiCliAdapter implements HarnessAdapter {
   }
 
   async prepareLaunch(options: HarnessSessionOptions): Promise<HarnessLaunchPlan> {
+    if (options.mcpServers?.length)
+      throw notSupported("Pi RPC cannot load session MCP servers.", { code: "ADAPTER_MCP_UNSUPPORTED" });
     for (const dir of new Set([
       options.environment?.homeDir,
       options.environment?.configDir,
@@ -381,8 +382,7 @@ export class PiCliAdapter implements HarnessAdapter {
 
   async prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions) {
     const { options } = prepareOptions;
-    const hostMcpNames: readonly string[] = Object.values(HOST_MCP_BY_SCOPE);
-    if (options.mcpServers?.some(({ name }) => !hostMcpNames.includes(name)))
+    if (options.mcpServers?.length)
       throw notSupported("This CLI cannot load the supplied MCP configuration in an isolated terminal session.",
         { code: "TUI_MCP_UNSUPPORTED" });
     const { env, args: [, , ...args] } = await this.prepareLaunch(options);

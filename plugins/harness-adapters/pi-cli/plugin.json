@@ -80,7 +80,7 @@
           "source": "builtin"
         }
       ],
-      "mcp": true,
+      "mcp": false,
       "skills": true,
       "skillInjection": "native-directory",
       "modelOverride": true,

@@ -39,7 +39,13 @@ test("ZCode reuses history workers, recovers from a hot exit and isolates storag
     '  if (method === "session/messages" && params.sessionId === "crash-once" && !existsSync(' + JSON.stringify(crash) + ')) {',
     '    writeFileSync(' + JSON.stringify(crash) + ', "1"); process.exit(1);',
     '  }',
-    '  const result = method === "session/list" ? { sessions: [{ id: "existing", title: storage }] }',
+    '  if (method === "session/messages" && params.sessionId === "long") {',
+    '    const rows = Array.from({ length: 322 }, (_, i) => ({ id: "m" + (i + 1), role: "user", parts: [{ type: "text", text: "row" }] }));',
+    '    return console.log(JSON.stringify({ id, result: { messages: rows.slice(-params.limit), truncated: params.limit < rows.length } }));',
+    '  }',
+    '  const rows = ["m1","m2","hidden","m3","m4"].map(id => ({ id, role: "user", synthetic: id === "hidden", parts: [{ type: "text", text: id }] }));',
+    '  const result = method === "session/messages" && params.sessionId === "paged" ? { messages: rows.slice(-params.limit), truncated: params.limit < rows.length }',
+    '    : method === "session/list" ? { sessions: [{ id: "existing", title: storage }] }',
     '    : method === "session/messages" ? { messages: [] } : {};',
     '  console.log(JSON.stringify({ id, result }));',
     '});',
@@ -75,6 +81,31 @@ test("ZCode reuses history workers, recovers from a hot exit and isolates storag
   const idlePid = (await workers()).at(-1)!.pid;
   for (let attempt = 0; attempt < 100 && isProcessAlive(idlePid); attempt++) await delay(20);
   assert.equal(isProcessAlive(idlePid), false);
+
+  await t.test("W10-36 ZCode pages past hidden messages online and offline", async sub => {
+    const adapter = new ZcodeAdapter();
+    sub.after(() => adapter.dispose());
+    const params = { ...options("account-a"), nativeSessionId: "paged", limit: 2 };
+    const session = await adapter.openSession({ ...params, action: "resume" });
+    try {
+      for (const read of [(beforeId?: string) => session.history!({ limit: 2, beforeId }),
+        (beforeId?: string) => adapter.readHistory({ ...params, beforeId })]) {
+        const first = await read(), next = await read(first.oldestId);
+        assert.deepEqual([first.messages.map(m => m.id), first.truncated, next.messages.map(m => m.id), next.truncated],
+          [["m3", "m4"], true, ["m1", "m2"], false]);
+      }
+    } finally { await session.close(); }
+  });
+
+  await t.test("W10-36 ZCode reaches the first two rows of 322 with small pages", async sub => {
+    const adapter = new ZcodeAdapter();
+    sub.after(() => adapter.dispose());
+    const read = (beforeId: string) => adapter.readHistory({ ...options("account-a"), nativeSessionId: "long", limit: 2, beforeId });
+    const page = await read("m5");
+    assert.deepEqual([page.messages.map(m => m.id), page.truncated], [["m3", "m4"], true]);
+    const first = await read(page.oldestId!);
+    assert.deepEqual([first.messages.map(m => m.id), first.truncated], [["m1", "m2"], false]);
+  });
 });
 
 test("W4-34 ZCode exposes the newer rollout mtime and keeps protocol-only timestamps", { timeout: 10_000 }, async t => {
