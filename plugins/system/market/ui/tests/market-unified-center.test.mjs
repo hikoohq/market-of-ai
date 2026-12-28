@@ -16,6 +16,7 @@ const bundle = await build({
       'export { compareVersion } from "@hikoo-plugins/system-shared/browser";',
       'export { mergeDiscoverCatalog, buildInstalledEntries, findInstalledEntryByFocusId, resolveInstalledFocusMatch, matchesInstalledStatusFilter, discoverCardBadge, isPluginMutable, isOfflineVerifyInstallable, isRequiresMarketError, applyInstallRequiresMarket, uninstallRuntimePlugin, uninstallAdoptedResource, classifyInventoryPlugin, fineTypeToGroup } from "./src/plugin-inventory.ts";',
       'export { isManagementDeniedError } from "./src/usePluginInventory.ts";',
+      'export { sanitizeMarketPreviewPlaceholders } from "./src/market-model.ts";',
       'export { buildMajorGroupOptions, buildFineTypeOptions, filterCatalogItems } from "./src/components/market-catalog-filter.ts";',
       'import { renderDiscoverCardComposition } from "./src/components/MarketBrowsePanel.tsx";',
       'import { MarketCatalogList, resolveCardStatus } from "./src/components/MarketCatalogList.tsx";',
@@ -450,7 +451,7 @@ test("PluginDetailPanel enforces source-based mutability and hikoo.market core u
     },
     "identity_template",
     "neko",
-    true,
+    { removeBrowsers: true },
   );
   assert.deepEqual(uninstallRes, {
     removed: true,
@@ -622,4 +623,49 @@ test("M01/M03/M05: available bundled clears stale local_status, reinstall stays 
   assert.equal(mod.isOfflineVerifyInstallable(blockedAfterInstall), false);
   const httpsBlockedHtml = mod.renderWithBridge(mod.createElement(mod.PluginVerifyCard, { result: blockedAfterInstall, onOpenMarket: () => {} }));
   assert.equal(httpsBlockedHtml.includes('data-verify-ok="false"') && httpsBlockedHtml.includes('data-action="verify-open-market"'), true);
+});
+
+test("sanitizeMarketPreviewPlaceholders replaces {identity} in change diff fields and nested JSON without breaking dynamic-name badges", () => {
+  const raw = {
+    packages: [
+      { id: "identity-templates/whale-high", type: "identity_template", name: "中肥鱼", targets: [{ kind: "identity", id: "whale-high" }] },
+      {
+        id: "group-templates/hikoo-backend",
+        type: "group_template",
+        name: "Hikoo-纯后端研发组（9席）",
+        targets: [{ kind: "group-template", id: "hikoo-backend" }],
+        groupSource: {
+          members: [
+            { id: "lead", name: "项目组负责{identity}", overrideName: "项目组负责{identity}", identity: "whale-high", identityHint: { name: "中肥鱼" } },
+            { id: "judge-a", name: "常识裁判{identity} A", overrideName: "常识裁判{identity} A", identity: "whale-max", identityHint: { name: "大肥鱼" } },
+          ],
+          orgChart: { nodes: [{ id: "lead", label: "项目组负责{identity}" }] },
+        },
+      },
+    ],
+    changes: [
+      {
+        packageId: "group-templates/hikoo-backend",
+        target: { kind: "group-template", id: "hikoo-backend" },
+        action: "create",
+        fields: [
+          {
+            path: "members",
+            after: [
+              { id: "lead", name: "项目组负责{identity}", overrideName: "项目组负责{identity}", identity: "whale-high", identityHint: { name: "中肥鱼" } },
+              { id: "judge-a", name: "常识裁判{identity} A", overrideName: "常识裁判{identity} A", identity: "whale-max", identityHint: { name: "大肥鱼" } },
+            ],
+          },
+          { path: "orgChart", after: { nodes: [{ id: "lead", label: "项目组负责{identity}" }] } },
+        ],
+      },
+    ],
+  };
+  const sanitized = mod.sanitizeMarketPreviewPlaceholders(raw);
+  const serializedChanges = JSON.stringify(sanitized.changes);
+  assert.equal(serializedChanges.includes("{identity}"), false);
+  assert.equal(sanitized.changes[0].fields[0].after[0].name, "项目组负责中肥鱼");
+  assert.equal(sanitized.changes[0].fields[0].after[1].name, "常识裁判大肥鱼 A");
+  assert.equal(sanitized.changes[0].fields[1].after.nodes[0].label, "项目组负责中肥鱼");
+  assert.equal(sanitized.packages[1].groupSource.members[0].overrideName, "项目组负责{identity}");
 });

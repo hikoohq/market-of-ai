@@ -461,6 +461,7 @@ export function MarketPublicationPanel({
             {!singleTypeScoped && (
               <PaperSegmented
                 ariaLabel={en ? "Submission type" : "投稿类型"}
+                overflow="wrap"
                 value={type}
                 options={visibleModes.map(tab => ({ value: tab, label: modes[tab] }))}
                 onChange={next => setMode(next as PublicationType)}

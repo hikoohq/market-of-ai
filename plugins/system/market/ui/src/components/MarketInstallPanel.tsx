@@ -28,6 +28,7 @@ import type {
 } from "@hikoo-plugins/system-shared/browser";
 import { assessmentSubjectType, PURPOSE_LABEL } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
+import { sanitizeMarketPreviewPlaceholders } from "../market-model.js";
 import {
   installedFocusKeyForTarget,
   uninstallAdoptedResource,
@@ -169,7 +170,8 @@ export function MarketInstallPanel({
                 },
               }
             : request;
-          const next = await bridge.invoke<MarketPreview>("market.preview", { ...merged });
+          const rawNext = await bridge.invoke<MarketPreview>("market.preview", { ...merged });
+          const next = sanitizeMarketPreviewPlaceholders(rawNext);
           setLatestPreview(next);
           return next;
         },

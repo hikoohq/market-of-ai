@@ -791,7 +791,7 @@
   min-width: 0;
   max-width: 100%;
 }
-.market-pub-toolbar > .sp-paper-segmented {
+.market-pub-toolbar > .sp-paper-segmented:not([data-wrapped="true"]) {
   max-width: 100%;
   overflow-x: auto;
 }

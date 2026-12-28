@@ -659,10 +659,10 @@ export async function uninstallAdoptedResource(
   bridge: Pick<UiBridge, "invoke">,
   type: MarketAdoptedType,
   localId: string,
-  options?: boolean | { removeBrowsers?: boolean; confirmedChannels?: readonly MarketSecretaryConfirmedChannel[] },
+  options?: { removeBrowsers?: boolean; confirmedChannels?: readonly MarketSecretaryConfirmedChannel[] },
 ): Promise<MarketUninstallResult> {
-  const removeBrowsers = typeof options === "boolean" ? options : Boolean(options?.removeBrowsers);
-  const confirmedChannels = typeof options === "object" && options ? options.confirmedChannels : undefined;
+  const removeBrowsers = Boolean(options?.removeBrowsers);
+  const confirmedChannels = options?.confirmedChannels;
   const raw = await bridge.invoke<Partial<MarketUninstallResult> | undefined>("market.uninstall", {
     type,
     localId,
