@@ -609,13 +609,11 @@ export function MarketAdopted({
       const groupInUse = parseGroupIdentityInUseDetails(failure);
       if (groupInUse && copy.type === "identity_template") {
         setUninstallBlock({ key: entryKey, block: { kind: "group-identity", details: groupInUse } });
-        toast.push({ tone: "error", text: errorText(failure) });
         return;
       }
       const toolInUse = parseToolInUseDetails(failure);
       if (toolInUse && (copy.type === "skill" || copy.type === "mcp")) {
         setUninstallBlock({ key: entryKey, block: { kind: "tool", details: toolInUse } });
-        toast.push({ tone: "error", text: errorText(failure) });
         return;
       }
       toast.push({ tone: "error", text: errorText(failure) });
