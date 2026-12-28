@@ -4,7 +4,7 @@ import { temporaryHome } from './testing/home.js';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { conflict, isVortexError, toJsonRpcError, unavailable, type PluginHostBridge, type RpcCallContext } from '@hikoo-core/ai-law-contracts';
-import { writeResource, type Document } from '@hikoo-core/ai-scroll-spec';
+import { readCatalog, writeResource, type Document } from '@hikoo-core/ai-scroll-spec';
 import { hash, lockedPin, mcpDocument, pendingReceiptPath, receiptPath, templateReceiptKey, workspaceMarker, type MarketInstallOptions, type MarketInstallResult, type MarketPreview,
   type MarketPreviewRequest, type MarketProtocol, type VerifiedMarketPackage } from '@hikoo-plugins/system-shared';
 import { MarketCatalog } from './market-catalog.js';
@@ -22,9 +22,9 @@ test('reinstalling a missing Skill requires review of the affected combinations 
   const pkg = fixtureRelease(commit, { id: 'skills/notes', name: 'Notes', type: 'skill', market_group: 'gear',
     entrypoints: { skill: 'payload/SKILL.md' } }, { 'payload/SKILL.md': '---\nname: notes\ndescription: Notes\n---\nNotes\n' });
   const danglingCombinations = [{ id: 'kit', name: 'Kit' }];
-  let applied: unknown, copyTarget: unknown;
+  let applied: unknown;
   const host = { async callCapability(_: string, method: string, p: Document) {
-    if (method === 'market.skills.apply' && p.id === 'notes-2') copyTarget = (p.metadata as Document | undefined)?.targetId ?? p.id;
+    if (method === 'market.skills.apply' && p.id === 'notes-2') assert.equal((p.metadata as Document | undefined)?.targetId, undefined);
     if (method === 'market.skills.apply') applied = p.confirmedCombinationIds;
     const result = await ownerRpc(home, method, p);
     return method === 'market.skills.export' && p.id === 'notes' && !(result as Document).exists
@@ -42,6 +42,8 @@ test('reinstalling a missing Skill requires review of the affected combinations 
   assert.deepEqual(applied, ['kit']);
   const copy = { ...pin(pkg), options: { localIds: { [pkg.id]: 'notes-2' } } };
   assert.ok((await installer.install({ ...copy, previewId: (await installer.preview(copy)).previewId })).ok);
+  const saved = (await readCatalog(home, ['skill'])).resources.find(row => row.id === 'notes-2');
+  const copyTarget = saved?.kind === 'skill' && saved.targetId;
   assert.equal(copyTarget, 'notes-2');
 });
 const groupsCaller = { callerKind: 'plugin', callerId: 'hikoo.as-ai-has-written', callerPrivileges: ['groups'] } satisfies RpcCallContext;

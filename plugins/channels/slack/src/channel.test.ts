@@ -129,7 +129,6 @@ test("Slack Socket Mode acks envelopes, renews tickets and posts split replies t
   assert.deepEqual((await f.config()).bindings.map(row => row.externalChatId), [dm]);
   await assert.rejects(f.call("channel.bindings.set", { bindings: [{ externalChatId: "WUNKNOWN", target: { kind: "secretary" } }] }), /配对/);
   assert.deepEqual((await f.config()).bindings.map(row => row.externalChatId), [dm]);
-  await f.bind(dm);
   await f.bind(channel);
   await f.call("channel.pairing.manage", { action: "addSender", senderId: "UHUMAN", privateChatId: dm });
   const event = (envelope_id: string, content: object, team_id = "TOWNER") => frame(f.current(), {
@@ -165,6 +164,7 @@ test("Slack Socket Mode acks envelopes, renews tickets and posts split replies t
   assert.equal(f.requests.at(-1)?.json.channel, dm);
   await f.call("channel.deliver", { externalChatId: f.inbound[0].externalChatId, text: "DM reply" });
   assert.equal(f.requests.at(-1)?.json.channel, dm);
+  await f.bind(dm);
   const attachments = f.inbound[1].attachments;
   assert.deepEqual(await f.call("channel.deliver", { externalChatId: channel, replyToExternalId, text: "Media caption", attachments }),
     { delivered: true, externalMessageIds: ["NEW0", "NEW1", "NEW2"] });
