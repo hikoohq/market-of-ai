@@ -8,6 +8,7 @@ const deliverSchema = socketDeliverySchema(chatId).refine(input => Boolean(input
 
 export function createSlackPlugin(options: SocketTiming & { apiBaseUrl?: string; gatewayUrl?: string } = {}) {
   return createSocketChannel({
+    isPrivateChat: id => id.startsWith("D"),
     manifest: PLUGIN_MANIFEST, name: "slack", displayName: "Slack", chatId, deliverSchema, textLimit: 4000,
     credentials: {
       appToken: { label: "App-Level Token", schema: z.string().trim().regex(/^xapp-[\w-]+$/).max(4096) },

@@ -23,6 +23,8 @@ type AccountService = {
   dispose(): void | Promise<void>;
   egressChanged?(): void | Promise<void>;
   status(): Pick<ChannelAccountStatus, "state" | "accountLabel" | "lastError">;
+  isPrivateChat?(chatId: string): boolean;
+  readonly allowGroupPush?: boolean;
   configuration(): Promise<ProviderConfiguration>;
 };
 
@@ -68,7 +70,12 @@ export async function channelProvider<C extends AccountConfig, S extends Account
     return {
       ...account.metadata, enabled: !deleting && account.config.enabled, ...service.status(),
       ...(deleting ? { state: "stopped" as const } : {}),
-      bindings: account.config.bindings.map(({ externalChatId, target }) => ({ externalChatId, target })),
+      bindings: account.config.bindings.map(({ externalChatId, target }) => {
+        const binding = { externalChatId, target };
+        if (!service.isPrivateChat) return binding;
+        if (service.isPrivateChat(externalChatId)) return { ...binding, chatType: "private" };
+        return { ...binding, chatType: "group", ...(service.allowGroupPush && { allowGroupPush: true }) };
+      }),
     };
   }
 

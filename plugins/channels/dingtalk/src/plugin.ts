@@ -8,6 +8,7 @@ const deliverSchema = socketDeliverySchema(chatId).refine(input => Boolean(input
 
 export function createDingtalkPlugin(options: SocketTiming & { apiBaseUrl?: string; gatewayUrl?: string; webhookBaseUrl?: string } = {}) {
   return createSocketChannel({
+    isPrivateChat: id => id.startsWith("dm:"),
     manifest: PLUGIN_MANIFEST, name: "dingtalk", displayName: "钉钉", chatId, deliverSchema, textLimit: 4000, utf8Limit: true,
     credentials: { clientId: { label: "Client ID / AppKey" }, clientSecret: { label: "Client Secret / AppSecret" } },
     connect: (io, secrets) => dingtalkTransport(io, secrets, options),

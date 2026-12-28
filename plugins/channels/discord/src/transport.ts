@@ -97,19 +97,19 @@ export function discordTransport(io: SocketChannelIO, credentials: Credentials, 
       return url;
     },
     protocol(session) {
-      let awaiting = false, hasHello = false, authenticated = false;
+      let awaiting = false, hasHello = false, authenticated = false, resuming = false;
       const beat = () => { awaiting = true; session.send({ op: 1, d: sequence }); };
       return {
         frame(frame) {
           const data = object(frame.d);
-          if (typeof frame.s === "number") sequence = frame.s;
           switch (frame.op) {
             case 10: {
               const interval = data.heartbeat_interval;
               if (hasHello || typeof interval !== "number" || interval <= 0) return;
               hasHello = true;
               session.heartbeat(interval, () => { if (awaiting) session.reconnect(); else beat(); }, Math.random() * interval);
-              session.send(sessionId && sequence !== null
+              resuming = Boolean(sessionId) && sequence !== null;
+              session.send(resuming
                 ? { op: 6, d: { token: credentials.botToken, session_id: sessionId, seq: sequence } }
                 : { op: 2, d: { token: credentials.botToken, intents, properties: { os: process.platform, browser: "Hikoo", device: "Hikoo" } } });
               break;
@@ -131,10 +131,12 @@ export function discordTransport(io: SocketChannelIO, credentials: Credentials, 
                 channelEndpoint(resumeUrl, "wss:", DISCORD_GATEWAY_HOSTS, fixtureGateway);
                 authenticated = true;
                 session.ready();
-              } else if (frame.t === "RESUMED" && hasHello && sessionId) {
+              } else if (frame.t === "RESUMED" && resuming) {
                 authenticated = true;
                 session.ready();
-              } else if (authenticated) {
+              } else {
+                // A Resume replays missed dispatches before the RESUMED event.
+                if (!authenticated && !resuming) return;
                 if (frame.t === "MESSAGE_CREATE") void receiveMessage(data, session.signal).catch(() => {});
                 if (frame.t === "INTERACTION_CREATE") void interaction(data, session.signal).catch(() => {});
                 const threads = frame.t === "GUILD_CREATE" || frame.t === "THREAD_LIST_SYNC" ? list(data.threads)
@@ -145,6 +147,7 @@ export function discordTransport(io: SocketChannelIO, credentials: Credentials, 
                 }
                 if (frame.t === "THREAD_DELETE") threadParents.delete(string(data.id));
               }
+              if (typeof frame.s === "number") sequence = frame.s;
           }
         },
         close(code) {

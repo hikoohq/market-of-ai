@@ -48,7 +48,10 @@ test("Discord Gateway identifies, heartbeats and resumes, routes bound DM and Th
         if (op === 6) {
           resumes.push(d);
           missHeartbeat = false;
+          const replay = { id: "508", author: { id: "301" }, channel_id: dm, content: "replayed" };
+          frame(socket, { op: 0, t: "MESSAGE_CREATE", s: 13, d: replay });
           frame(socket, { op: 0, t: "RESUMED", s: 15 });
+          frame(socket, { op: 0, t: "MESSAGE_CREATE", s: 16, d: { ...replay, id: "509", content: "live" } });
         }
       });
     },
@@ -123,6 +126,8 @@ test("Discord Gateway identifies, heartbeats and resumes, routes bound DM and Th
   await until(() => resumes.length === 1);
   await f.call("channel.auth.action", { action: "test" });
   assert.deepEqual(resumes, [{ token, session_id: "session", seq: 12 }]);
+  await until(() => f.inbound.some(row => row.externalMessageId === "509"));
+  assert.deepEqual(f.inbound.slice(3).map(row => row.text), ["replayed", "live"]);
   assert.equal(f.requests.filter(row => row.url.pathname.endsWith("/gateway/bot")).length, 1);
   await f.privateState([token, secrets.allowedUsers, "callback-token"]);
   await f.free();

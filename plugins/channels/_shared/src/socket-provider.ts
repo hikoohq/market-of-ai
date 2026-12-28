@@ -52,6 +52,7 @@ interface SocketAdapter<C extends Credentials, D extends ChannelDeliverInput> {
   displayName: string;
   credentials: C;
   chatId: z.ZodType<string>;
+  isPrivateChat?(chatId: string): boolean;
   deliverSchema: z.ZodType<D>;
   textLimit: number;
   utf8Limit?: boolean;
@@ -163,6 +164,10 @@ class SocketAccountService<C extends Credentials, D extends ChannelDeliverInput>
   }
 
   status() { return this.connection; }
+
+  isPrivateChat(chatId: string) {
+    return this.adapter.isPrivateChat?.(chatId) ?? this.account.config.allowedSenders.some(sender => sender.privateChatId === chatId);
+  }
 
   async configuration(): Promise<ProviderConfiguration> {
     const { account, adapter } = this;
