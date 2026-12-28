@@ -769,3 +769,14 @@ test("Codex refreshes the fingerprint after an equal-length in-place auth update
   assert.equal(await fingerprint(), createHash("sha256").update("hikoo:codex-account:v1:fixture-account-b").digest("hex").slice(0, 16));
   assert.notEqual(await fingerprint(), first);
 });
+
+test("W17-D2-04 a short reset cannot lift Codex spend control while the week is full", () => {
+  const now = Date.now(), checkedAt = new Date(now).toISOString();
+  const quota = parseCodexRateLimits({ spend_control_reached: true, rateLimits: {
+    primary: { usedPercent: 100, resetsAt: now + 60_000 }, secondary: { usedPercent: 100, resetsAt: now + 600_000 },
+    credits: { hasCredits: true, balance: 42 },
+  } }, checkedAt)!;
+  const pool = resolveHarnessAccountPool("codex", [{ id: "limited", targetId: "codex", label: "Plus", createdAt: checkedAt,
+    updatedAt: checkedAt, quota: { ...quota, scope: "account", scopeId: "limited" } }], now + 120_000);
+  assert.deepEqual([pool.candidates[0].tier, pool.selectedAccountId], ["exhausted", null]);
+});

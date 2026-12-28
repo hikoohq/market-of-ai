@@ -18,8 +18,12 @@ const MAX_ROLLOUTS = 5;
 const CREDITS_FALLBACK_MESSAGE = "订阅窗口已满，当前消耗付费积分";
 const onlineQuotaReads = new Map<string, Promise<HarnessQuotaUpdate | null>>();
 
+function spendControl(row: Record<string, unknown>, outer: Record<string, unknown>): boolean | undefined {
+  const flags = [row.spendControlReached, row.spend_control_reached, outer.spendControlReached, outer.spend_control_reached];
+  return flags.includes(true) ? true : flags.includes(false) ? false : undefined;
+}
+
 function isBlockingRateLimitReached(row: Record<string, unknown>, outer: Record<string, unknown>, allowOrdinaryFallback = false): boolean {
-  if ([row.spendControlReached, row.spend_control_reached, outer.spendControlReached, outer.spend_control_reached].includes(true)) return true;
   for (const raw of [row.rate_limit_reached_type, row.rateLimitReachedType, outer.rate_limit_reached_type, outer.rateLimitReachedType]) {
     if (raw == null) continue;
     const value = typeof raw === "string" ? raw : asRecord(raw)?.type;
@@ -123,9 +127,12 @@ export function parseCodexRateLimits(raw: unknown, checkedAt = new Date().toISOS
     ? balance : undefined;
   if (!hasWindows && remaining === undefined) return null;
   // Only a full standard window can explain an ordinary Codex limit, even when Spark is also reported.
-  const standardBlocked = row !== undefined && isBlockingRateLimitReached(row, directIsSpark ? row : outer,
-    canUsePaidQuotaFallback({ windows: standardWindows, remaining, source, paidCreditsAvailable }));
-  const sparkBlocked = spark !== undefined && isBlockingRateLimitReached(spark, spark === direct && directIsSpark ? outer : spark);
+  const standardOuter = directIsSpark && row ? row : outer;
+  const spendControlReached = row && spendControl(row, standardOuter);
+  const standardBlocked = row !== undefined && (spendControlReached || isBlockingRateLimitReached(row, standardOuter,
+    canUsePaidQuotaFallback({ windows: standardWindows, remaining, source, paidCreditsAvailable })));
+  const sparkOuter = spark === direct && directIsSpark ? outer : spark ?? outer;
+  const sparkBlocked = spark !== undefined && (spendControl(spark, sparkOuter) || isBlockingRateLimitReached(spark, sparkOuter));
   const windows = [...applyBucketBlock(standardWindows, standardBlocked), ...applyBucketBlock(sparkWindows, sparkBlocked)];
   const primary = primaryQuotaWindowKey({ windows });
   const resetsAt = windows.find(window => window.key === primary)?.resetsAt
@@ -137,7 +144,7 @@ export function parseCodexRateLimits(raw: unknown, checkedAt = new Date().toISOS
   const hasStandard = standardWindows.length > 0 || remaining !== undefined;
   const hasSpark = sparkWindows.length > 0;
   const updatedWindowBucket = source !== "runtime-error" && hasStandard !== hasSpark ? (hasSpark ? "spark" : null) : undefined;
-  return { source, checkedAt, state,
+  return { source, checkedAt, state, ...(spendControlReached !== undefined && { spendControlReached }),
     ...(windows.length && { windows }), ...(remaining !== undefined && { remaining, unit: "credits" }),
     ...(updatedWindowBucket !== undefined && { updatedWindowBucket }), ...(paidCreditsAvailable && { paidCreditsAvailable }),
     ...(resetsAt && { resetsAt }), ...(creditsFallback && { paidCreditsFallback: true, message: CREDITS_FALLBACK_MESSAGE }) };
