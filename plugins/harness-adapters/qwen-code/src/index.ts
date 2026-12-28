@@ -29,7 +29,8 @@ import {
   prepareStandardCliTuiLaunch,
 } from "@hikoo-core/ai-tide-core/adapter";
 import { QwenAuthController } from "./auth.js";
-import { listQwenModels, qwenLocation, qwenLoginStatus, readJsonObjectStatus, shareQwenLogin } from "./location.js";
+import { listQwenModels, qwenLocation, qwenLoginStatus, qwenModelsFromSettings, qwenSettingsPath,
+  readJsonObjectStatus, shareQwenLogin, type JsonObjectReadStatus } from "./location.js";
 import { nativeQwenHome, QWEN_CODE_TARGET_ID, qwenEnv, qwenExtraDirs } from "./shared.js";
 
 import { discoverQwenProjectCwds, findQwenTranscriptFile, locateQwenArchive, qwenArchiveRoots } from "./archive.js";
@@ -165,8 +166,7 @@ interface QwenLayerApproval {
   autoAccept?: boolean;
 }
 
-async function readQwenApprovalFromFile(filePath: string): Promise<QwenLayerApproval> {
-  const result = await readJsonObjectStatus(filePath);
+function qwenApproval(result: JsonObjectReadStatus): QwenLayerApproval {
   if (result.status === "missing") return { parseError: false };
   if (result.status === "invalid") return { parseError: true };
   const doc = result.doc;
@@ -181,13 +181,13 @@ async function readQwenApprovalFromFile(filePath: string): Promise<QwenLayerAppr
   return { parseError: false, explicitMode, autoAccept };
 }
 
-async function readEffectiveQwenApprovalMode(plan: HarnessLaunchPlan): Promise<string | undefined> {
+async function readEffectiveQwenApprovalMode(plan: HarnessLaunchPlan, user: JsonObjectReadStatus): Promise<string | undefined> {
   // Qwen 0.29.2 resolves settings layers as system > project > user.
   // Explicit `approvalMode` from any layer takes precedence over fallback `tools.autoAccept`.
   const layers = [
-    await readQwenApprovalFromFile(systemQwenSettingsPath(plan.env)),
-    await readQwenApprovalFromFile(join(plan.cwd, ".qwen", "settings.json")),
-    await readQwenApprovalFromFile(join(plan.env.QWEN_HOME || nativeQwenHome(), "settings.json")),
+    qwenApproval(await readJsonObjectStatus(systemQwenSettingsPath(plan.env))),
+    qwenApproval(await readJsonObjectStatus(join(plan.cwd, ".qwen", "settings.json"))),
+    qwenApproval(user),
   ];
   for (const layer of layers) {
     if (layer.parseError) return undefined;
@@ -383,9 +383,14 @@ export class QwenCodeAdapter implements HarnessAdapter {
     const configuredMcpServers = buildConfiguredMcpServerNames(options.mcpServers);
     const restricted = Boolean(options.assessmentWorkspace || options.omitTools);
     const permissionMode = restricted ? undefined : options.permissionMode;
+    const model = resolveTargetModel(options);
+    const user = await readJsonObjectStatus(qwenSettingsPath(options.environment));
+    if (model && !options.modelEndpoint && user.status === "ok") {
+      model.provider = qwenModelsFromSettings(user.doc).models.find(entry => entry.id === model.model)?.providerId;
+    }
     const mode = permissionMode && permissionMode !== "inherit"
       ? { "read-only": "plan", edits: "auto", "full-access": "yolo" }[permissionMode]
-      : await readEffectiveQwenApprovalMode(plan);
+      : await readEffectiveQwenApprovalMode(plan, user);
     const cleanup = await mountHarnessSkills(join(plan.env.QWEN_HOME ?? join(plan.env.HOME, ".qwen"), "skills"), options.skills);
     const connection = await connectAcpStdio(plan, {
       onStop: cleanup,
@@ -402,7 +407,7 @@ export class QwenCodeAdapter implements HarnessAdapter {
       rawMcpServers: options.mcpServers,
       mcpEnv: plan.env,
       mcpExtraDirs: qwenExtraDirs(),
-      model: resolveTargetModel(options),
+      model,
       reasoningEffort: options.reasoningEffort,
       mode,
       requireMode: Boolean(permissionMode && permissionMode !== "inherit"),

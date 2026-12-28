@@ -317,6 +317,7 @@ export class AgentDesktopAdapter implements HarnessAdapter {
     const mcpFiles = (active.mcpConfigPaths ?? []).map(path => ({
       path: expand(path),
       keys: mcpKeys,
+      ...(this.profile.targetId === "zed-desktop" && { format: "jsonc" as const }),
     }));
     return discoverStandardNativeAssets({ skillDirs, mcpFiles });
   }

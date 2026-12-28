@@ -123,3 +123,33 @@ export function formatGroupLeadFact(rawLead: string | undefined, en: boolean): s
   }
   return `${en ? "Lead " : "负责人 "}${clean}`;
 }
+
+export interface PublicationAutoSelectInput {
+  mode: string;
+  draftLocalId?: string;
+  hasValidSkillSelection?: boolean;
+  initialLocalId?: string;
+  initialSkillDir?: string;
+}
+
+/**
+ * Decides whether opening a publication draft should auto-invoke `select`.
+ * Reopening the same skill `localId` with an existing valid snapshot and no explicit
+ * new directory keeps the saved draft edits instead of overwriting them from disk metadata.
+ */
+export function resolvePublicationAutoSelectParams(
+  input: PublicationAutoSelectInput,
+): { directory: string } | { localId: string } | null {
+  if (input.mode === "skill") {
+    if (input.initialSkillDir) return { directory: input.initialSkillDir };
+    if (!input.initialLocalId) return null;
+    if (input.draftLocalId === input.initialLocalId && input.hasValidSkillSelection) {
+      return null;
+    }
+    return { localId: input.initialLocalId };
+  }
+  if (input.initialLocalId && input.draftLocalId !== input.initialLocalId) {
+    return { localId: input.initialLocalId };
+  }
+  return null;
+}

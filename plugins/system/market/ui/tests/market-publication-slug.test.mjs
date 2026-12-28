@@ -8,6 +8,7 @@ import {
   formatOmittedToolReason,
   summarizeIdentityPublicationTools,
 } from "../src/market-model.ts";
+import { resolvePublicationAutoSelectParams } from "../src/market-validation.ts";
 
 test("publication slug validation enforces 3–64 characters and rejects a trailing hyphen", () => {
   for (const [slug, expected] of [
@@ -69,4 +70,35 @@ test("summarizeIdentityPublicationTools surfaces included public tools, omitted 
   assert.equal(unavailable.visible, true);
   assert.equal(unavailable.catalogUnavailable, true);
   assert.equal(unavailable.omitted.length, 0);
+});
+
+test("M-09: reopening same skill localId preserves saved draft while explicit dir or new localId reselects", () => {
+  assert.equal(
+    resolvePublicationAutoSelectParams({
+      mode: "skill",
+      draftLocalId: "skill-a",
+      hasValidSkillSelection: true,
+      initialLocalId: "skill-a",
+    }),
+    null,
+  );
+  assert.deepEqual(
+    resolvePublicationAutoSelectParams({
+      mode: "skill",
+      draftLocalId: "skill-a",
+      hasValidSkillSelection: true,
+      initialLocalId: "skill-a",
+      initialSkillDir: "/tmp/reselected-skill",
+    }),
+    { directory: "/tmp/reselected-skill" },
+  );
+  assert.deepEqual(
+    resolvePublicationAutoSelectParams({
+      mode: "skill",
+      draftLocalId: "skill-a",
+      hasValidSkillSelection: true,
+      initialLocalId: "skill-b",
+    }),
+    { localId: "skill-b" },
+  );
 });

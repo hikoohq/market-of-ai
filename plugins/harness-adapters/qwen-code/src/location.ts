@@ -147,10 +147,17 @@ export async function readJsonObject(path: string): Promise<Record<string, unkno
   return result.status === "ok" ? result.doc : null;
 }
 
-export async function listQwenModels({ environment }: HarnessListModelsOptions): Promise<HarnessListModelsResult> {
+export function qwenSettingsPath(environment: HarnessListModelsOptions["environment"]) {
   const env = qwenEnv(environment);
   const root = env.QWEN_HOME ?? (environment?.homeDir || environment?.env?.HOME ? join(env.HOME, ".qwen") : nativeQwenHome());
-  const settings = await readJsonObject(join(root, SETTINGS_FILE));
+  return join(root, SETTINGS_FILE);
+}
+
+export async function listQwenModels({ environment }: HarnessListModelsOptions): Promise<HarnessListModelsResult> {
+  return qwenModelsFromSettings(await readJsonObject(qwenSettingsPath(environment)));
+}
+
+export function qwenModelsFromSettings(settings: Record<string, unknown> | null): HarnessListModelsResult {
   const selectedType = asNonEmptyString(asRecord(asRecord(settings?.security)?.auth)?.selectedType);
   const byId = new Map<string, Array<{ id: string; providerId: string; label?: string }>>();
   for (const [providerId, rows] of Object.entries(asRecord(settings?.modelProviders) ?? {})) {

@@ -23,6 +23,7 @@ import { templateLabels } from "@hikoo-plugins/system-shared/browser";
 import type { MarketAdoptedCopy, MarketCatalogItem, MarketPin } from "@hikoo-plugins/system-shared/browser";
 import { PURPOSE_LABEL, templatePurpose, type PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
+import { resolvePublicationAutoSelectParams } from "../market-validation.js";
 import { MarketFieldLifecycle, type FieldAction } from "./MarketFieldLifecycle.js";
 import { MarketSkillLifecycle } from "./MarketSkillLifecycle.js";
 import { McpPublicationForm } from "./MarketMcpPublicationForm.js";
@@ -724,20 +725,22 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
     if (!bridge || !draft || draft.remote || reviewOnly || contribution || isRevision(mode)) return;
     const targetKey = `${account?.state ?? ""}:${account?.user?.id ?? "prelogin"}:${mode}:${initialSkillDir ?? initialLocalId ?? ""}`;
     if (autoSelectedKeyRef.current === targetKey) return;
-    if (mode === "skill" && (initialSkillDir || initialLocalId)) {
-      autoSelectedKeyRef.current = targetKey;
-      void run(async () => {
-        const params = initialSkillDir ? { directory: initialSkillDir } : { localId: initialLocalId! };
-        setDraft(await bridge.invoke<SkillPublicationDraft>(base + "select", params));
-      });
-      return;
-    }
-    if (mode !== "skill" && initialLocalId && ("localId" in draft ? draft.localId !== initialLocalId : true)) {
-      autoSelectedKeyRef.current = targetKey;
-      void run(async () => {
-        setDraft(await bridge.invoke<Draft>(base + "select", { localId: initialLocalId }));
-      });
-    }
+    const skillDraft = mode === "skill" ? (draft as SkillPublicationDraft) : undefined;
+    const hasValidSkillSelection = Boolean(
+      skillDraft?.selected?.id && skillDraft.selected.files.length > 0,
+    );
+    const params = resolvePublicationAutoSelectParams({
+      mode,
+      draftLocalId: "localId" in draft ? draft.localId : undefined,
+      hasValidSkillSelection,
+      initialLocalId,
+      initialSkillDir,
+    });
+    autoSelectedKeyRef.current = targetKey;
+    if (!params) return;
+    void run(async () => {
+      setDraft(await bridge.invoke<Draft>(base + "select", params));
+    });
   }, [account?.state, account?.user?.id, base, bridge, contribution, draft, initialLocalId, initialSkillDir, mode, reviewOnly]);
 
   useEffect(() => {
