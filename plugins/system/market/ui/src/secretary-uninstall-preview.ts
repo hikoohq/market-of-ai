@@ -28,6 +28,38 @@ export interface MarketSecretaryIdentityInUseDetails {
   readonly secretaries: readonly MarketSecretaryIdentityRef[];
 }
 
+export interface MarketGroupIdentitySeatRef {
+  readonly workspaceId: string;
+  readonly groupName: string;
+  readonly memberId: string;
+  readonly memberName: string;
+  readonly match: MarketSecretaryIdentityMatch;
+}
+
+export interface MarketGroupIdentityInUseDetails {
+  readonly identityId: string;
+  readonly seats: readonly MarketGroupIdentitySeatRef[];
+}
+
+export interface MarketToolInUseUser {
+  readonly ref: string;
+  readonly label: string;
+  readonly name: string;
+}
+
+export interface MarketToolInUseCombination {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface MarketToolInUseDetails {
+  readonly kind: "skill" | "mcp";
+  readonly id: string;
+  readonly users: readonly MarketToolInUseUser[];
+  readonly combinations: readonly MarketToolInUseCombination[];
+  readonly complete?: boolean;
+}
+
 export interface MarketSecretaryUninstallPreviewCopy {
   readonly hasAffected: boolean;
   readonly hasReassigned: boolean;
@@ -115,6 +147,102 @@ export function formatSecretaryIdentityMatchLabel(match: MarketSecretaryIdentity
   if (match === "both") return en ? "Primary & fallback" : "主身份与替补";
   if (match === "fallback") return en ? "Fallback" : "替补身份";
   return en ? "Primary" : "主身份";
+}
+
+export function parseGroupIdentityInUseDetails(error: unknown): MarketGroupIdentityInUseDetails | null {
+  const details = readErrorDetails(error);
+  if (details?.code !== "GROUP_IDENTITY_IN_USE" || !Array.isArray(details.seats)) return null;
+  const identityId = typeof details.identityId === "string" ? details.identityId.trim() : "";
+  const seats: MarketGroupIdentitySeatRef[] = [];
+  for (const raw of details.seats) {
+    const item = asRecord(raw);
+    if (!item) continue;
+    const workspaceId = typeof item.workspaceId === "string" ? item.workspaceId.trim() : "";
+    const memberId = typeof item.memberId === "string" ? item.memberId.trim() : "";
+    const groupName = typeof item.groupName === "string" && item.groupName.trim() ? item.groupName.trim() : workspaceId;
+    const memberName = typeof item.memberName === "string" && item.memberName.trim() ? item.memberName.trim() : memberId;
+    if (!groupName && !memberName) continue;
+    const match: MarketSecretaryIdentityMatch =
+      item.match === "primary" || item.match === "fallback" || item.match === "both"
+        ? item.match
+        : "primary";
+    seats.push({ workspaceId, groupName, memberId, memberName, match });
+  }
+  if (seats.length === 0) return null;
+  return { identityId, seats };
+}
+
+export function parseToolInUseDetails(error: unknown): MarketToolInUseDetails | null {
+  const details = readErrorDetails(error);
+  if (details?.code !== "TOOL_IN_USE") return null;
+  const kind = details.kind === "mcp" ? "mcp" : details.kind === "skill" ? "skill" : null;
+  if (!kind) return null;
+  const id = typeof details.id === "string" ? details.id.trim() : "";
+  const users: MarketToolInUseUser[] = [];
+  if (Array.isArray(details.users)) {
+    for (const raw of details.users) {
+      const item = asRecord(raw);
+      if (!item) continue;
+      const ref = typeof item.ref === "string" ? item.ref.trim() : "";
+      const name = typeof item.name === "string" && item.name.trim() ? item.name.trim() : ref;
+      const label = typeof item.label === "string" ? item.label.trim() : "";
+      if (!name) continue;
+      users.push({ ref, label, name });
+    }
+  }
+  const combinations: MarketToolInUseCombination[] = [];
+  if (Array.isArray(details.combinations)) {
+    for (const raw of details.combinations) {
+      const item = asRecord(raw);
+      if (!item) continue;
+      const cid = typeof item.id === "string" ? item.id.trim() : "";
+      const name = typeof item.name === "string" && item.name.trim() ? item.name.trim() : cid;
+      if (!cid && !name) continue;
+      combinations.push({ id: cid || name, name: name || cid });
+    }
+  }
+  if (users.length === 0 && combinations.length === 0) return null;
+  return {
+    kind,
+    id,
+    users,
+    combinations,
+    ...(typeof details.complete === "boolean" ? { complete: details.complete } : {}),
+  };
+}
+
+export function formatToolConsumerKindLabel(ref: string, fallback: string, en: boolean): string {
+  if (ref.startsWith("identity:")) return en ? "Identity" : "身份";
+  if (ref.startsWith("secretary:")) return en ? "Secretary" : "秘书";
+  if (ref.startsWith("member:")) return en ? "Group seat" : "项目组席位";
+  if (ref.startsWith("template:")) return en ? "Group template" : "项目组模板";
+  if (!en && fallback) return fallback;
+  return en ? "Consumer" : "使用方";
+}
+
+export function buildToolConsumerNavigatePayload(ref: string): Record<string, unknown> | null {
+  if (ref.startsWith("identity:")) {
+    const id = ref.slice("identity:".length).trim();
+    return id ? { pageId: "plugin-hikoo-path-of-ai", tab: "identities", itemId: id } : null;
+  }
+  if (ref.startsWith("secretary:")) {
+    const id = ref.slice("secretary:".length).trim();
+    return id ? { pageId: "written-secretary", section: "secretary", secretaryId: id, tab: "mine" } : null;
+  }
+  if (ref.startsWith("member:")) {
+    const rest = ref.slice("member:".length);
+    const sep = rest.indexOf(":");
+    if (sep <= 0) return null;
+    const workspaceId = rest.slice(0, sep).trim();
+    const memberId = rest.slice(sep + 1).trim();
+    if (!workspaceId || !memberId) return null;
+    return { pageId: "written-groups", section: "groups", workspaceId, tab: "members", memberId };
+  }
+  if (ref.startsWith("template:")) {
+    const id = ref.slice("template:".length).trim();
+    return id ? { pageId: "written-templates", section: "templates", tab: "mine", itemId: id } : null;
+  }
+  return null;
 }
 
 function channelDisplayName(channel: MarketSecretaryAffectedChannel): string {

@@ -14,12 +14,12 @@ import {
 } from "@hikoo-core/ai-weaver-ui/react";
 import {
   describeSecretaryUninstallPreview,
-  formatSecretaryIdentityMatchLabel,
+  parseGroupIdentityInUseDetails,
   parseSecretaryChannelConfirmationDetails,
   parseSecretaryDeletePreview,
   parseSecretaryIdentityInUseDetails,
+  parseToolInUseDetails,
   type MarketSecretaryDeletePreview,
-  type MarketSecretaryIdentityInUseDetails,
 } from "../secretary-uninstall-preview.js";
 import {
   assessmentSubjectType,
@@ -52,6 +52,7 @@ import {
 } from "../plugin-inventory.js";
 import { PluginDetailPanel } from "./BundledPluginDetail.js";
 import { MarketInstallPanel } from "./MarketInstallPanel.js";
+import { MarketUninstallBlockCard, type MarketUninstallBlock } from "./MarketUninstallBlockCard.js";
 import { OfflinePluginInstallDrawer } from "./OfflinePluginInstallDrawer.js";
 import { TrustedPublishersDrawer } from "./TrustedPublishersDrawer.js";
 
@@ -200,9 +201,9 @@ export function MarketAdopted({
     | { key: string; status: "missing" }
     | { key: string; status: "error"; message: string }
   >(null);
-  const [identityInUseBlock, setIdentityInUseBlock] = useState<{
+  const [uninstallBlock, setUninstallBlock] = useState<{
     key: string;
-    details: MarketSecretaryIdentityInUseDetails;
+    block: MarketUninstallBlock;
   } | null>(null);
   const previewSeqRef = useRef(0);
   const [workingKey, setWorkingKey] = useState<string | null>(null);
@@ -353,7 +354,7 @@ export function MarketAdopted({
     setConfirmUninstallKey(null);
     setRemoveBrowsers(false);
     setSecretaryPreview(null);
-    setIdentityInUseBlock(null);
+    setUninstallBlock(null);
   }, [activeEntry?.key]);
 
   const hasFilters =
@@ -526,7 +527,7 @@ export function MarketAdopted({
         : undefined;
     const actionKey = `uninstall:adopted:${copy.type}/${copy.localId}`;
     setWorkingKey(actionKey);
-    setIdentityInUseBlock(null);
+    setUninstallBlock(null);
     onBusy(true);
     try {
       const result = await uninstallAdoptedResource(
@@ -543,7 +544,7 @@ export function MarketAdopted({
       setConfirmUninstallKey(null);
       setRemoveBrowsers(false);
       setSecretaryPreview(null);
-      setIdentityInUseBlock(null);
+      setUninstallBlock(null);
       if (selected?.localId === copy.localId && selected.type === copy.type) onClose?.();
       setSelectedKey(undefined);
       const display =
@@ -601,7 +602,19 @@ export function MarketAdopted({
       }
       const inUse = parseSecretaryIdentityInUseDetails(failure);
       if (inUse && copy.type === "identity_template") {
-        setIdentityInUseBlock({ key: entryKey, details: inUse });
+        setUninstallBlock({ key: entryKey, block: { kind: "secretary-identity", details: inUse } });
+        toast.push({ tone: "error", text: errorText(failure) });
+        return;
+      }
+      const groupInUse = parseGroupIdentityInUseDetails(failure);
+      if (groupInUse && copy.type === "identity_template") {
+        setUninstallBlock({ key: entryKey, block: { kind: "group-identity", details: groupInUse } });
+        toast.push({ tone: "error", text: errorText(failure) });
+        return;
+      }
+      const toolInUse = parseToolInUseDetails(failure);
+      if (toolInUse && (copy.type === "skill" || copy.type === "mcp")) {
+        setUninstallBlock({ key: entryKey, block: { kind: "tool", details: toolInUse } });
         toast.push({ tone: "error", text: errorText(failure) });
         return;
       }
@@ -823,7 +836,7 @@ export function MarketAdopted({
               data-action="installed-adopted-uninstall"
               onClick={() => {
                 setRemoveBrowsers(false);
-                setIdentityInUseBlock(null);
+                setUninstallBlock(null);
                 setSecretaryPreview(null);
                 setConfirmUninstallKey(activeEntry.key);
                 if (activeCopy.type === "secretary_template") {
@@ -841,9 +854,9 @@ export function MarketAdopted({
             activeCopy.type === "secretary_template" && secretaryPreview?.key === activeEntry.key
               ? secretaryPreview
               : null;
-          const activeIdentityBlock =
-            activeCopy.type === "identity_template" && identityInUseBlock?.key === activeEntry.key
-              ? identityInUseBlock.details
+          const activeUninstallBlock =
+            uninstallBlock?.key === activeEntry.key
+              ? uninstallBlock.block
               : null;
           const display =
             (activeCopy.type === "secretary_template" && activeSecPreview?.status === "ready" && activeSecPreview.data.secretaryName) ||
@@ -857,7 +870,7 @@ export function MarketAdopted({
             activeCopy.type === "secretary_template" &&
             (activeSecPreview?.status === "loading" || activeSecPreview?.status === "error"),
           );
-          const confirmBtnText = activeIdentityBlock
+          const confirmBtnText = activeUninstallBlock
             ? (en ? "Retry uninstall" : "重试卸载")
             : secPreviewCopy
               ? secPreviewCopy.confirmLabel
@@ -942,39 +955,13 @@ export function MarketAdopted({
                   </span>
                 </label>
               )}
-              {activeIdentityBlock && (
-                <div className="market-uninstall-preview is-error" data-identity-in-use="">
-                  <span>
-                    {en
-                      ? "Cannot uninstall yet: the following secretar(ies) still bind this identity. Rebind them first, then retry:"
-                      : "暂无法卸载：以下秘书仍绑定了该身份。请先前往为相关秘书改绑其他身份后再重试："}
-                  </span>
-                  <div className="market-uninstall-preview-list">
-                    {activeIdentityBlock.secretaries.map((sec) => (
-                      <div key={sec.id} className="market-uninstall-preview-item">
-                        <span>{sec.name} · {formatSecretaryIdentityMatchLabel(sec.match, en)}</span>
-                        {bridge && (
-                          <Button
-                            size="small"
-                            variant="quiet"
-                            onClick={() => {
-                              void bridge
-                                .invoke("shell.navigate", {
-                                  pageId: "written-secretary",
-                                  section: "secretary",
-                                  secretaryId: sec.id,
-                                  tab: "mine",
-                                })
-                                .catch(() => undefined);
-                            }}
-                          >
-                            {en ? "Rebind ↗" : "去改绑 ↗"}
-                          </Button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+              {activeUninstallBlock && (
+                <MarketUninstallBlockCard
+                  block={activeUninstallBlock}
+                  bridge={bridge}
+                  en={en}
+                  onViewLocalIdentity={onViewLocalIdentity}
+                />
               )}
               <div className="market-installed-actions">
                 <Button
@@ -995,7 +982,7 @@ export function MarketAdopted({
                     previewSeqRef.current += 1;
                     setRemoveBrowsers(false);
                     setSecretaryPreview(null);
-                    setIdentityInUseBlock(null);
+                    setUninstallBlock(null);
                     setConfirmUninstallKey(null);
                   }}
                 >
