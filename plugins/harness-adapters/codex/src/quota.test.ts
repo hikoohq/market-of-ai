@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, rename, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { classifyQuotaState, projectQuotaForBuckets, type HarnessQuotaUpdate, type HarnessReadQuotaOptions,
+import { classifyQuotaState, projectQuotaForBuckets, resolveHarnessAccountPool, type HarnessQuotaUpdate, type HarnessReadQuotaOptions,
   type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
 import { CodexAdapter } from "./index.js";
 import { parseCodexRateLimits, readCodexOfflineQuota } from "./quota.js";
@@ -77,6 +77,42 @@ test("Codex downgrades 100% subscription windows to low when paid credits cover 
     const r = parseCodexRateLimits(raw, undefined, src);
     assert.deepEqual([r?.state, r?.remaining, r?.unit, r?.message], want);
     assert.equal(r?.paidCreditsFallback, want[3] === msg ? true : undefined);
+  }
+});
+
+test("Codex account/rateLimits/read allows paid credits only for a full standard window without a hard block", () => {
+  const checkedAt = "2026-12-28T04:55:00.000Z";
+  const row = { limitId: "codex", planType: "plus", spendControlReached: false, rateLimitReachedType: "rate_limit_reached",
+    primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1798434195 },
+    secondary: { usedPercent: 16, windowDurationMins: 10080, resetsAt: 1799020995 },
+    credits: { hasCredits: true, unlimited: false, balance: "15968.6540902500" } };
+  const raw = { ordinaryUsageAllowed: false, rateLimits: row };
+  const report = parseCodexRateLimits(raw, checkedAt, "adapter-query");
+  assert.ok(report);
+  const pool = resolveHarnessAccountPool("codex", [{ id: "plus", targetId: "codex", label: "Plus", createdAt: checkedAt,
+    updatedAt: checkedAt, quota: { ...report, scope: "account", scopeId: "plus" } }], Date.parse(checkedAt));
+  assert.deepEqual([report.state, report.paidCreditsFallback, report.windows?.[0].status, pool.candidates[0].tier, pool.selectedAccountId],
+    ["low", true, undefined, "paid-credits", "plus"]);
+  assert.equal(report.message, "订阅窗口已满，当前消耗付费积分");
+
+  const sparkBlock = { ...raw, rateLimitsByLimitId: { codex_bengalfox: { primary: row.primary, rateLimitReachedType: row.rateLimitReachedType } } };
+  for (const [input, source] of [
+    [{ rateLimits: { ...row, credits: { ...row.credits, hasCredits: false } } }],
+    [{ rateLimits: { ...row, credits: { ...row.credits, balance: "0" } } }],
+    [{ rateLimits: { ...row, spendControlReached: true } }],
+    [{ spend_control_reached: true, rateLimits: { ...row, rateLimitReachedType: null } }],
+    [{ rateLimits: { ...row, rateLimitReachedType: "workspace_owner_credits_depleted" } }],
+    [{ rateLimits: { ...row, primary: { usedPercent: 99 } }, rateLimitsByLimitId: { codex_bengalfox: { primary: row.primary } } }],
+    [raw, "runtime-error"], [sparkBlock],
+  ] as const) {
+    const blocked = parseCodexRateLimits(input, checkedAt, source ?? "adapter-query");
+    assert.ok(blocked);
+    assert.deepEqual([blocked.state, blocked.paidCreditsFallback, blocked.windows?.find(w => w.status === "exhausted")?.key],
+      ["exhausted", undefined, input === sparkBlock ? "spark-5h" : "5h"]);
+    if (input === sparkBlock) {
+      const snapshot = { ...blocked, scope: "account" as const, scopeId: "plus" };
+      assert.deepEqual(["spark", "codex"].map(bucket => projectQuotaForBuckets(snapshot, [bucket]).state), ["exhausted", "low"]);
+    }
   }
 });
 

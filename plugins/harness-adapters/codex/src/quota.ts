@@ -18,12 +18,14 @@ const MAX_ROLLOUTS = 5;
 const CREDITS_FALLBACK_MESSAGE = "订阅窗口已满，当前消耗付费积分";
 const onlineQuotaReads = new Map<string, Promise<HarnessQuotaUpdate | null>>();
 
-function isBlockingRateLimitReached(row: Record<string, unknown>, outer: Record<string, unknown>): boolean {
+function isBlockingRateLimitReached(row: Record<string, unknown>, outer: Record<string, unknown>, allowOrdinaryFallback = false): boolean {
+  if ([row.spendControlReached, row.spend_control_reached, outer.spendControlReached, outer.spend_control_reached].includes(true)) return true;
   const raw = row.rate_limit_reached_type ?? row.rateLimitReachedType
     ?? outer.rate_limit_reached_type ?? outer.rateLimitReachedType;
   const value = typeof raw === "string" ? raw : asRecord(raw)?.type;
   if (typeof value !== "string") return false;
   const normalized = value.trim().toLowerCase();
+  if (allowOrdinaryFallback && normalized === "rate_limit_reached") return false;
   return normalized.length > 0 && normalized !== "none" && normalized !== "null";
 }
 
@@ -73,8 +75,11 @@ function isSparkBucket(row: Record<string, unknown>, id?: string): boolean {
     .some(name => typeof name === "string" && /spark|^codex_bengalfox$/i.test(name));
 }
 
-function readBucket(row: Record<string, unknown> | undefined, blocked: boolean, bucket?: "spark"): QuotaWindow[] {
-  const windows = [...readWindow(row?.primary, "5h", bucket), ...readWindow(row?.secondary, "7d", bucket)];
+function readBucket(row: Record<string, unknown> | undefined, bucket?: "spark"): QuotaWindow[] {
+  return [...readWindow(row?.primary, "5h", bucket), ...readWindow(row?.secondary, "7d", bucket)];
+}
+
+function applyBucketBlock(windows: QuotaWindow[], blocked: boolean): QuotaWindow[] {
   if (!blocked) return windows;
   const key = primaryQuotaWindowKey({ windows });
   return windows.map(window => window.key === key ? { ...window, status: "exhausted" } : window);
@@ -104,19 +109,22 @@ export function parseCodexRateLimits(raw: unknown, checkedAt = new Date().toISOS
     const bucket = asRecord(candidate);
     return bucket && isSparkBucket(bucket, id) ? bucket : undefined;
   }).find(bucket => bucket !== undefined) ?? (directIsSpark ? direct : undefined);
-  const standardBlocked = row !== undefined && isBlockingRateLimitReached(row, directIsSpark ? row : outer);
-  const sparkBlocked = spark !== undefined && isBlockingRateLimitReached(spark, spark === direct && directIsSpark ? outer : spark);
-  const standardWindows = readBucket(row, standardBlocked);
-  const sparkWindows = readBucket(spark, sparkBlocked, "spark");
-  const windows = [...standardWindows, ...sparkWindows];
+  const standardWindows = readBucket(row);
+  const sparkWindows = readBucket(spark, "spark");
+  const hasWindows = standardWindows.length > 0 || sparkWindows.length > 0;
   const credits = asRecord(row?.credits);
   const balance = number(credits?.balance);
   const unlimited = credits?.unlimited === true;
   const hasCredits = (credits?.hasCredits ?? credits?.has_credits) === true;
   const paidCreditsAvailable = (unlimited || (hasCredits && balance !== undefined && balance > 0)) ? true : undefined;
-  const remaining = hasCredits && !unlimited && balance !== undefined && (windows.length ? balance > 0 : balance >= 0)
+  const remaining = hasCredits && !unlimited && balance !== undefined && (hasWindows ? balance > 0 : balance >= 0)
     ? balance : undefined;
-  if (!windows.length && remaining === undefined) return null;
+  if (!hasWindows && remaining === undefined) return null;
+  // Only a full standard window can explain an ordinary Codex limit, even when Spark is also reported.
+  const standardBlocked = row !== undefined && isBlockingRateLimitReached(row, directIsSpark ? row : outer,
+    canUsePaidQuotaFallback({ windows: standardWindows, remaining, source, paidCreditsAvailable }));
+  const sparkBlocked = spark !== undefined && isBlockingRateLimitReached(spark, spark === direct && directIsSpark ? outer : spark);
+  const windows = [...applyBucketBlock(standardWindows, standardBlocked), ...applyBucketBlock(sparkWindows, sparkBlocked)];
   const primary = primaryQuotaWindowKey({ windows });
   const resetsAt = windows.find(window => window.key === primary)?.resetsAt
     ?? windows.flatMap(window => window.resetsAt ?? []).sort()[0];
