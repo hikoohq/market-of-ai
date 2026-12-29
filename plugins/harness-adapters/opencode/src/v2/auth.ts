@@ -44,7 +44,7 @@ function credentialList(output: string): Credential[] {
     const id = asString(item?.id), integrationID = asString(item?.integrationID);
     if (!id || !integrationID || id.startsWith("-") || integrationID.startsWith("-") || typeof item?.active !== "boolean")
       throw unavailable("OpenCode returned an invalid credential record.");
-    return { id, integrationID, active: item.active };
+    return { ...item, id, integrationID, active: item.active };
   });
 }
 
@@ -58,11 +58,13 @@ export async function openCodeV2LoginStatus(entryPath: string, environment: Harn
   try {
     const env = authEnvironment(environment);
     if (environment.dataDir) {
-      await isolatedData(environment);
+      const data = await isolatedData(environment);
       const credentials = credentialList(await auth(entryPath, env, ["export"]));
       if (!credentials.length) return { state: "logged-out" as const };
-      const ids = credentials.map(({ integrationID, id, active }) => JSON.stringify([integrationID, id, active])).sort();
-      return { state: "logged-in" as const, accountFingerprint: authFingerprint(JSON.stringify(ids)) };
+      // A refresh can retain both IDs and the active flag. Only the digest leaves this adapter.
+      const rows = credentials.map(row => JSON.stringify(row)).sort();
+      const db = await optionalStat(join(data, "opencode", "opencode.db"));
+      return { state: "logged-in" as const, accountFingerprint: authFingerprint(JSON.stringify([rows, db?.mtimeMs])) };
     }
     const rows = jsonArray(await auth(entryPath, env, ["list", "--format", "json"]));
     const connections = rows.flatMap(row => {

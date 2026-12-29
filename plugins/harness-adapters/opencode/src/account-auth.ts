@@ -92,8 +92,10 @@ export function authFingerprint(contents: string) {
 
 export async function isolatedAuthFingerprint(dataDir: string) {
   const dir = join(dataDir, "opencode"), path = join(dir, "auth.json");
-  if (!(await pathInfo(dir))?.isDirectory() || !(await pathInfo(path))?.isFile()) return;
-  return authFingerprint(await readCredentials(path));
+  if (!(await pathInfo(dir))?.isDirectory()) return;
+  const file = await pathInfo(path);
+  if (!file?.isFile()) return;
+  return authFingerprint(JSON.stringify([file.mtimeMs, await readCredentials(path)]));
 }
 
 export async function reconcileOpenCodeAccountAuth(accountDir: string, harnessDataDir: string, settleOnly = false) {
