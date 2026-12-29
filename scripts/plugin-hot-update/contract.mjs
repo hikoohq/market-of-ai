@@ -6,8 +6,11 @@ export const REPO = "hikoohq/market-of-ai";
 export const LIVE_REF = "refs/heads/plugin-hot-update-live";
 export const RECEIPTS_PATH = "scripts/hot-update-receipts.json";
 export const SHA40 = /^[0-9a-f]{40}$/;
-export const SHA256 = /^[0-9a-f]{64}$/;
-export const TARGETS = ["any", "darwin-arm64", "darwin-x64", "win32-x64", "linux-x64"];
+const SHA256 = /^[0-9a-f]{64}$/;
+const TARGETS = ["any", "darwin-arm64", "darwin-x64", "win32-x64", "linux-x64"];
+const PLUGIN_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+const HOT_UPDATE_PRERELEASE_RE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-(alpha|beta|rc)\.([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)$/;
 
 export function check(condition, message) {
   if (!condition) throw new Error(message);
@@ -29,34 +32,35 @@ export function writeJson(file, value) {
 }
 
 export function isHotUpdatableOfficialPluginId(id) {
-  return typeof id === "string" && id.length <= 128 && /^(hikoo\.|vortex\.adapter\.)[a-z0-9._-]+$/.test(id);
+  return typeof id === "string" && PLUGIN_ID.exec(id)?.[0] === id && /^(hikoo|vortex)(\.|$)/.test(id) &&
+    id !== "vortex.core" && id !== "vortex.chase";
 }
 
-export function validateVersion(value, label = "version") {
+export function hotUpdateChannelForVersion(version) {
+  if (typeof version !== "string") return undefined;
+  const match = HOT_UPDATE_PRERELEASE_RE.exec(version);
+  if (!match || match[0] !== version) return undefined;
+  if (match[5].split(".").some(segment => /^\d+$/.test(segment) && segment.length > 1 && segment.startsWith("0"))) {
+    return undefined;
+  }
+  return match[4] === "rc" ? "stable" : "beta";
+}
+
+function validateVersion(value, label) {
   // Market SemVer precedence already handles arbitrary-size numeric identifiers.
   const [precedence, build, ...extra] = typeof value === "string" ? value.split("+") : [];
   check(validVersion(precedence) && !extra.length &&
     (build === undefined || /^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$/.test(build)), `Invalid ${label}: ${value}`);
 }
 
-export const versionPrecedence = (a, b) => compareVersions(a.split("+")[0], b.split("+")[0]);
-
 export function validateIdentity({ pluginId, version, target }, optionalTarget = false) {
   check(isHotUpdatableOfficialPluginId(pluginId), `Plugin is not hot-updatable: ${pluginId}`);
-  validateVersion(version);
+  check(hotUpdateChannelForVersion(version), `Invalid version: ${version}. Hot updates only accept -alpha.*, -beta.* or -rc.* prereleases`);
   check((optionalTarget && target === undefined) || TARGETS.includes(target), `Invalid target: ${target}`);
 }
 
 export function validateChannel(channel) {
   check(channel === "stable" || channel === "beta", `Invalid channel: ${channel}`);
-}
-
-export function validateCompatibility({ minAppVersion, maxAppVersion }) {
-  validateVersion(minAppVersion, "minAppVersion");
-  if (maxAppVersion !== undefined) {
-    validateVersion(maxAppVersion, "maxAppVersion");
-    check(versionPrecedence(minAppVersion, maxAppVersion) <= 0, "maxAppVersion is below minAppVersion");
-  }
 }
 
 export function validateTime(value, field) {
@@ -72,17 +76,18 @@ export function checkedUrl(value, label, allowLoopback = false) {
   try { url = new URL(value); }
   catch { throw new Error(`Invalid ${label} URL`); }
   check(!url.username && !url.password && !url.hash &&
-    (url.protocol === "https:" || (allowLoopback && url.protocol === "http:" && isLoopback(url))),
+    (url.protocol === "https:" || (allowLoopback && /^http:\/\/127\.0\.0\.1(?::\d+)?(?:\/|$)/.test(value))),
   `${label} requires HTTPS or explicitly enabled loopback HTTP`);
   return url;
 }
 
-export const isLoopback = url => ["127.0.0.1", "localhost"].includes(url.hostname);
+export const isLoopback = url => url.hostname === "127.0.0.1";
 export const assetName = ({ pluginId, version, target }) => `${pluginId}-${version}-${target}.tar.gz`;
 export const releaseTag = ({ pluginId, version, commitSha }) => `plugin-hot-${pluginId}-v${version}-${commitSha.slice(0, 8)}`;
 export const manifestName = channel => `plugins-hot-update-${channel}.json`;
 export const entryKey = ({ pluginId, target }) => `${pluginId}\0${target}`;
-export const withdrawalKey = ({ pluginId, version, target }) => `${pluginId}\0${version}\0${target ?? ""}`;
+export const withdrawalKey = ({ pluginId, version, target, sha256, action }) =>
+  `${pluginId}\0${version}\0${target ?? ""}\0${sha256 ?? ""}\0${action}`;
 
 export function releaseStatement({ pluginId, version, target, sha256 }) {
   return JSON.stringify({ pluginId, version, target, sha256 });
@@ -99,7 +104,12 @@ export function signingKey(options) {
 }
 
 export function verificationKey(options) {
-  const key = options["public-key"] ? createPublicKey(readFileSync(options["public-key"])) : createPublicKey(signingKey(options));
+  const configured = process.env.PLUGIN_HOT_UPDATE_PUBLIC_KEY;
+  let pem;
+  if (options["public-key"]) pem = readFileSync(options["public-key"]);
+  else if (configured) pem = configured.includes("-----BEGIN ") ? configured : readFileSync(configured);
+  else pem = process.env.HIKOO_RELEASE_PUBLIC_KEY_PEM;
+  const key = createPublicKey(pem || signingKey(options));
   check(key.asymmetricKeyType === "ed25519", "Expected an Ed25519 public key");
   return key;
 }
@@ -143,13 +153,14 @@ export function validatePackage(row) {
   check(typeof row.sha256 === "string" && SHA256.test(row.sha256), "Invalid package sha256");
   check(positiveInteger(row.sizeBytes), "Invalid package sizeBytes");
   signatureBytes(row.signature);
-  validateCompatibility(row);
 }
 
 export function validateEntry(row, allowLoopback) {
   validatePackage(row);
   check(row.releaseTag === releaseTag(row), `Invalid releaseTag: ${row.releaseTag}`);
-  checkedUrl(row.downloadUrl, "downloadUrl", allowLoopback);
+  const url = checkedUrl(row.downloadUrl, "downloadUrl", allowLoopback);
+  check(url.protocol === "https:" || /^http:\/\/127\.0\.0\.1(?::\d+)?\//.test(row.downloadUrl),
+    "Loopback downloadUrl requires a path");
   validateTime(row.publishedAt, "publishedAt");
 }
 
@@ -194,8 +205,11 @@ export function verifyManifest(manifest, key, allowLoopback) {
   check(positiveInteger(manifest.revision), `Invalid manifest revision: ${manifest.revision}`);
   validateTime(manifest.generatedAt, "generatedAt");
   validateRows(manifest.entries, "entries",
-    ["pluginId", "version", "target", "commitSha", "sha256", "sizeBytes", "signature", "minAppVersion", "maxAppVersion",
-      "downloadUrl", "releaseTag", "publishedAt"], entryKey, row => validateEntry(row, allowLoopback));
+    ["pluginId", "version", "target", "commitSha", "sha256", "sizeBytes", "signature", "downloadUrl", "releaseTag", "publishedAt"],
+    entryKey, row => {
+      validateEntry(row, allowLoopback);
+      check(hotUpdateChannelForVersion(row.version) === manifest.channel, `Version ${row.version} does not belong to ${manifest.channel}`);
+    });
   validateRows(manifest.withdrawn, "withdrawn",
     ["pluginId", "version", "target", "sha256", "action", "rollbackToVersion", "reason", "withdrawnAt"],
     withdrawalKey, validateWithdrawal);

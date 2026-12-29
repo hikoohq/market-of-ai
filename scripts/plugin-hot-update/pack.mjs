@@ -9,7 +9,7 @@ import { gzipSync } from "node:zlib";
 import { sha256 } from "../catalog.mjs";
 import {
   assetName, check, jsonBytes, readJson, releaseStatement, SHA40, signStatement, signingKey,
-  utf8Order, validateCompatibility, validateIdentity, verifyPackageSignature, versionPrecedence,
+  utf8Order, validateIdentity, verifyPackageSignature,
 } from "./contract.mjs";
 
 function ustarPath(name) {
@@ -89,6 +89,17 @@ function checkCodesign(path, required) {
   }
 }
 
+function checkDarwinArchitecture(path, target) {
+  let architectures;
+  try {
+    architectures = execFileSync("lipo", ["-archs", path], { encoding: "utf8", stdio: "pipe" }).trim().split(/\s+/);
+  } catch (error) {
+    throw new Error(`lipo -archs failed for ${path}: ${String(error.stderr || error.message).trim()}`);
+  }
+  const required = target === "darwin-arm64" ? "arm64" : "x86_64";
+  check(architectures.includes(required), `Helper architecture mismatch for ${target}: ${path} contains ${architectures.join(", ")}`);
+}
+
 export function pack(options) {
   check(options["plugin-dir"], "--plugin-dir is required");
   const root = resolve(options["plugin-dir"]);
@@ -111,17 +122,6 @@ export function pack(options) {
   check(Array.isArray(platforms) && platforms.every(platform => typeof platform === "string"), "Invalid plugin.platforms");
   check(!platforms.length || platforms.includes("any") || platforms.includes(target), `Target ${target} is incompatible with plugin.platforms`);
 
-  // Older official plugins predate the compatibility fields. Hot update starts at desktop 0.1.12.
-  const declaredMin = plugin.minAppVersion ?? plugin.minCoreVersion;
-  const compatibility = {
-    minAppVersion: options["min-app-version"] ?? declaredMin ?? "0.1.12",
-    ...(plugin.maxAppVersion === undefined ? {} : { maxAppVersion: plugin.maxAppVersion }),
-  };
-  validateCompatibility(compatibility);
-  if (declaredMin !== undefined) {
-    validateCompatibility({ minAppVersion: declaredMin, maxAppVersion: compatibility.maxAppVersion });
-    check(versionPrecedence(compatibility.minAppVersion, declaredMin) >= 0, "--min-app-version is below the plugin minimum");
-  }
   const commitSha = options["commit-sha"] ??
     execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   check(SHA40.test(commitSha), "Invalid commitSha; expected 40 lowercase hexadecimal digits");
@@ -135,16 +135,22 @@ export function pack(options) {
     collect(root, "ui", entries);
     payloadFile(entries, plugin.ui.entry, "ui", "UI entry");
   }
-  for (const name of ["LICENSE", "NOTICE"]) {
+  for (const name of ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.txt"]) {
     collect(root, name, entries, true);
     check(!entries.get(name)?.directory, `Expected ${name} to be a file`);
   }
-  for (const binary of binaries ?? []) {
-    const entry = payloadFile(entries, binary?.out, "dist", "helper");
+  const helpers = new Set((binaries ?? []).map(binary => payloadFile(entries, binary?.out, "dist", "helper")));
+  const axHelper = entries.get("dist/hikoo-ax-helper");
+  if (axHelper) {
+    check(target.startsWith("darwin-"), `dist/hikoo-ax-helper requires a Darwin target; got ${target}`);
+    helpers.add(payloadFile(entries, axHelper.name, "dist", "helper"));
+  }
+  for (const entry of helpers) {
     check(entry.executable, `Helper is not executable: ${entry.name}`);
     if (target.startsWith("darwin-")) {
       const path = join(root, entry.name);
-      checkCodesign(path, options["verify-codesign"]);
+      checkCodesign(path, entry === axHelper || options["verify-codesign"]);
+      if (entry === axHelper) checkDarwinArchitecture(path, target);
       check(readFileSync(path).equals(entry.bytes), `Helper changed during codesign verification: ${entry.name}`);
     }
   }
@@ -153,7 +159,7 @@ export function pack(options) {
   const archive = archivePayload(entries);
   const statement = { pluginId, version, target, sha256: sha256(archive) };
   const signature = signStatement(releaseStatement(statement), key);
-  const metadata = { ...statement, signature, commitSha, sizeBytes: archive.length, ...compatibility };
+  const metadata = { ...statement, signature, commitSha, sizeBytes: archive.length };
   verifyPackageSignature(metadata, createPublicKey(key));
 
   const basename = assetName(metadata);

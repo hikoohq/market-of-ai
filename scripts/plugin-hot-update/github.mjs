@@ -4,11 +4,12 @@ import { check, checkedUrl, isLoopback, LIVE_REF, REPO, SHA40 } from "./contract
 const liveBranch = LIVE_REF.slice("refs/heads/".length);
 const liveRefPath = "/git/ref/heads/" + liveBranch;
 
-export function runGh(args, input) {
+function ghToken() {
   try {
-    return execFileSync("gh", args, { encoding: "utf8", stdio: [input ? "pipe" : "ignore", "pipe", "pipe"], input }).trim();
+    return execFileSync("gh", ["auth", "token", "--hostname", "github.com"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   } catch (error) {
-    throw new Error(`gh ${args.slice(0, 2).join(" ")} failed: ${String(error.stderr || error.message).trim()}`);
+    throw new Error(`gh auth token failed: ${String(error.stderr || error.message).trim()}`);
   }
 }
 
@@ -16,22 +17,21 @@ export function githubApi(apiBase) {
   const base = checkedUrl(apiBase ?? "https://api.github.com", "GitHub API", apiBase !== undefined);
   check(!apiBase || isLoopback(base), "--api-base is restricted to a loopback GitHub API");
   check(!base.search, "GitHub API base must not contain a query");
-  const token = apiBase ? "" : process.env.GH_TOKEN || process.env.GITHUB_TOKEN || runGh(["auth", "token", "--hostname", "github.com"]);
-  const endpoint = base.href.replace(/\/$/, "") + "/repos/" + REPO;
+  const token = apiBase ? "" : process.env.GH_TOKEN || process.env.GITHUB_TOKEN || ghToken();
+  const endpoint = base.href.replace(/\/$/, "");
 
   return async (path, { method = "GET", body, missing = false } = {}) => {
-    if (!apiBase && method !== "GET") {
-      return JSON.parse(runGh(["api", "--hostname", "github.com", "--method", method,
-        "repos/" + REPO + path, "--input", "-"], JSON.stringify(body)));
-    }
-    const response = await fetch(endpoint + path, {
+    const upload = Buffer.isBuffer(body);
+    const host = upload && !apiBase ? "https://uploads.github.com" : endpoint;
+    const route = path === "/graphql" ? path : "/repos/" + REPO + path;
+    const response = await fetch(host + route, {
       method,
       headers: {
         Accept: "application/vnd.github+json",
         ...(token ? { Authorization: "Bearer " + token } : {}),
-        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(body ? { "Content-Type": upload ? "application/octet-stream" : "application/json" } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: upload ? body : body && JSON.stringify(body),
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
