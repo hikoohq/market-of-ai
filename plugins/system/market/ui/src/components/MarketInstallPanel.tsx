@@ -354,7 +354,7 @@ export function MarketInstallPanel({
         tone: "ok",
         text: en
           ? `Installed bundled plugin “${bundledPlugin.name}”.`
-          : `已安装随壳内置插件「${bundledPlugin.name}」。`,
+          : `已安装内置插件「${bundledPlugin.name}」。`,
       });
       setRefreshKey((key) => key + 1);
       await onInstalled();
@@ -594,13 +594,13 @@ export function MarketInstallPanel({
         )}
         {bundledPlugin?.source === "available" && bridge && (
           <div className="market-upstream-banner-wrap">
-            <div className="market-bundled-banner" role="region" aria-label={en ? "Bundled plugin quick install" : "随壳内置一键安装"}>
+            <div className="market-bundled-banner" role="region" aria-label={en ? "Bundled plugin quick install" : "内置插件一键安装"}>
               <div className="market-bundled-banner-copy">
-                <strong>{en ? "Bundled with Hikoo" : "随壳内置版本已就绪"}</strong>
+                <strong>{en ? "Bundled with Hikoo" : "内置版本已就绪"}</strong>
                 <span>
                   {en
                     ? `Install “${bundledPlugin.name}” immediately offline, or review the online release below.`
-                    : `可直接一键安装随壳内置版「${bundledPlugin.name}」，或在下方预览在线市场发行版。`}
+                    : `可直接一键安装内置版「${bundledPlugin.name}」，或在下方预览在线市场发行版。`}
                 </span>
               </div>
               <Button
@@ -611,7 +611,7 @@ export function MarketInstallPanel({
                 data-action="market-quick-install-bundled"
                 onClick={() => void handleInstallBundledQuick()}
               >
-                {en ? "Install bundled" : "一键安装随壳内置"}
+                {en ? "Install bundled" : "一键安装内置插件"}
               </Button>
             </div>
           </div>

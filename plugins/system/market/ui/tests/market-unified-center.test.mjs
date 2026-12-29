@@ -235,7 +235,7 @@ test("mergeDiscoverCatalog deduplicates online entries, uses shared SemVer, and 
   const slack = merged.items.find((row) => row.id === "runtime:hikoo.channel-slack");
   assert.equal(slack?.originKind, "runtime");
   assert.equal(slack?.isShippedBundled, true);
-  assert.equal(mod.discoverCardBadge(slack, false), "随壳内置");
+  assert.equal(mod.discoverCardBadge(slack, false), "随应用提供");
 
   const thirdParty = merged.items.find((row) => row.id === "runtime:thirdparty.demo.helper");
   assert.equal(thirdParty?.originKind, "runtime");
@@ -286,7 +286,7 @@ test("Discover card renders secretary SOUL.md persona, anti-squeeze card header 
   };
   const merged = mod.mergeDiscoverCatalog(sampleOnlineCatalog, extendedInventory);
 
-  // Deduplication: available bundled runtime plugin uses status "随壳内置 · 待安装" and omits redundant "随壳内置" badge.
+  // Deduplication: available bundled runtime plugin uses status "内置 · 待安装" and omits redundant "随应用提供" badge.
   const dingtalk = merged.items.find((row) => row.id === "runtime:hikoo.channel-dingtalk");
   assert.ok(dingtalk);
   assert.equal(mod.discoverCardBadge(dingtalk, false), undefined);
@@ -323,16 +323,16 @@ test("Discover card renders secretary SOUL.md persona, anti-squeeze card header 
   assert.equal(html.includes("冷静克制的研发总控秘书"), true);
   assert.equal(html.includes("先对齐边界与验收口径，再驱动团队并行落地。"), true);
   assert.equal(html.includes("先验真后汇报"), true);
-  assert.equal(html.includes("随壳内置 · 待安装"), true);
+  assert.equal(html.includes("内置 · 待安装"), true);
   assert.equal(html.includes("本机已装"), true);
   assert.equal(html.includes("market-discover-card"), true);
   assert.equal(html.includes("market-card-meta-line"), true);
   assert.equal(html.includes("market-card-meta-ver"), true);
-  // Ensure the runtime available DingTalk card does not duplicate "随壳内置" as a second badge next to "随壳内置 · 待安装".
+  // Ensure the runtime available DingTalk card does not duplicate "随应用提供" as a second badge next to "内置 · 待安装".
   const dingtalkSliceStart = html.indexOf('data-card-key="runtime:hikoo.channel-dingtalk"');
   assert.ok(dingtalkSliceStart >= 0);
   const dingtalkCardHtml = html.slice(dingtalkSliceStart, html.indexOf("</article>", dingtalkSliceStart));
-  assert.equal(dingtalkCardHtml.includes("随壳内置 · 待安装"), true);
+  assert.equal(dingtalkCardHtml.includes("内置 · 待安装"), true);
   assert.equal(dingtalkCardHtml.includes("paper-card-badge"), false);
 });
 
@@ -422,7 +422,7 @@ test("PluginDetailPanel enforces source-based mutability and hikoo.market core u
       onChanged: () => {},
     }),
   );
-  assert.equal(availHtml.includes("一键安装随壳内置"), true);
+  assert.equal(availHtml.includes("一键安装内置插件"), true);
 
   // 3) Behavioral RPC guard: uninstallRuntimePlugin refuses hikoo.market with 0 RPC calls.
   const calls = [];

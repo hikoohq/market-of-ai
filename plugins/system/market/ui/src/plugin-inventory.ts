@@ -230,7 +230,7 @@ export function signatureStatusLabel(status: PluginInventoryItem["signatureStatu
     case "verified":
       return en ? "Signature verified" : "签名已校验";
     case "bundled":
-      return en ? "App-bundled" : "随壳内置签名";
+      return en ? "App-bundled" : "随应用提供签名";
     case "untrusted-key":
       return en ? "Untrusted publisher key" : "发布者公钥未信任";
     case "invalid":
@@ -243,9 +243,9 @@ export function signatureStatusLabel(status: PluginInventoryItem["signatureStatu
 export function pluginSourceLabel(source: PluginInventoryItem["source"], en: boolean): string {
   switch (source) {
     case "available":
-      return en ? "Shipped with app (install on demand)" : "随壳内置（待按需安装）";
+      return en ? "Shipped with app (install on demand)" : "内置（按需安装）";
     case "bundled":
-      return en ? "Bundled with app (read-only)" : "随壳内置（随应用加载）";
+      return en ? "Bundled with app (read-only)" : "随应用提供（随应用加载）";
     default:
       return en ? "Installed locally" : "本机已装发行版";
   }
@@ -268,7 +268,7 @@ export function pluginStatusBadge(
   hasUpdate = false,
 ): { tone: "ok" | "waiting" | "error" | "info" | "idle"; label: string } {
   if (plugin.source === "available") {
-    return { tone: "info", label: en ? "Bundled · Ready" : "随壳内置 · 待安装" };
+    return { tone: "info", label: en ? "Bundled · Ready" : "内置 · 待安装" };
   }
   if (plugin.state === "disabled-revoked") {
     return { tone: "error", label: en ? "Revoked" : "已吊销" };
@@ -350,9 +350,9 @@ export function discoverCardBadge(
 ): string | undefined {
   const isAvailableBundled = item.runtimePlugin?.source === "available";
   if (item.originKind === "runtime") {
-    // Status pill already displays "随壳内置 · 待安装" / "Bundled · Ready" — avoid repeating a second "随壳内置" pill.
+    // Status pill already displays "内置 · 待安装" / "Bundled · Ready" — avoid repeating a second "随应用提供" pill.
     if (isAvailableBundled) return undefined;
-    if (item.isShippedBundled) return en ? "Bundled" : "随壳内置";
+    if (item.isShippedBundled) return en ? "Bundled" : "随应用提供";
     if (item.runtimePlugin?.publisher === "official") return en ? "Official" : "官方";
     return en ? "Installed locally" : "本机已装";
   }
@@ -360,7 +360,7 @@ export function discoverCardBadge(
     return item.source === "official" ? (en ? "Official" : "官方") : (en ? "Community" : "社区");
   }
   if (item.isShippedBundled && item.source === "official") {
-    return en ? "Official · Bundled" : "官方 · 随壳";
+    return en ? "Official · Bundled" : "官方 · 内置";
   }
   return item.source === "official" ? (en ? "Official" : "官方") : (en ? "Community" : "社区");
 }

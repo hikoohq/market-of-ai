@@ -314,7 +314,7 @@ export function buildCatalogFilters<T extends CatalogItemWithUpstream>(
         : {
             updatable: "可更新",
             installed: "已安装",
-            available: "随壳内置 · 待安装",
+            available: "内置 · 待安装",
             not_installed: "未安装",
           },
     },
@@ -325,7 +325,7 @@ export function buildCatalogFilters<T extends CatalogItemWithUpstream>(
       label: english ? "Source" : "来源",
       titles: english
         ? { official: "Official", community: "Community", bundled: "Bundled with App" }
-        : { official: "官方", community: "社区", bundled: "随壳内置" },
+        : { official: "官方", community: "社区", bundled: "随应用提供" },
     },
   ];
   const hasAnyStatusVariant =

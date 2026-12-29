@@ -103,7 +103,7 @@ export function PluginDetailPanel({
       await bridge!.invoke("throne.plugins.installBundled", { id: plugin.id });
       toast.push({
         tone: "ok",
-        text: en ? `Installed bundled plugin “${plugin.name}”.` : `已安装随壳内置插件「${plugin.name}」。`,
+        text: en ? `Installed bundled plugin “${plugin.name}”.` : `已安装内置插件「${plugin.name}」。`,
       });
       await onChanged();
     });
@@ -132,8 +132,8 @@ export function PluginDetailPanel({
       toast.push({
         tone: "ok",
         text: en
-          ? `Uninstalled plugin “${plugin.name}”. Your user data in ~/.hikoo was preserved.`
-          : `已卸载插件「${plugin.name}」，~/.hikoo 中的用户数据已保留。`,
+          ? `Uninstalled plugin “${plugin.name}”. Your local user data and settings were preserved.`
+          : `已卸载插件「${plugin.name}」，本地用户数据与配置已保留。`,
       });
       await onChanged();
       onClose?.();
@@ -255,7 +255,7 @@ export function PluginDetailPanel({
               data-action="plugin-install-bundled"
               onClick={() => void handleInstallBundled()}
             >
-              {en ? "Install bundled plugin" : "一键安装随壳内置"}
+              {en ? "Install bundled plugin" : "一键安装内置插件"}
             </Button>
           )
         ) : (
@@ -369,8 +369,8 @@ export function PluginDetailPanel({
         <div className="market-uninstall-confirm market-adopted-confirm" role="alert">
           <span>
             {en
-              ? `Uninstall plugin “${plugin.name}”? This removes the plugin package while preserving your user data in ~/.hikoo.`
-              : `确定卸载插件「${plugin.name}」？将移除该插件本体，你在 ~/.hikoo 中的用户数据会完整保留。`}
+              ? `Uninstall plugin “${plugin.name}”? This removes the plugin package while preserving your local user data and settings.`
+              : `确定卸载插件「${plugin.name}」？将移除该插件本体，你的本地用户数据与配置会完整保留。`}
           </span>
           <div className="market-installed-actions">
             <Button
