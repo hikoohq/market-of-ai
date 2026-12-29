@@ -5,7 +5,7 @@ import { invalidArgument, type HarnessLocation, type HarnessLocationOptions, typ
 import { buildIsolatedEnv, findPathExecutables, runProcess } from "@hikoo-core/ai-tide-core";
 import { commonCliExtraDirs, linkLoginFile, syncNativeExtensionLinks } from "@hikoo-core/ai-tide-core/adapter";
 import { openCodeConfigDir } from "./native.js";
-import { reconcileOpenCodeAccountAuth } from "./account-auth.js";
+import { isolatedAuthFingerprint, reconcileOpenCodeAccountAuth } from "./account-auth.js";
 
 export const OPENCODE_TARGET_ID = "opencode-cli" as const;
 
@@ -53,5 +53,8 @@ export async function openCodeLoginStatus({ installation, environment }: Harness
   if (!entry) return { state: "unknown" };
   const result = await runProcess(entry, ["auth", "list", "--pure"], { env, timeoutMs: 4_000 });
   const count = /\b(\d+) credentials?\b/.exec((result.stdout + "\n" + result.stderr).replace(/\x1b\[[0-9;]*m/g, ""));
-  return { state: result.code === 0 && count ? Number(count[1]) > 0 ? "logged-in" : "logged-out" : "unknown" };
+  if (result.code !== 0 || !count) return { state: "unknown" };
+  if (!Number(count[1])) return { state: "logged-out" };
+  const accountFingerprint = environment.dataDir && await isolatedAuthFingerprint(environment.dataDir).catch(() => undefined);
+  return { state: "logged-in", ...(accountFingerprint && { accountFingerprint }) };
 }

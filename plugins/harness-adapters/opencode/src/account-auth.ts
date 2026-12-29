@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Stats } from "node:fs";
 import { lstat, open, readFile, readlink, realpath, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -84,6 +84,16 @@ async function readCredentials(path: string) {
     if (data && typeof data === "object" && !Array.isArray(data)) return contents;
   } catch {}
   throw invalidArgument("Expected a valid OpenCode credentials object.");
+}
+
+export function authFingerprint(contents: string) {
+  return createHash("sha256").update(contents).digest("hex").slice(0, 16);
+}
+
+export async function isolatedAuthFingerprint(dataDir: string) {
+  const dir = join(dataDir, "opencode"), path = join(dir, "auth.json");
+  if (!(await pathInfo(dir))?.isDirectory() || !(await pathInfo(path))?.isFile()) return;
+  return authFingerprint(await readCredentials(path));
 }
 
 export async function reconcileOpenCodeAccountAuth(accountDir: string, harnessDataDir: string, settleOnly = false) {

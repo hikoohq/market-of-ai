@@ -8,6 +8,7 @@ import {
 } from "@hikoo-core/ai-law-contracts";
 import { ensureDir, runProcess, KeyedSerialQueue } from "@hikoo-core/ai-tide-core";
 import { isolatedAuthDirectory, syncNativeExtensionLinks } from "@hikoo-core/ai-tide-core/adapter";
+import { authFingerprint } from "../account-auth.js";
 import { openCodeConfigDir } from "../native.js";
 import { asRecord, asString, openCodeEnv } from "../shared.js";
 import { nativeOpenCodeEnv } from "./location.js";
@@ -55,7 +56,15 @@ function authEnvironment(environment: HarnessEnvironmentSpec) {
 
 export async function openCodeV2LoginStatus(entryPath: string, environment: HarnessEnvironmentSpec) {
   try {
-    const rows = jsonArray(await auth(entryPath, authEnvironment(environment), ["list", "--format", "json"]));
+    const env = authEnvironment(environment);
+    if (environment.dataDir) {
+      await isolatedData(environment);
+      const credentials = credentialList(await auth(entryPath, env, ["export"]));
+      if (!credentials.length) return { state: "logged-out" as const };
+      const ids = credentials.map(({ integrationID, id, active }) => JSON.stringify([integrationID, id, active])).sort();
+      return { state: "logged-in" as const, accountFingerprint: authFingerprint(JSON.stringify(ids)) };
+    }
+    const rows = jsonArray(await auth(entryPath, env, ["list", "--format", "json"]));
     const connections = rows.flatMap(row => {
       const values = asRecord(row)?.connections;
       if (!Array.isArray(values)) throw unavailable("OpenCode returned an invalid integration.");
