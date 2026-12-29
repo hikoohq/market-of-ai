@@ -261,7 +261,8 @@ export async function readCodexOnlineQuota(peer: JsonRpcPeer, auth: CodexAuth, m
   if (quota?.source === "adapter-query" && !quota.errorKind && auth && needsSubscriptionRecheck(auth.subscription?.subscriptionExpiresAt, now)
       && now < deadline && (manual || now - (lastSubscriptionCheck.get(auth.fingerprint) ?? -Infinity) >= 20 * 60_000)) {
     lastSubscriptionCheck.set(auth.fingerprint, now);
-    await peer.call("account/read", { refreshToken: true }, deadline - now).catch(() => undefined);
+    try { await peer.call("account/read", { refreshToken: true }, deadline - now); }
+    catch { return { ...quota, ...auth.subscription }; }
   }
   return quota;
 }
@@ -333,7 +334,7 @@ export async function readCodexOfflineQuota(
     const profile = resolve(defaultDir);
     if (await isExecutableFile(command) && await isDirectory(profile)) {
       const canonicalProfile = await realpath(profile).catch(() => profile);
-      const key = JSON.stringify([canonicalProfile, options.generation ?? 0]);
+      const key = JSON.stringify([canonicalProfile, options.generation ?? 0, auth?.fingerprint]);
       let query = onlineQuotaReads.get(key);
       if (!query) {
         query = (async () => {
@@ -363,7 +364,7 @@ export async function readCodexOfflineQuota(
         const live = await codexAuthFingerprint(profile);
         if (!auth) return live === null ? quota : null;
         return live?.fingerprint === auth.fingerprint && live.switchedAtMs === auth.switchedAtMs
-          ? { ...quota, accountFingerprint: live.fingerprint, ...auth.subscription, ...live.subscription } : null;
+          ? { ...quota, accountFingerprint: live.fingerprint, ...live.subscription } : null;
       }
     }
   }

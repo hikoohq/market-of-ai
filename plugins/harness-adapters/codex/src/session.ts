@@ -473,7 +473,7 @@ export class CodexAppServerSession implements HarnessSession {
     const auth = await codexAuthFingerprint(codexHistoryHome({ env: this.launch.env }));
     if (this.closed || this.conn !== conn || (auth?.fingerprint ?? null) !== conn.accountFingerprint) return null;
     const quota = await readCodexOnlineQuota(conn.peer, auth, options?.manual === true, Date.now() + (this.timeoutMs ?? 30_000));
-    const tagged = quota && await this.tagConnQuota(conn, { ...quota, ...auth?.subscription });
+    const tagged = quota && await this.tagConnQuota(conn, quota);
     if (!tagged || conn.peer.isClosed || conn.child.exitCode !== null) return null;
     this.emitQuota(tagged);
     return tagged;

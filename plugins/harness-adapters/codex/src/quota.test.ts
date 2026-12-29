@@ -185,7 +185,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 
 test("Codex rechecks expiry after reading limits and shares cooldown with the live session", async t => {
   const root = await temporary(t), auth = join(root, "auth.json"), attempts = join(root, "attempts");
-  const token = (expires: string) => {
+  const token = (expires?: string) => {
     const claim = { "https://api.openai.com/auth": { chatgpt_subscription_active_until: expires } };
     return JSON.stringify({ tokens: { account_id: "renewal-test", id_token: "e30." + Buffer.from(JSON.stringify(claim)).toString("base64url") + ".sig" } });
   };
@@ -198,8 +198,9 @@ read(msg => {
   if (msg.method !== "account/read" || msg.params.refreshToken !== true) return;
   const attempts = ${JSON.stringify(attempts)};
   fs.appendFileSync(attempts, "x");
-  if (fs.statSync(attempts).size === 1) return send({ id: msg.id, error: { code: -32000, message: "offline" } });
-  fs.writeFileSync(${JSON.stringify(auth)}, ${JSON.stringify(token(renewed))});
+  const attempt = fs.statSync(attempts).size;
+  if (attempt === 1) return send({ id: msg.id, error: { code: -32000, message: "offline" } });
+  fs.writeFileSync(${JSON.stringify(auth)}, attempt === 2 ? ${JSON.stringify(token(renewed))} : ${JSON.stringify(token())});
   reply(msg);
 });`);
   const options = { entryPath, environment: { configDir: root } };
@@ -210,6 +211,12 @@ read(msg => {
   assert.equal((await session.readQuota?.())?.subscriptionExpiresAt, old);
   assert.equal(await readFile(attempts, "utf8"), "x");
   assert.equal((await session.readQuota?.({ manual: true }))?.subscriptionExpiresAt, renewed);
+
+  await writeFile(auth, token(old));
+  const standalone = await readCodexOfflineQuota({ ...options, manual: true });
+  await writeFile(auth, token(old));
+  const active = await session.readQuota?.({ manual: true });
+  assert.deepEqual([standalone, active].map(q => [q?.windows?.[0].usedPercent, q?.subscriptionExpiresAt]), [[40, undefined], [40, undefined]]);
 });
 
 test("Codex manual quota refresh queries account limits with no native session", async t => {
