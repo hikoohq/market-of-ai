@@ -183,6 +183,35 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   return { entryPath, events };
 }
 
+test("Codex rechecks expiry after reading limits and shares cooldown with the live session", async t => {
+  const root = await temporary(t), auth = join(root, "auth.json"), attempts = join(root, "attempts");
+  const token = (expires: string) => {
+    const claim = { "https://api.openai.com/auth": { chatgpt_subscription_active_until: expires } };
+    return JSON.stringify({ tokens: { account_id: "renewal-test", id_token: "e30." + Buffer.from(JSON.stringify(claim)).toString("base64url") + ".sig" } });
+  };
+  const old = new Date(Date.now() - 1000).toISOString(), renewed = new Date(Date.now() + 30 * 86400000).toISOString();
+  await writeFile(auth, token(old));
+  const entryPath = await appServer(root, `
+read(msg => {
+  if (msg.method === "thread/start") reply(msg, { thread: { id: "native" } });
+  if (msg.method === "account/rateLimits/read") reply(msg, ${JSON.stringify({ rateLimits })});
+  if (msg.method !== "account/read" || msg.params.refreshToken !== true) return;
+  const attempts = ${JSON.stringify(attempts)};
+  fs.appendFileSync(attempts, "x");
+  if (fs.statSync(attempts).size === 1) return send({ id: msg.id, error: { code: -32000, message: "offline" } });
+  fs.writeFileSync(${JSON.stringify(auth)}, ${JSON.stringify(token(renewed))});
+  reply(msg);
+});`);
+  const options = { entryPath, environment: { configDir: root } };
+  const quota = await readCodexOfflineQuota({ ...options, allowOnline: true });
+  assert.deepEqual([quota?.windows?.[0].usedPercent, quota?.subscriptionExpiresAt], [40, old]);
+  const session = await new CodexAdapter().openSession({ ...options, cwd: root, action: "new" });
+  t.after(() => session.close());
+  assert.equal((await session.readQuota?.())?.subscriptionExpiresAt, old);
+  assert.equal(await readFile(attempts, "utf8"), "x");
+  assert.equal((await session.readQuota?.({ manual: true }))?.subscriptionExpiresAt, renewed);
+});
+
 test("Codex manual quota refresh queries account limits with no native session", async t => {
   const root = await temporary(t);
   const { entryPath, events } = await quotaServer(root);
