@@ -1,0 +1,226 @@
+name: Publish Plugin Hot Updates
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Hot update operation
+        type: choice
+        required: true
+        options: [pack, publish-assets, build-manifest, withdraw, publish-manifest, verify-origin]
+      plugin_dir:
+        description: Plugin directory relative to market-of-ai for pack
+        type: string
+      target:
+        description: Platform target for pack
+        type: choice
+        default: any
+        options: [any, darwin-arm64, darwin-x64, win32-x64, linux-x64]
+      min_app_version:
+        description: Optional minimum desktop version for pack
+        type: string
+      channel:
+        description: Manifest channel
+        type: choice
+        default: stable
+        options: [stable, beta]
+      plugin_id:
+        description: Plugin ID to withdraw
+        type: string
+      version:
+        description: Plugin version to withdraw
+        type: string
+      withdraw_target:
+        description: Withdrawal target, empty selects all targets
+        type: string
+      action_kind:
+        description: Withdrawal action
+        type: choice
+        default: stop-push
+        options: [stop-push, rollback]
+      rollback_to_version:
+        description: Optional suggested rollback version
+        type: string
+      reason:
+        description: Withdrawal audit reason
+        type: string
+      source_runs:
+        description: Pack run IDs for publish-assets, or one build-manifest run ID for publish-manifest
+        type: string
+      verify_origin:
+        description: Public origin, defaults to the configured MARKET_VERIFY_ORIGIN
+        type: string
+      expected_revision:
+        description: Required revision floor for standalone verify-origin
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: plugin-hot-update
+  cancel-in-progress: false
+
+jobs:
+  hot-update:
+    if: github.repository == 'hikoohq/market-of-ai'
+    runs-on: ${{ inputs.action == 'pack' && (inputs.target == 'darwin-arm64' && 'macos-15' || inputs.target == 'darwin-x64' && 'macos-15-intel' || inputs.target == 'win32-x64' && 'windows-latest') || 'ubuntu-latest' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: market-of-ai
+    env:
+      CHANNEL: ${{ inputs.channel }}
+      SOURCE_RUNS: ${{ inputs.source_runs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: hikoohq/market-of-ai
+          path: market-of-ai
+          persist-credentials: false
+
+      - name: Read pinned Vortex revision
+        if: inputs.action == 'pack'
+        id: vortex
+        run: |
+          ref=$(tr -d '[:space:]' < vortex.ref)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]]
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: inputs.action == 'pack'
+        with:
+          repository: hikoohq/vortex-of-ai
+          ref: ${{ steps.vortex.outputs.ref }}
+          path: vortex-of-ai
+          token: ${{ secrets.VORTEX_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        if: inputs.action == 'pack'
+        with:
+          version: 10.31.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.17.0"
+
+      - name: Build and stage the existing plugin release payload
+        if: inputs.action == 'pack'
+        env:
+          PLUGIN_DIR: ${{ inputs.plugin_dir }}
+          TARGET: ${{ inputs.target }}
+          HIKOO_REQUIRE_UNIVERSAL: "1"
+        run: |
+          [[ "$PLUGIN_DIR" =~ ^plugins/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+$ ]]
+          test -f "$PLUGIN_DIR/plugin.json"
+          (cd ../vortex-of-ai && pnpm install --frozen-lockfile && pnpm build)
+          pnpm install --frozen-lockfile
+          pnpm --filter "./$PLUGIN_DIR..." run build
+          HOT_PLUGIN_PAYLOAD=$(node -p 'require("node:path").join(process.env.RUNNER_TEMP, "hot-plugin-payload")')
+          mkdir -p "$HOT_PLUGIN_PAYLOAD"
+          stage_target=$(node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const { platforms } = JSON.parse(readFileSync(process.env.PLUGIN_DIR + "/plugin.json"));
+            const supported = platforms?.length ? platforms : ["any"];
+            console.log(supported.includes(process.env.TARGET) ? process.env.TARGET : supported.includes("any") ? "any" : process.env.TARGET);
+          ')
+          archive=$(node ../vortex-of-ai/packages/ai-tide-core/scripts/pack-release.mjs \
+            --dir "$PLUGIN_DIR" --target "$stage_target" --out "$HOT_PLUGIN_PAYLOAD-stage" --unsigned)
+          tar -xzf - -C "$HOT_PLUGIN_PAYLOAD" < "$archive"
+          cp "$PLUGIN_DIR/package.json" "$HOT_PLUGIN_PAYLOAD/package.json"
+          if [[ -f "$HOT_PLUGIN_PAYLOAD/THIRD_PARTY_NOTICES.txt" ]]; then
+            printf '\n' >> "$HOT_PLUGIN_PAYLOAD/NOTICE"
+            cat "$HOT_PLUGIN_PAYLOAD/THIRD_PARTY_NOTICES.txt" >> "$HOT_PLUGIN_PAYLOAD/NOTICE"
+          fi
+          echo "HOT_PLUGIN_PAYLOAD=$HOT_PLUGIN_PAYLOAD" >> "$GITHUB_ENV"
+
+      - name: Sign deterministic plugin package
+        if: inputs.action == 'pack'
+        env:
+          TARGET: ${{ inputs.target }}
+          MIN_APP_VERSION: ${{ inputs.min_app_version }}
+          PLUGIN_HOT_UPDATE_SIGNING_KEY: ${{ secrets.PLUGIN_HOT_UPDATE_SIGNING_KEY }}
+        run: |
+          args=(--plugin-dir "$HOT_PLUGIN_PAYLOAD" --target "$TARGET" --out "$RUNNER_TEMP/hot-update-pack" --commit-sha "$GITHUB_SHA")
+          if [[ "$TARGET" == darwin-* ]]; then args+=(--verify-codesign); fi
+          if [[ -n "$MIN_APP_VERSION" ]]; then args+=(--min-app-version "$MIN_APP_VERSION"); fi
+          node scripts/plugin-hot-update.mjs pack "${args[@]}"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.action == 'pack'
+        with:
+          name: plugin-hot-update-pack
+          path: ${{ runner.temp }}/hot-update-pack
+          if-no-files-found: error
+
+      - name: Download pack artifacts and record immutable Release receipts
+        if: inputs.action == 'publish-assets'
+        env:
+          GH_TOKEN: ${{ secrets.MARKET_HOT_UPDATE_TOKEN || github.token }}
+          PLUGIN_HOT_UPDATE_SIGNING_KEY: ${{ secrets.PLUGIN_HOT_UPDATE_SIGNING_KEY }}
+        run: |
+          read -r -a runs <<< "$SOURCE_RUNS"
+          test "${#runs[@]}" -gt 0
+          for run in "${runs[@]}"; do
+            [[ "$run" =~ ^[1-9][0-9]*$ ]]
+            gh run download "$run" --repo github.com/hikoohq/market-of-ai --name plugin-hot-update-pack --dir "$RUNNER_TEMP/hot-update-inputs/$run"
+          done
+          node scripts/plugin-hot-update.mjs publish-assets --live \
+            --pack-dir "$RUNNER_TEMP/hot-update-inputs" --receipts "$RUNNER_TEMP/hot-update-receipts.json"
+
+      - name: Build signed manifest from live receipts
+        if: inputs.action == 'build-manifest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN_HOT_UPDATE_SIGNING_KEY: ${{ secrets.PLUGIN_HOT_UPDATE_SIGNING_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/hot-update-manifest"
+          node scripts/plugin-hot-update.mjs build-manifest --live --channel "$CHANNEL" \
+            --out "$RUNNER_TEMP/hot-update-manifest/plugins-hot-update-$CHANNEL.json"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.action == 'build-manifest'
+        with:
+          name: plugin-hot-update-manifest
+          path: ${{ runner.temp }}/hot-update-manifest
+          if-no-files-found: error
+
+      - name: Publish, invalidate and verify the public manifest
+        if: inputs.action == 'withdraw' || inputs.action == 'publish-manifest' || inputs.action == 'verify-origin'
+        env:
+          ACTION: ${{ inputs.action }}
+          PLUGIN_ID: ${{ inputs.plugin_id }}
+          VERSION: ${{ inputs.version }}
+          TARGET: ${{ inputs.withdraw_target }}
+          ACTION_KIND: ${{ inputs.action_kind }}
+          ROLLBACK_TO_VERSION: ${{ inputs.rollback_to_version }}
+          REASON: ${{ inputs.reason }}
+          EXPECTED_REVISION: ${{ inputs.expected_revision }}
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN_HOT_UPDATE_SIGNING_KEY: ${{ secrets.PLUGIN_HOT_UPDATE_SIGNING_KEY }}
+          BACKEND_SYNC_WEBHOOK_URL: ${{ secrets.BACKEND_SYNC_WEBHOOK_URL }}
+          BACKEND_SYNC_WEBHOOK_SECRET: ${{ secrets.BACKEND_SYNC_WEBHOOK_SECRET }}
+          MARKET_VERIFY_ORIGIN: ${{ inputs.verify_origin || vars.MARKET_VERIFY_ORIGIN || secrets.MARKET_VERIFY_ORIGIN }}
+        run: |
+          cli=(node scripts/plugin-hot-update.mjs)
+          manifest="$RUNNER_TEMP/plugins-hot-update-$CHANNEL.json"
+          publish_args=(--live --channel "$CHANNEL")
+          if [[ "$ACTION" == "verify-origin" ]]; then
+            "${cli[@]}" verify-origin --origin "$MARKET_VERIFY_ORIGIN" --channel "$CHANNEL" --expected-revision "$EXPECTED_REVISION"
+            exit
+          fi
+          if [[ "$ACTION" == "withdraw" ]]; then
+            args=(--live --channel "$CHANNEL" --plugin-id "$PLUGIN_ID" --version "$VERSION" --action "$ACTION_KIND" --reason "$REASON" --out "$manifest")
+            if [[ -n "$TARGET" ]]; then args+=(--target "$TARGET"); fi
+            if [[ -n "$ROLLBACK_TO_VERSION" ]]; then args+=(--rollback-to-version "$ROLLBACK_TO_VERSION"); fi
+            "${cli[@]}" withdraw "${args[@]}"
+            publish_args=(--manifest "$manifest")
+          elif [[ -n "$SOURCE_RUNS" ]]; then
+            [[ "$SOURCE_RUNS" =~ ^[1-9][0-9]*$ ]]
+            gh run download "$SOURCE_RUNS" --repo github.com/hikoohq/market-of-ai --name plugin-hot-update-manifest --dir "$RUNNER_TEMP"
+            publish_args=(--manifest "$manifest")
+          fi
+          if [[ -n "$EXPECTED_REVISION" ]]; then publish_args+=(--expected-revision "$EXPECTED_REVISION"); fi
+          "${cli[@]}" publish-manifest "${publish_args[@]}"

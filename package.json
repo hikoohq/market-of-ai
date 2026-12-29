@@ -14,6 +14,8 @@
     "release:assets": "node scripts/market-release.mjs",
     "release:publish": "node scripts/market-release.mjs --publish-missing",
     "release:verify": "node scripts/market-release.mjs --verify-only",
+    "plugin:hot-update": "node scripts/plugin-hot-update.mjs",
+    "test:plugin-hot-update": "node --test scripts/plugin-hot-update.test.mjs",
     "test:catalog": "node --test scripts/*.test.mjs scripts/m1/adopt.test.mjs",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
