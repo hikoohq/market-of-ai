@@ -61,7 +61,7 @@ function retryDelay(header: string | null): number {
   if (!header) return 250;
   const seconds = Number(header);
   const milliseconds = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now();
-  return Number.isFinite(milliseconds) ? Math.min(2000, Math.max(0, milliseconds)) : 250;
+  return Number.isFinite(milliseconds) ? Math.min(30_000, Math.max(0, milliseconds)) : 250;
 }
 
 const postSchema = z.object({
@@ -330,9 +330,12 @@ export class LarkApi {
     try {
       response = await send();
       if (response.status === 429) {
-        await response.body?.cancel();
-        await delay(retryDelay(response.headers.get("retry-after")), undefined, { signal });
-        response = await send();
+        const waitMs = retryDelay(response.headers.get("retry-after"));
+        if (waitMs <= 5000) {
+          await response.body?.cancel();
+          await delay(waitMs, undefined, { signal });
+          response = await send();
+        }
       }
       payload = await response.json().catch(() => undefined);
     } catch {
@@ -345,6 +348,9 @@ export class LarkApi {
     const apiCode = envelope.data?.code;
     if (!response.ok || (apiCode !== undefined && apiCode !== 0)) {
       const status = response.status;
+      if (status === 429) throw unavailable("飞书/Lark 暂时限制了发送频率，请稍后再试。", {
+        status, apiCode, deliveryUncertain: false, retryAfterMs: retryDelay(response.headers.get("retry-after")),
+      });
       const isAuthPath = path.includes("tenant_access_token");
       const isAuthFailure = status === 401 || TOKEN_EXPIRED_CODES.has(apiCode ?? 0)
         || (isAuthPath && (status === 400 || apiCode === 10003 || apiCode === 10014 || apiCode === 20001));
@@ -356,9 +362,7 @@ export class LarkApi {
         ? "飞书/Lark 连接失败，App ID 或 App Secret 未通过验证。请在「外部渠道 → Lark → 加密凭据」核对后，再点「测试连接」。"
         : isPermissionFailure
           ? "飞书/Lark 拒绝了此操作，应用缺少对应权限。请到飞书开放平台开启所需权限后再试。"
-          : status === 429
-            ? "飞书/Lark 暂时限制了发送频率，请稍后再试。"
-            : "飞书/Lark 服务暂时异常，请稍后重试或检查配置。";
+          : "飞书/Lark 服务暂时异常，请稍后重试或检查配置。";
       throw new VortexError(code, friendly, {
         status,
         apiCode,

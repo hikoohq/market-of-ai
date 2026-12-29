@@ -1,5 +1,7 @@
 import { strict as assert } from "node:assert";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { promises as timers } from "node:timers";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -211,6 +213,27 @@ test("non-blocking private ingress, unmentioned group rejection, deduplication a
   await f.call("channel.pairing.manage", { action: "revoke", senderId: sender });
   assert.deepEqual((await f.snapshot()).bindings, []);
   await assert.rejects(f.call("channel.deliver", { externalChatId: privateChat, text: "revoked" }, main), { code: "FAILED_PRECONDITION" });
+});
+
+test("Lark waits five seconds with the same UUID and returns longer 429 delays to the bridge", async t => {
+  const waits: number[] = [], ids: string[] = [];
+  const wait = t.mock.method(timers, "setTimeout", async (ms: number) => { waits.push(ms); });
+  syncBuiltinESMExports();
+  t.after(() => { wait.mock.restore(); syncBuiltinESMExports(); });
+  const api = new LarkApi(undefined, async (url, init) => {
+    if (String(url).endsWith("/internal")) return Response.json({ code: 0, tenant_access_token: "token", expire: 7200 });
+    ids.push(JSON.parse(String(init?.body)).uuid);
+    return new Response(null, { status: 429, headers: { "Retry-After": ids.length === 1 ? "5" : "40" } });
+  });
+  const send = () => api.sendText({ baseUrl: "https://example.invalid", appId, appSecret, signal: new AbortController().signal },
+    { externalChatId: privateChat, text: "limited" });
+  for (let i = 0; i < 2; i++) await assert.rejects(send(), (error: unknown) => {
+    assert.partialDeepStrictEqual({ ...error as object }, { code: "UNAVAILABLE", details: { deliveryUncertain: false, retryAfterMs: 30_000 } });
+    return true;
+  });
+  assert.deepEqual(waits, [5000]);
+  assert.equal(ids.length, 3);
+  assert.equal(ids[0], ids[1]);
 });
 
 test("token refresh preserves send IDs and UTF-16 partial delivery uses reply then push", async (t) => {
