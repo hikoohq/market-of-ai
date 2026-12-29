@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { isPathWithin } from "@hikoo-core/ai-tide-core";
@@ -39,7 +39,8 @@ export async function hasThreadHeader(path: string, threadId: string, cwd?: stri
       if (!line.trim()) continue;
       const header = JSON.parse(line);
       return header?.type === "session_meta" && header.payload?.id === threadId &&
-        (!cwd || (typeof header.payload.cwd === "string" && isAbsolute(header.payload.cwd) && resolve(header.payload.cwd) === cwd));
+        (!cwd || (typeof header.payload.cwd === "string" && isAbsolute(header.payload.cwd) &&
+          await realpath(header.payload.cwd) === await realpath(cwd)));
     }
     return false;
   } finally { await file.close(); }

@@ -47,6 +47,14 @@ test("workbench only discovers the thread logged by this Codex launch and verifi
   assert.equal(await launch.discoverNativeSession(), undefined);
   await rollout(id, options.cwd);
   assert.equal(await launch.discoverNativeSession(), id);
+  const span = (key: string) => `INFO session_loop{thread_id=${key}}: started\n`;
+  await writeFile(join(log, "codex-tui.log"), span(other) + span(id) + span(id));
+  assert.equal(await launch.discoverNativeSession(), undefined);
+  const alias = join(options.cwd, "work-link");
+  await symlink(options.cwd, alias, "junction");
+  await rollout(other, dir);
+  await rollout(id, alias);
+  assert.equal(await launch.discoverNativeSession(), id);
   await launch.cleanup!();
   assert.equal(await readlink(link), original);
   await assert.rejects(lstat(log), { code: "ENOENT" });

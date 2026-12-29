@@ -83,13 +83,18 @@ async function launchThread(logDir: string, home: string, cwd: string) {
   if (!file) return;
   const { lines } = await file.stat().then(({ size }) => readJsonlWindow(file, size, 64 * 1024)).finally(() => file.close());
   // A concurrent CLI can create a rollout in the same directory. Only this launch's session span is evidence.
+  const seen = new Set<string>();
+  let match: string | undefined;
   for (const { text } of lines) {
     const id = /\b(?:INFO|DEBUG|WARN|ERROR|TRACE)\s+session_loop\{thread_id="?([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})"?(?:\s|\})/i.exec(text)?.[1];
-    if (!id) continue;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
     const path = await findCodexRolloutFile(home, id);
-    if (path && isPathWithin(join(home, "sessions"), path) && await hasThreadHeader(path, id, cwd).catch(() => false)) return id;
-    return;
+    if (!path || !isPathWithin(join(home, "sessions"), path) || !await hasThreadHeader(path, id, cwd).catch(() => false)) continue;
+    if (match) return;
+    match = id;
   }
+  return match;
 }
 
 export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions): Promise<HarnessTuiPreparedLaunch> {
