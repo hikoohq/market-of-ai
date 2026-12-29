@@ -32,13 +32,14 @@ export async function rolloutStartOffset(home: string, path: unknown) {
   return isRolloutPath(home, path) ? stat(path).then(s => s.size, () => 0) : 0;
 }
 
-async function hasThreadHeader(path: string, threadId: string) {
+export async function hasThreadHeader(path: string, threadId: string, cwd?: string) {
   const file = await open(path, "r");
   try {
     for await (const line of file.readLines({ autoClose: false })) {
       if (!line.trim()) continue;
       const header = JSON.parse(line);
-      return header?.type === "session_meta" && header.payload?.id === threadId;
+      return header?.type === "session_meta" && header.payload?.id === threadId &&
+        (!cwd || (typeof header.payload.cwd === "string" && isAbsolute(header.payload.cwd) && resolve(header.payload.cwd) === cwd));
     }
     return false;
   } finally { await file.close(); }

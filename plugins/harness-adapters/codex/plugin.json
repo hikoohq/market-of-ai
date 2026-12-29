@@ -42,6 +42,7 @@
         "adapter.auth.fingerprint",
         "adapter.session.fileSize",
         "adapter.tui.prepare",
+        "adapter.tui.discover",
         "adapter.tui.cleanup"
       ]
     }
