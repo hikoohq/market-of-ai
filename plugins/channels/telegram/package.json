@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/channel-telegram",
-  "version": "0.3.18",
+  "version": "0.3.19",
   "description": "Telegram 渠道 · Telegram Channel",
   "license": "Apache-2.0",
   "type": "module",
