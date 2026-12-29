@@ -458,8 +458,8 @@ test("group push mode gates sends and revocation preserves the group binding", a
   await until(() => f.inbound.some(row => row.externalMessageId === "om_group_input"));
   const requests = f.requests.length;
   for (const replyToExternalId of [undefined, "om_private_input", "om_group_without_mention", "om_unknown"]) {
-    assert.deepEqual(await f.call("channel.deliver", { externalChatId: group, text: "broadcast", replyToExternalId }),
-      { delivered: true, externalMessageIds: [] });
+    await assert.rejects(f.call("channel.deliver", { externalChatId: group, text: "broadcast", replyToExternalId }),
+      { code: "FAILED_PRECONDITION", details: { deliveryUncertain: false } });
   }
   assert.equal(f.requests.length, requests);
   await f.call("channel.deliver", { externalChatId: group, text: "reply", replyToExternalId: "om_group_input" });
@@ -471,6 +471,21 @@ test("group push mode gates sends and revocation preserves the group binding", a
   await f.call("channel.pairing.manage", { action: "revoke", senderId: sender });
   assert.deepEqual((await f.snapshot()).bindings, [groupBinding]);
   await assert.rejects(f.call("channel.deliver", { externalChatId: privateChat, text: "revoked" }), { code: "FAILED_PRECONDITION" });
+});
+
+test("W19-F10 re-saving the same credentials preserves group replies, changing the app invalidates them", async t => {
+  const f = await fixture(t);
+  await f.call("channel.bindings.upsert", { binding: groupBinding });
+  await f.call("channel.pairing.manage", { action: "addSender", senderId: sender });
+  f.emit(mentionGroup("pending", "task"));
+  await until(() => f.inbound.some(row => row.externalMessageId === "om_pending"));
+  const reply = () => f.call("channel.deliver", { externalChatId: group, text: "done", replyToExternalId: "om_pending" });
+  await f.call("channel.config.save", { secrets: { appSecret } });
+  assert.deepEqual(await reply(), { delivered: true, externalMessageIds: ["om_delivered"] });
+  assert.deepEqual(f.sentTo, [[replyPath("pending"), undefined]]);
+  await f.call("channel.config.save", { fields: { appId: "cli_other_application" } });
+  await assert.rejects(reply(), { code: "FAILED_PRECONDITION", details: { deliveryUncertain: false } });
+  assert.equal(f.sentTo.length, 1);
 });
 
 test("group posts and media use typed downloads, same-chat replies and permission fallback", async t => {
