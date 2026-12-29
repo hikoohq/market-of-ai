@@ -170,7 +170,6 @@ export function PluginDetailPanel({
       if (blockedMsg) {
         setConfirmRollback(null);
         setRollbackBlockedError(failure);
-        toast.push({ tone: "warn", text: blockedMsg });
       } else {
         toast.push({ tone: "error", text: errorText(failure) });
       }

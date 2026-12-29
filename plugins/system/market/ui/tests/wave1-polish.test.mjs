@@ -138,19 +138,19 @@ test("F21-10 formatPluginRollbackBlockedError explains BUSY blockedReasons and r
   const dirtyErr = { code: "BUSY", message: "blocked", details: { blockedReasons: ["dirty-view"] } };
   const zhDirty = formatPluginRollbackBlockedError(dirtyErr, "工作区", false);
   assert.ok(zhDirty);
-  assert.match(zhDirty, /未保存修改/);
+  assert.match(zhDirty, /未保存草稿/);
   assert.match(zhDirty, /保存或放弃/);
 
   const enDirty = formatPluginRollbackBlockedError(dirtyErr, "Workspace", true);
   assert.ok(enDirty);
-  assert.match(enDirty, /unsaved changes/i);
+  assert.match(enDirty, /unsaved edits/i);
   assert.match(enDirty, /Save or discard/i);
   assert.doesNotMatch(enDirty, /[\u4e00-\u9fff]/);
 
   // Boundary 1: multiple reasons include each reason and recovery guidance
   const multiErr = { code: "BUSY", details: { blockedReasons: ["dirty-view", "active-turn"] } };
   const zhMulti = formatPluginRollbackBlockedError(multiErr, "聊天", false);
-  assert.ok(zhMulti && /未保存修改/.test(zhMulti) && /对话回合/.test(zhMulti));
+  assert.ok(zhMulti && /未保存草稿/.test(zhMulti) && /对话回合/.test(zhMulti));
 
   // Boundary 2: non-BUSY error or missing blockedReasons falls back to null
   assert.equal(formatPluginRollbackBlockedError({ code: "NOT_FOUND", message: "missing" }, "工作区", false), null);
