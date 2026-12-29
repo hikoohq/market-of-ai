@@ -126,8 +126,12 @@ export class LarkService {
       if (next.enabled && secret !== null && (!next.appId || !(secret ?? this.appSecret))) {
         throw failedPrecondition("启用 Lark 渠道需要 App ID 与 Vault 中的 App Secret。");
       }
-      const rotate = endpointChanged(this.config, next) || secret !== undefined;
-      if (rotate || (this.config.enabled && (!next.enabled || this.state === "error"))) await this.stop(rotate);
+      const changedEndpoint = endpointChanged(this.config, next);
+      const rotate = changedEndpoint || secret !== undefined;
+      if (rotate || (this.config.enabled && (!next.enabled || this.state === "error"))) {
+        const keepReplies = !changedEndpoint && !!secret && secret === this.appSecret;
+        await this.stop(rotate, keepReplies);
+      }
       try {
         if (secret !== undefined) {
           await this.store.writeSecret(secret ?? undefined);
@@ -207,14 +211,15 @@ export class LarkService {
           throw failedPrecondition("Lark 会话不可发送，请检查渠道配置与会话绑定。");
         }
         const auth = this.requireCredentials(signal);
-        const skip = !skipRouteCheck && !privateChat && this.config.groupPushMode === "reply-only" && !matchedReply;
-        return { auth, skip };
+        if (!skipRouteCheck && !privateChat && this.config.groupPushMode === "reply-only" && !matchedReply) {
+          throw failedPrecondition("未找到当前 Lark 群内可回复的原消息，未发送回复。");
+        }
+        return auth;
       }).catch((error: unknown) => {
         const cause = isVortexError(error) ? error : failedPrecondition("Lark 发送前检查未通过。");
         throw new VortexError(cause.code, cause.message, { ...cause.details, deliveryUncertain: false });
       });
-      const { auth, skip } = await prepare();
-      if (skip) return { delivered: true as const, externalMessageIds: [] };
+      const auth = await prepare();
       return this.api.sendDelivery({ ...auth, signal }, { ...input, replyToExternalId: matchedReply }, async () => {
         await prepare();
       });
@@ -276,7 +281,7 @@ export class LarkService {
     }
   }
 
-  private async stop(resetAccount = false): Promise<void> {
+  private async stop(resetAccount = false, keepReplies = false): Promise<void> {
     this.activity.abort();
     this.activity = new AbortController();
     this.api.clearToken();
@@ -287,7 +292,7 @@ export class LarkService {
       this.botInfoRetryAt = 0;
       this.pairing = undefined;
       this.seenEvents.clear();
-      this.seenMessages.clear();
+      if (!keepReplies) this.seenMessages.clear();
     }
     this.setState("stopped");
     try {
