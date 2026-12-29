@@ -1,3 +1,4 @@
+import { installFakeDom } from "@hikoo-core/ai-weaver-ui/testing/dom";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -99,29 +100,12 @@ const {
 );
 
 function withViewportWidth(width, fn) {
-  const prevWindow = globalThis.window;
-  const prevDocument = globalThis.document;
+  const env = installFakeDom();
   try {
-    globalThis.window = {
-      innerWidth: width,
-      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-      addEventListener() {},
-      removeEventListener() {},
-      setTimeout,
-      clearTimeout,
-    };
-    globalThis.document = {
-      visibilityState: "visible",
-      documentElement: { dataset: {} },
-      addEventListener() {},
-      removeEventListener() {},
-    };
+    env.window.innerWidth = width;
     return fn();
   } finally {
-    if (prevWindow === undefined) delete globalThis.window;
-    else globalThis.window = prevWindow;
-    if (prevDocument === undefined) delete globalThis.document;
-    else globalThis.document = prevDocument;
+    env.restore();
   }
 }
 

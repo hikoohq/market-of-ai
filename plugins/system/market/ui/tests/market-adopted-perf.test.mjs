@@ -1,3 +1,4 @@
+import { withFakeDom } from "@hikoo-core/ai-weaver-ui/testing/dom";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -241,22 +242,9 @@ describe("Items 7 & 8: market-of-ai MarketHubApp single initial adopted load and
     mod.__reset();
     mod.__clearState();
 
-    const docListeners = new Map();
-    const prevDocument = globalThis.document;
-    const fakeDocument = {
-      hidden: false,
-      documentElement: { dataset: {} },
-      addEventListener(type, fn) {
-        if (!docListeners.has(type)) docListeners.set(type, new Set());
-        docListeners.get(type).add(fn);
-      },
-      removeEventListener(type, fn) {
-        docListeners.get(type)?.delete(fn);
-      },
-    };
-    globalThis.document = fakeDocument;
-
-    try {
+    await withFakeDom(async ({ document: fakeDocument }) => {
+      fakeDocument.hidden = false;
+      try {
       const calls = [];
       mod.__setBridge({
         invoke: async (method, params) => {
@@ -300,7 +288,7 @@ describe("Items 7 & 8: market-of-ai MarketHubApp single initial adopted load and
 
       // 4. Occluded window (document.hidden = true) + throne.reconnected => 0 while hidden, 1 on shell.visibility=true!
       fakeDocument.hidden = true;
-      for (const fn of docListeners.get("visibilitychange") ?? []) fn();
+      fakeDocument.dispatchEvent({ type: "visibilitychange" });
       mod.__emitEvent("throne.reconnected", {});
       await new Promise((r) => setTimeout(r, 0));
       assert.equal(calls.length, 0);
@@ -313,7 +301,7 @@ describe("Items 7 & 8: market-of-ai MarketHubApp single initial adopted load and
       // 5. Item 6: MARKET_CATALOG_REFRESHED_EVENT reloads immediately (refresh:false) when visible,
       //    and hibernates + coalesces into 1 reload(false) when hidden!
       fakeDocument.hidden = false;
-      for (const fn of docListeners.get("visibilitychange") ?? []) fn();
+      fakeDocument.dispatchEvent({ type: "visibilitychange" });
       mod.__emitEvent(mod.MARKET_CATALOG_REFRESHED_EVENT, { refreshedAt: "2026-12-25T10:00:00Z", itemCount: 42 });
       await new Promise((r) => setTimeout(r, 0));
       assert.equal(calls.length, 1);
@@ -333,8 +321,8 @@ describe("Items 7 & 8: market-of-ai MarketHubApp single initial adopted load and
     } finally {
       mod.__reset();
       mod.__clearState();
-      globalThis.document = prevDocument;
     }
+    });
   });
 
   it("Item 7: MarketHubApp initial browse triggers market.adopted.list exactly 1 time (2 -> 1) even when MarketBrowsePanel emits onCatalogLoaded", async () => {
@@ -342,22 +330,11 @@ describe("Items 7 & 8: market-of-ai MarketHubApp single initial adopted load and
     mod.__reset();
     mod.__clearState();
 
-    const prevWindow = globalThis.window;
-    const prevDocument = globalThis.document;
-    globalThis.window = {
-      location: { hash: "", pathname: "/", search: "" },
-      history: { replaceState() {} },
-      addEventListener() {},
-      removeEventListener() {},
-    };
-    globalThis.document = {
-      hidden: false,
-      documentElement: { dataset: {} },
-      addEventListener() {},
-      removeEventListener() {},
-    };
-
-    try {
+    await withFakeDom(async ({ window, document }) => {
+      window.location = { hash: "", pathname: "/", search: "" };
+      window.history = { replaceState() {} };
+      document.hidden = false;
+      try {
       const calls = [];
       mod.__setBridge({
         invoke: async (method, params) => {
@@ -392,8 +369,7 @@ describe("Items 7 & 8: market-of-ai MarketHubApp single initial adopted load and
     } finally {
       mod.__reset();
       mod.__clearState();
-      globalThis.window = prevWindow;
-      globalThis.document = prevDocument;
     }
+    });
   });
 });
