@@ -253,6 +253,32 @@ test("README-only packages fail and signed adapter and channel archives pass", t
   plugin("channels", "channel", "capability", "channel.provider");
 });
 
+test("official channel staging validates the seven standalone releases", t => {
+  const { root } = fixture(t);
+  const slugs = ["dingtalk", "discord", "line", "slack", "telegram", "wecom", "whatsapp"];
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const pub = path.join(root, "pub.pem");
+  fs.writeFileSync(pub, publicKey.export({ format: "pem", type: "spki" }));
+  fs.mkdirSync(path.join(root, "dist"));
+  fs.writeFileSync(path.join(root, "dist/index.js"), "export default {};");
+  for (const slug of slugs) {
+    const plugin = new URL("../plugins/channels/" + slug + "/plugin.json", import.meta.url);
+    fs.copyFileSync(plugin, path.join(root, "plugin.json"));
+    const { id: pluginId, version } = JSON.parse(fs.readFileSync(plugin));
+    const name = pluginId + "-" + version + "-any", archive = path.join(root, name, name + ".tar.gz");
+    fs.mkdirSync(path.dirname(archive));
+    execFileSync("tar", ["-czf", archive, "-C", root, "plugin.json", "dist/index.js"]);
+    const statement = { pluginId, version, target: "any", sha256: sha256(fs.readFileSync(archive)) };
+    json(archive + ".signature.json", { ...statement, signature: sign(null, Buffer.from(JSON.stringify(statement)), privateKey).toString("base64") });
+  }
+  const stage = () => execFileSync(process.execPath, [fileURLToPath(new URL("./official-channels.mjs", import.meta.url)),
+    "--plugins", root, "--pub", pub, "--out", root], { stdio: "pipe" });
+  stage();
+  assert.deepEqual(fs.readdirSync(path.join(root, "channels")).sort(), slugs);
+  fs.writeFileSync(pub, generateKeyPairSync("ed25519").publicKey.export({ format: "pem", type: "spki" }));
+  assert.throws(stage, /Ed25519 签名无效/);
+});
+
 test("template purpose counts trimmed Unicode code points and matches the native text", t => {
   const f = fixture(t);
   const check = (summary, description, failure) => {

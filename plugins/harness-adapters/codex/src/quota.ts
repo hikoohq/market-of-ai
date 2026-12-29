@@ -1,9 +1,9 @@
 import { constants, type Stats } from "node:fs";
 import { lstat, open, readdir, realpath, stat, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { canUsePaidQuotaFallback, classifyQuotaState, primaryQuotaWindowKey, UNOBSERVED_QUOTA_AT, type HarnessLaunchPlan, type HarnessQuotaUpdate,
+import { canUsePaidQuotaFallback, classifyQuotaState, needsSubscriptionRecheck, primaryQuotaWindowKey, UNOBSERVED_QUOTA_AT, type HarnessLaunchPlan, type HarnessQuotaUpdate,
   type HarnessReadQuotaOptions, type QuotaWindow } from "@hikoo-core/ai-law-contracts";
-import { isExecutableFile, stopOwned } from "@hikoo-core/ai-tide-core";
+import { isExecutableFile, stopOwned, type JsonRpcPeer } from "@hikoo-core/ai-tide-core";
 import { checkNativeSessionId } from "@hikoo-core/ai-tide-core/adapter";
 import { asRecord, asString, spawnCodexAppServer } from "./app-server.js";
 import { codexAuthFingerprint } from "./auth-fingerprint.js";
@@ -248,18 +248,33 @@ function isAbsolutePath(path: unknown): path is string {
   return typeof path === "string" && isAbsolute(path);
 }
 
-async function readAppServerQuota(launch: HarnessLaunchPlan, timeoutMs: number): Promise<HarnessQuotaUpdate | null> {
+type CodexAuth = Awaited<ReturnType<typeof codexAuthFingerprint>>;
+const lastSubscriptionCheck = new Map<string, number>();
+
+export async function readCodexOnlineQuota(peer: JsonRpcPeer, auth: CodexAuth, manual: boolean, deadline: number) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return null;
+  const quota = await peer.call("account/rateLimits/read", {}, remaining).then(
+    raw => parseCodexRateLimits(raw, undefined, "adapter-query"), quotaReadRejection,
+  );
+  const now = Date.now();
+  if (quota?.source === "adapter-query" && !quota.errorKind && auth && needsSubscriptionRecheck(auth.subscription?.subscriptionExpiresAt, now)
+      && now < deadline && (manual || now - (lastSubscriptionCheck.get(auth.fingerprint) ?? -Infinity) >= 20 * 60_000)) {
+    lastSubscriptionCheck.set(auth.fingerprint, now);
+    try { await peer.call("account/read", { refreshToken: true }, deadline - now); }
+    catch { return { ...quota, ...auth.subscription }; }
+  }
+  return quota;
+}
+
+async function readAppServerQuota(launch: HarnessLaunchPlan, timeoutMs: number, auth: CodexAuth, manual: boolean): Promise<HarnessQuotaUpdate | null> {
   if (timeoutMs <= 0) return null;
   const deadline = Date.now() + timeoutMs;
   const connection = await spawnCodexAppServer({ launch, configuredMcpServers: new Set(), timeoutMs }).catch(() => null);
   if (!connection) return null;
   const { child, peer } = connection;
   try {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return null;
-    return await peer.call("account/rateLimits/read", {}, remaining).then(
-      raw => parseCodexRateLimits(raw, undefined, "adapter-query"), quotaReadRejection,
-    );
+    return await readCodexOnlineQuota(peer, auth, manual, deadline);
   } catch {
     return null;
   } finally {
@@ -319,7 +334,7 @@ export async function readCodexOfflineQuota(
     const profile = resolve(defaultDir);
     if (await isExecutableFile(command) && await isDirectory(profile)) {
       const canonicalProfile = await realpath(profile).catch(() => profile);
-      const key = JSON.stringify([canonicalProfile, options.generation ?? 0]);
+      const key = JSON.stringify([canonicalProfile, options.generation ?? 0, auth?.fingerprint]);
       let query = onlineQuotaReads.get(key);
       if (!query) {
         query = (async () => {
@@ -338,7 +353,7 @@ export async function readCodexOfflineQuota(
               "-c", "log_dir=" + JSON.stringify(join(profile, "log")));
           }
 
-          return readAppServerQuota({ command, args, cwd, env }, internal?.timeoutMs ?? 10_000);
+          return readAppServerQuota({ command, args, cwd, env }, internal?.timeoutMs ?? 10_000, auth, manual === true);
         })().finally(() => { onlineQuotaReads.delete(key); });
         onlineQuotaReads.set(key, query);
       }

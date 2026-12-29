@@ -40,7 +40,7 @@ import {
 } from "./app-server.js";
 import { queueCodexMessage, readQueuedTurn } from "./desktop-queue.js";
 import { handleTurnNotification, type PendingTurn } from "./turn-events.js";
-import { parseCodexRateLimits, quotaReadRejection, readCodexOfflineQuota } from "./quota.js";
+import { parseCodexRateLimits, readCodexOnlineQuota, readCodexOfflineQuota } from "./quota.js";
 import { codexAuthFingerprint, readCodexAccountFingerprint } from "./auth-fingerprint.js";
 import { discoverCodexCommandSkills, discoverCodexPrompts, expandCodexPrompt, fingerprintCodexSkillInputs,
   SKILLS_LIST_TIMEOUT_MS, type CodexCommandSkill } from "./native-commands.js";
@@ -467,22 +467,16 @@ export class CodexAppServerSession implements HarnessSession {
     };
   }
 
-  async readQuota(): Promise<HarnessQuotaUpdate | null> {
+  async readQuota(options?: { manual?: boolean }): Promise<HarnessQuotaUpdate | null> {
     const conn = this.conn;
     if (this.closed || this.isGateway || !conn || conn.peer.isClosed || conn.child.exitCode !== null) return null;
-    if (!await this.matchesConnAccount(conn)) return null;
-    const quota = await conn.peer.call("account/rateLimits/read", {}).then(
-      raw => parseCodexRateLimits(raw, undefined, "adapter-query"), quotaReadRejection,
-    );
+    const auth = await codexAuthFingerprint(codexHistoryHome({ env: this.launch.env }));
+    if (this.closed || this.conn !== conn || (auth?.fingerprint ?? null) !== conn.accountFingerprint) return null;
+    const quota = await readCodexOnlineQuota(conn.peer, auth, options?.manual === true, Date.now() + (this.timeoutMs ?? 30_000));
     const tagged = quota && await this.tagConnQuota(conn, quota);
     if (!tagged || conn.peer.isClosed || conn.child.exitCode !== null) return null;
     this.emitQuota(tagged);
     return tagged;
-  }
-
-  private async matchesConnAccount(conn: AppServerConn): Promise<boolean> {
-    const live = await readCodexAccountFingerprint({ environment: { env: this.launch.env } });
-    return !this.closed && this.conn === conn && live === conn.accountFingerprint;
   }
 
   private async tagConnQuota(conn: AppServerConn, quota: HarnessQuotaUpdate): Promise<HarnessQuotaUpdate | null> {
