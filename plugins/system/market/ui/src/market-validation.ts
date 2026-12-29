@@ -153,3 +153,98 @@ export function resolvePublicationAutoSelectParams(
   }
   return null;
 }
+
+const ROLLBACK_BLOCK_REASON_ZH: Readonly<Record<string, string>> = {
+  "dirty-view": "页面存在未保存修改",
+  "modal-open": "有打开的弹窗或抽屉",
+  "active-turn": "有进行中的对话回合",
+  "opening-session": "会话正在启动",
+  "active-session": "存在活跃会话",
+  "active-terminal": "有运行中的终端任务",
+  "in-flight-rpc": "有进行中的操作请求",
+  "gateway-busy": "网关有在途请求或活跃租约",
+  "page-turn": "正在切换页面",
+  switching: "插件正在切换版本",
+};
+
+const ROLLBACK_BLOCK_REASON_EN: Readonly<Record<string, string>> = {
+  "dirty-view": "unsaved changes in an open editor",
+  "modal-open": "an open dialog or drawer",
+  "active-turn": "an active conversation turn",
+  "opening-session": "a session is starting",
+  "active-session": "an active session",
+  "active-terminal": "a running terminal task",
+  "in-flight-rpc": "an in-flight operation",
+  "gateway-busy": "active gateway requests or leases",
+  "page-turn": "a page transition in progress",
+  switching: "a plugin version switch in progress",
+};
+
+function readRollbackBlockedReasons(failure: unknown): string[] {
+  if (!failure || typeof failure !== "object") return [];
+  const rec = failure as {
+    code?: unknown;
+    details?: { blockedReasons?: unknown };
+    cause?: { code?: unknown; details?: { blockedReasons?: unknown } };
+  };
+  const code = typeof rec.code === "string" ? rec.code : typeof rec.cause?.code === "string" ? rec.cause.code : "";
+  const rawReasons = rec.details?.blockedReasons ?? rec.cause?.details?.blockedReasons;
+  if (code !== "BUSY" || !Array.isArray(rawReasons)) return [];
+  const unique: string[] = [];
+  for (const entry of rawReasons) {
+    if (typeof entry === "string" && entry.trim() && !unique.includes(entry.trim())) {
+      unique.push(entry.trim());
+    }
+  }
+  return unique;
+}
+
+/**
+ * Formats a `BUSY` rollback rejection carrying `details.blockedReasons` into clear bilingual
+ * guidance explaining why rollback was blocked and how the user can unblock and retry it.
+ * Returns `null` for non-blocked errors so callers can fall back to standard error formatting.
+ */
+export function formatPluginRollbackBlockedError(
+  failure: unknown,
+  pluginName: string,
+  en: boolean,
+): string | null {
+  const reasons = readRollbackBlockedReasons(failure);
+  if (reasons.length === 0) return null;
+  const table = en ? ROLLBACK_BLOCK_REASON_EN : ROLLBACK_BLOCK_REASON_ZH;
+  const labels: string[] = [];
+  for (const reason of reasons) {
+    const label = table[reason] ?? (en ? "active plugin work" : "当前处于忙碌状态");
+    if (!labels.includes(label)) labels.push(label);
+  }
+  const summary = labels.join(en ? ", " : "、");
+  const hasDirty = reasons.includes("dirty-view");
+  const hasModal = reasons.includes("modal-open");
+  const hasOther = reasons.some((r) => r !== "dirty-view" && r !== "modal-open");
+
+  if (en) {
+    const recovery =
+      hasDirty && (hasModal || hasOther)
+        ? "Save or discard unsaved edits (including any standalone window), close open dialogs, and wait for active tasks to finish, then try again."
+        : hasDirty
+          ? "Save or discard your unsaved edits (including any standalone window), then try again."
+          : hasModal && hasOther
+            ? "Close open dialogs or drawers and wait for active tasks to finish, then try again."
+            : hasModal
+              ? "Close open dialogs or drawers in that plugin, then try again."
+              : "Wait for the current task to finish, then try again.";
+    return `Cannot roll back “${pluginName}” yet: ${summary}. ${recovery}`;
+  }
+
+  const recovery =
+    hasDirty && (hasModal || hasOther)
+      ? "请先保存或放弃相关页面（含独立窗口）中的未保存修改、关闭已打开弹窗，并待其余活动结束后再重试。"
+      : hasDirty
+        ? "请先保存或放弃相关页面（含独立窗口）中的未保存修改后再重试。"
+        : hasModal && hasOther
+          ? "请先关闭该插件内已打开的弹窗或抽屉，并待当前任务结束后再重试。"
+          : hasModal
+            ? "请先关闭该插件内已打开的弹窗或抽屉后再重试。"
+            : "请待当前活动结束后再重试。";
+  return `暂无法回滚「${pluginName}」：${summary}。${recovery}`;
+}
