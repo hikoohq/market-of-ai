@@ -153,3 +153,33 @@ export function resolvePublicationAutoSelectParams(
   }
   return null;
 }
+
+const ROLLBACK_BLOCK_REASONS: Readonly<Record<string, readonly [zh: string, en: string]>> = {
+  "dirty-view": ["页面存在未保存草稿", "unsaved edits in an open view"],
+  "modal-open": ["有打开的弹窗或抽屉", "an open dialog or drawer"],
+  "active-turn": ["有进行中的对话回合", "an active conversation turn"],
+  "opening-session": ["会话正在启动", "a session is starting"],
+  "active-session": ["存在活跃会话", "an active session"],
+  "active-terminal": ["有运行中的终端任务", "a running terminal task"],
+  "in-flight-rpc": ["有进行中的插件调用", "an in-flight plugin request"],
+  "gateway-busy": ["网关有在途请求或活跃租约", "active gateway requests or leases"],
+  "page-turn": ["正在切换页面", "a page transition in progress"],
+  switching: ["插件正在切换中", "a plugin switch in progress"],
+};
+
+/** Format BUSY rollback rejections with `details.blockedReasons` into clear bilingual guidance, or `null` otherwise. */
+export function formatPluginRollbackBlockedError(failure: unknown, pluginName: string, en: boolean): string | null {
+  const rec = failure && typeof failure === "object"
+    ? (failure as { code?: unknown; details?: { blockedReasons?: unknown }; cause?: { code?: unknown; details?: { blockedReasons?: unknown } } })
+    : null;
+  const code = typeof rec?.code === "string" ? rec.code : typeof rec?.cause?.code === "string" ? rec.cause.code : "";
+  const raw = rec?.details?.blockedReasons ?? rec?.cause?.details?.blockedReasons;
+  if (code !== "BUSY" || !Array.isArray(raw)) return null;
+  const reasons = [...new Set(raw.filter((r): r is string => typeof r === "string" && r.trim().length > 0).map((r) => r.trim()))];
+  if (reasons.length === 0) return null;
+  const summary = [...new Set(reasons.map((r) => ROLLBACK_BLOCK_REASONS[r]?.[en ? 1 : 0] ?? (en ? "active plugin work" : "当前处于忙碌状态")))].join(en ? ", " : "、");
+  const dirty = reasons.includes("dirty-view");
+  return en
+    ? `Cannot roll back “${pluginName}” yet: ${summary}. ${dirty ? "Save or discard unsaved changes (including any standalone window) and try again." : "Finish or close the active work and try again."}`
+    : `暂无法回滚「${pluginName}」：${summary}。${dirty ? "请先保存或放弃相关页面（含独立窗口）中的未保存草稿后再重试。" : "请待当前活动或弹窗结束后再重试。"}`;
+}

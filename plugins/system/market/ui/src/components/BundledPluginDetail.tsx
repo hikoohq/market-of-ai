@@ -7,7 +7,7 @@ import {
   useUiLocale,
 } from "@hikoo-core/ai-weaver-ui/react";
 import { errorText } from "../identity-model.js";
-import { formatPluginTargetLabel } from "../market-validation.js";
+import { formatPluginRollbackBlockedError, formatPluginTargetLabel } from "../market-validation.js";
 import {
   classifyInventoryPlugin,
   fineTypeLabel,
@@ -66,11 +66,17 @@ export function PluginDetailPanel({
   const [workingAction, setWorkingAction] = useState<string | null>(null);
   const [confirmUninstall, setConfirmUninstall] = useState(false);
   const [confirmRollback, setConfirmRollback] = useState<PluginInstalledRelease | null>(null);
+  const [rollbackBlockedError, setRollbackBlockedError] = useState<unknown>(null);
 
   useEffect(() => {
     setConfirmUninstall(false);
     setConfirmRollback(null);
+    setRollbackBlockedError(null);
   }, [plugin.id, plugin.source]);
+
+  const rollbackBlockedNotice = rollbackBlockedError
+    ? formatPluginRollbackBlockedError(rollbackBlockedError, plugin.name, en)
+    : null;
 
   const fineType = classifyInventoryPlugin(plugin);
   const protectedCore = isProtectedMarketPlugin(plugin.id);
@@ -141,9 +147,12 @@ export function PluginDetailPanel({
   }
 
   async function handleRollback(release: PluginInstalledRelease) {
-    if (!mutable) return;
-    await runAction("rollback", async () => {
-      await bridge!.invoke("throne.plugins.rollback", {
+    if (!mutable || !bridge || disabledAll) return;
+    setRollbackBlockedError(null);
+    setWorkingAction("rollback");
+    onBusy(true);
+    try {
+      await bridge.invoke("throne.plugins.rollback", {
         id: plugin.id,
         version: release.version,
         target: release.target,
@@ -156,7 +165,18 @@ export function PluginDetailPanel({
           : `已将「${plugin.name}」回滚至 v${release.version}。`,
       });
       await onChanged();
-    });
+    } catch (failure) {
+      const blockedMsg = formatPluginRollbackBlockedError(failure, plugin.name, en);
+      if (blockedMsg) {
+        setConfirmRollback(null);
+        setRollbackBlockedError(failure);
+      } else {
+        toast.push({ tone: "error", text: errorText(failure) });
+      }
+    } finally {
+      setWorkingAction(null);
+      onBusy(false);
+    }
   }
 
   async function handleOpenStandalone() {
@@ -398,6 +418,11 @@ export function PluginDetailPanel({
       {managementAvailable && mutable && rollbackCandidates.length > 0 && (
         <section className="market-plugin-versions" aria-label={en ? "Version history & rollback" : "版本历史与回滚"}>
           <h3>{en ? "Installed versions & rollback" : "版本历史与回滚"}</h3>
+          {rollbackBlockedNotice && (
+            <div className="market-issue" role="alert" data-rollback-blocked="true">
+              {rollbackBlockedNotice}
+            </div>
+          )}
           <ul className="market-plugin-version-list">
             {plugin.versions.map((rel) => {
               const isConfirmingHere =

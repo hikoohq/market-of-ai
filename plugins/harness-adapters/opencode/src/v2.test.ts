@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import type { HarnessLoginStatus } from "@hikoo-core/ai-law-contracts";
 import { OpenCodeAdapter } from "./index.js";
 import { exportOpenCodeV2Turn } from "./v2/history.js";
 import { readOpenCodeTurnEvidence } from "./v2/turn-evidence.js";
@@ -32,6 +33,43 @@ test("OpenCode routes the previous v1 and supported v2 installations to their na
       const auth = await adapter.authStart({ installation: { ...installation, version: null }, environment: { dataDir: join(root, "data") } });
       assert.deepEqual(auth.terminalArgs, ["auth", "login", "--standalone"]);
     }
+  }
+});
+
+test("isolated v1 and v2 login fingerprints reflect replaced credentials", async t => {
+  const root = await temporaryRoot(t), adapter = new OpenCodeAdapter(), dataDir = join(root, "data");
+  await mkdir(join(dataDir, "opencode"), { recursive: true });
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(join(dataDir, "opencode", "opencode.db"));
+  t.after(() => db.close());
+  db.exec("CREATE TABLE credentials (revision INTEGER); INSERT INTO credentials VALUES (1)");
+  for (const version of ["1.19.5", "2.4.2"]) {
+    const entryPath = join(root, version);
+    await writeFile(entryPath, `#!/bin/sh
+case "$2" in
+  export) cat "$XDG_DATA_HOME/credentials" ;;
+  list) echo '${version.startsWith("1.") ? "1 credential" : '[{"connections":[{"type":"credential"}]}]'}' ;;
+  *) echo 'opencode v${version}' ;;
+esac\n`, { mode: 0o755 });
+    const installation = await adapter.probe(entryPath);
+    const write = async (key: string) => {
+      await writeFile(join(dataDir, "opencode", "auth.json"), JSON.stringify({ fixture: { type: "api", key } }));
+      await writeFile(join(dataDir, "credentials"), JSON.stringify([{ id: "same", integrationID: "fixture", active: true, key }]));
+    };
+    const fingerprint = async () => {
+      const status: HarnessLoginStatus = await adapter.loginStatus({ installation, environment: { dataDir } });
+      assert.match(status.accountFingerprint ?? "", /^[a-f0-9]{16}$/);
+      return status.accountFingerprint;
+    };
+    await write("old");
+    const before = await fingerprint();
+    assert.equal(await fingerprint(), before);
+    await write("new");
+    const after = await fingerprint();
+    assert.notEqual(after, before);
+    if (version.startsWith("1.")) await write("new");
+    else db.exec("UPDATE credentials SET revision = 2");
+    assert.notEqual(await fingerprint(), after);
   }
 });
 
