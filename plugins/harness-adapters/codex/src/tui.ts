@@ -1,8 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { notSupported, type HarnessMcpServer, type HarnessSessionOptions, type HarnessTuiPrepareOptions,
   type HarnessTuiPreparedLaunch } from "@hikoo-core/ai-law-contracts";
-import { prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
+import { isPathWithin, readJsonlWindow } from "@hikoo-core/ai-tide-core";
+import { composeTuiCleanups, createTuiTempDir, prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
+import { findCodexRolloutFile } from "./history.js";
+import { hasThreadHeader } from "./turn-models.js";
 import { appendCodexContextWindowArgs } from "./launch.js";
 import { mountCodexSkills } from "./skills-mount.js";
 
@@ -75,6 +78,25 @@ async function configureCodexMcp(args: string[], codexHome: string, options: Har
   if (injected.size) put("shell_environment_policy.exclude", [...injected]);
 }
 
+async function launchThread(logDir: string, home: string, cwd: string) {
+  const file = await open(join(logDir, "codex-tui.log"), "r").catch(missing);
+  if (!file) return;
+  const { lines } = await file.stat().then(({ size }) => readJsonlWindow(file, size, 64 * 1024)).finally(() => file.close());
+  // A concurrent CLI can create a rollout in the same directory. Only this launch's session span is evidence.
+  const seen = new Set<string>();
+  let match: string | undefined;
+  for (const { text } of lines) {
+    const id = /\b(?:INFO|DEBUG|WARN|ERROR|TRACE)\s+session_loop\{thread_id="?([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})"?(?:\s|\})/i.exec(text)?.[1];
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const path = await findCodexRolloutFile(home, id);
+    if (!path || !isPathWithin(join(home, "sessions"), path) || !await hasThreadHeader(path, id, cwd).catch(() => false)) continue;
+    if (match) return;
+    match = id;
+  }
+  return match;
+}
+
 export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions): Promise<HarnessTuiPreparedLaunch> {
   const { options, outerWriteBoundary } = prepareOptions;
   const spec = options.environment;
@@ -107,6 +129,19 @@ export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions)
   await configureCodexMcp(args, codexHome, options, env);
   for (const dir of new Set(options.extraDirs?.map(path => resolve(cwd, path)))) args.push("--add-dir", dir);
 
+  const log = prepareOptions.discoverNativeSession && !nativeSessionId && options.action === "new"
+    ? await createTuiTempDir(prepareOptions.sandboxTempRoot) : undefined;
+  if (log) {
+    args.push("-c", "log_dir=" + JSON.stringify(log.dir));
+    prepared.discoverNativeSession = () => launchThread(log.dir, codexHome, cwd);
+    prepared.cleanup = log.cleanup;
+  }
   if (!options.skills?.length) return prepared;
-  return { ...prepared, cleanup: (await mountCodexSkills(codexHome, options.skills)).cleanup };
+  try {
+    const { cleanup } = await mountCodexSkills(codexHome, options.skills);
+    return { ...prepared, cleanup: log ? composeTuiCleanups([log.cleanup, cleanup]) : cleanup };
+  } catch (error) {
+    await log?.cleanup();
+    throw error;
+  }
 }

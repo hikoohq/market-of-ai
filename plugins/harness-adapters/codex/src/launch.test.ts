@@ -29,6 +29,37 @@ read(msg => {
   return { options, link, native, original, skill };
 }
 
+test("workbench only discovers the thread logged by this Codex launch and verified by its rollout", async t => {
+  const { options, link, original } = await ordinaryProfile(t), adapter = new CodexAdapter();
+  const launch = await adapter.prepareTuiLaunch({ options, discoverNativeSession: true });
+  t.after(() => launch.cleanup?.());
+  assert.ok(launch.discoverNativeSession);
+  const log = JSON.parse(launch.args.find(arg => arg.startsWith("log_dir="))!.slice(8));
+  const dir = join(options.environment.env.CODEX_HOME, "sessions");
+  await mkdir(dir);
+  const id = "0191177c-0901-7c66-a166-1d0573e9c317", other = id.slice(0, -1) + "8";
+  const rollout = (id: string, cwd: string) => writeFile(join(dir, "rollout-test-" + id + ".jsonl"),
+    JSON.stringify({ type: "session_meta", payload: { id, cwd } }) + "\n");
+  await rollout(other, options.cwd);
+  assert.equal(await launch.discoverNativeSession(), undefined);
+  await writeFile(join(log, "codex-tui.log"), `INFO session_loop{thread_id=${id}}: codex_core::codex: started\n`);
+  await rollout(id, dir);
+  assert.equal(await launch.discoverNativeSession(), undefined);
+  await rollout(id, options.cwd);
+  assert.equal(await launch.discoverNativeSession(), id);
+  const span = (key: string) => `INFO session_loop{thread_id=${key}}: started\n`;
+  await writeFile(join(log, "codex-tui.log"), span(other) + span(id) + span(id));
+  assert.equal(await launch.discoverNativeSession(), undefined);
+  const alias = join(options.cwd, "work-link");
+  await symlink(options.cwd, alias, "junction");
+  await rollout(other, dir);
+  await rollout(id, alias);
+  assert.equal(await launch.discoverNativeSession(), id);
+  await launch.cleanup!();
+  assert.equal(await readlink(link), original);
+  await assert.rejects(lstat(log), { code: "ENOENT" });
+});
+
 test("M-30 ordinary session restores the exact relative skill link on close and startup failure", async t => {
   const { options, link, original, skill } = await ordinaryProfile(t);
   const adapter = new CodexAdapter();

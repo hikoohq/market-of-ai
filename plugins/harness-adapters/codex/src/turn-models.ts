@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { isPathWithin } from "@hikoo-core/ai-tide-core";
@@ -32,13 +32,15 @@ export async function rolloutStartOffset(home: string, path: unknown) {
   return isRolloutPath(home, path) ? stat(path).then(s => s.size, () => 0) : 0;
 }
 
-async function hasThreadHeader(path: string, threadId: string) {
+export async function hasThreadHeader(path: string, threadId: string, cwd?: string) {
   const file = await open(path, "r");
   try {
     for await (const line of file.readLines({ autoClose: false })) {
       if (!line.trim()) continue;
       const header = JSON.parse(line);
-      return header?.type === "session_meta" && header.payload?.id === threadId;
+      return header?.type === "session_meta" && header.payload?.id === threadId &&
+        (!cwd || (typeof header.payload.cwd === "string" && isAbsolute(header.payload.cwd) &&
+          await realpath(header.payload.cwd) === await realpath(cwd)));
     }
     return false;
   } finally { await file.close(); }
