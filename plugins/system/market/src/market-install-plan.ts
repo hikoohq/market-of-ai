@@ -540,7 +540,7 @@ export class MarketInstallPlan {
         this.issue(pkg, 'HARNESS_ACCOUNT_NOT_READY', '所选账号当前无法用于此引擎。', 'accountId');
     }
     this.checkTools(pkg, document, caps);
-    const bindings = { harness: harness.id, gateway: gatewayId, accountId };
+    const bindings = { harness: harness.id, gateway: gatewayId, accountId, ...(supply?.mode === 'native' && { native: true as const }) };
     return { bindings, targetId: harness.targetId, protocols, requireReady, route, effectiveModel };
   }
 
@@ -1053,9 +1053,13 @@ export class MarketInstallPlan {
       targetVersion: pkg.version, status: merge.status, fields: merge.fields.map(previewField), usedBySeats: this.seats.get(pkg.id) };
     this.upgrades.push(item);
     const choices = this.options.choices?.[pkg.id] ?? {};
+    let pendingChoice = false;
     const provisional = Object.fromEntries(merge.fields.flatMap(field => {
       const choice = Object.hasOwn(choices, field.id) ? choices[field.id] : undefined;
-      if (!choice && !field.defaultChoice) this.issue(pkg, 'MARKET_CHOICE_REQUIRED', '请选择保留本机或采纳上游。', field.path);
+      if (!choice && !field.defaultChoice) {
+        pendingChoice = true;
+        this.issue(pkg, 'MARKET_CHOICE_REQUIRED', '请选择保留本机或采纳上游。', field.path);
+      }
       return choice || !field.defaultChoice ? [[field.id, choice ?? 'keep-local']] : [];
     }));
     const candidate = merge.apply(provisional);
@@ -1123,11 +1127,11 @@ export class MarketInstallPlan {
     }
     if (!changed && !baseReceipt?.pendingCommit && sameRelease(baseReceipt?.base, pkg) && equal(omitted, oldOmitted) &&
         (!primary || bindings[primary] === oldBindings[primary])) {
-      item.status = 'up-to-date';
+      if (!pendingChoice) item.status = 'up-to-date';
       this.step(pkg, ref, 'reuse', baseReceipt?.base.version);
       return;
     }
-    if (!documentChanged && baseReceipt) item.status = 'fast-forward';
+    if (!pendingChoice && !documentChanged && baseReceipt) item.status = 'fast-forward';
     if (changed && type === 'mcp' && pkg.source === 'community') {
       const { transport, command, url } = pkg.mcpSource ?? {};
       const details = [transport, command ?? url, pkg.ownerGithub && '@' + pkg.ownerGithub].filter(Boolean).join(' · ');

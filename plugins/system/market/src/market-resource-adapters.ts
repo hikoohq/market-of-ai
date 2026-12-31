@@ -30,7 +30,7 @@ export interface MarketResourceExportResult {
 export interface MarketResourceApplyResult { revision: string; warning?: string; secretKeys?: string[] }
 export type ResourceApplyOptions = {
   confirmedCombinationIds?: string[];
-  initialBindings?: { harness: string; gateway?: string; accountId?: string };
+  initialBindings?: { harness: string; gateway?: string; accountId?: string; native?: true };
   marketRecommendations?: IdentityMarketRecommendations;
   initialMemberHarnesses?: Record<string, string>;
   recommendedMemberHarnesses?: Record<string, string>;

@@ -677,6 +677,12 @@ async function seatFixture(t: TestContext, type: 'group' | 'secretary') {
 
 test('a group offers every ready identity and route, validates per-model effort and keeps the selected copy through upgrades', async t => {
   const { installer, first, next, lead, deputy, observer, spare, added, modelChecks, read, skill } = await seatFixture(t, 'group');
+  const native = await seatFixture(t, 'group');
+  const direct = { ...pin(native.first), options: { identityBindings: { [native.lead.id]: { mode: 'new-bind', harnessId: 'claude-local',
+    supply: { mode: 'native' }, modelChoice: { mode: 'explicit', model: 'replacement' } } } } } satisfies MarketPreviewRequest;
+  assert.ok((await native.installer.install({ ...direct, previewId: (await native.installer.preview(direct)).previewId })).ok);
+  // The fixture owner echoes the initial bindings supplied to Path.
+  assert.partialDeepStrictEqual(await native.read('identities/review-lead.json'), { native: true, model: 'replacement' });
   const originalLocal = await read('identities/frugal.json');
   const initial = await installer.preview(pin(first));
   const plan = initial.seatIdentityPlan!;
@@ -824,7 +830,7 @@ test('old secretary templates retain unlocked backups but cannot promote one by 
 });
 
 test('W18-D4-02 an explicit secretary rebind resolves to one preview, file and receipt identity', async t => {
-  for (const choice of ['use-upstream', 'keep-local'] as const) {
+  for (const [choice, sameVersion] of [['use-upstream', false], ['keep-local', true], ['use-upstream', true]] as const) {
     const { home, installer, first, next, lead, deputy, observer, spare, added, read } = await seatFixture(t, 'secretary');
     const omit = { mode: 'omit' } as const;
     const seed = { ...pin(first), options: { identityBindings: { [lead.id]: { mode: 'use-existing' as const, localId: 'mixed' },
@@ -833,9 +839,10 @@ test('W18-D4-02 an explicit secretary rebind resolves to one preview, file and r
     const path = 'secretaries/review-team.json', original = await read(path);
     await writeFile(join(home, path), JSON.stringify({ ...original, identity: 'frugal' }));
     const identityBindings = { [added.id]: omit, [lead.id]: { mode: 'use-existing' as const, localId: original.identity } };
-    const request = { ...pin(choice === 'keep-local' ? first : next), options: { identityBindings } };
+    const request = { ...pin(sameVersion ? first : next), options: { identityBindings } };
     const pending = await installer.preview(request);
     assert.ok(!pending.ready && pending.issues.some(issue => issue.code === 'MARKET_CHOICE_REQUIRED'));
+    assert.equal(pending.upgrades!.find(row => row.packageId === next.id)!.status, 'conflicts');
     assert.partialDeepStrictEqual(pending.upgrades!.find(row => row.packageId === next.id)!.fields.find(row => row.id === 'identity')!,
       { kind: 'conflict', defaultChoice: null, local: 'frugal', upstream: original.identity });
     const confirmed = { ...request, options: { identityBindings, choices: { [next.id]: { identity: choice } } } };
