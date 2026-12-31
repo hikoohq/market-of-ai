@@ -3,10 +3,10 @@
   "id": "group-templates/hikoo-light-quickfix",
   "type": "group_template",
   "market_group": "people",
-  "name": "Hikoo-轻量快修组（3席）",
-  "version": "2.0.3",
+  "name": "Hikoo-轻量快修组（2席）",
+  "version": "3.0.0",
   "owner_github": "official",
-  "summary": "适用于接口契约稳定的小型全栈改动、界面微调与单点缺陷修复。由架构把关席定调并跨厂商审验 diff、全栈开发席直改自测、按需启用无记忆黑盒样式走查，轻量快速闭环。",
+  "summary": "单点秒修极简 2 席模板：大肥鱼直接定位修复与自测（不来回传话），猫猫作为跨厂商无记忆独立审核席（默认停机待命、按需启动）一席兼顾代码 diff 把关与隔离实机黑盒样式走查；遇复杂视觉重构、多仓底层或权限/数据迁移自动停项升级。",
   "categories": [
     "研发",
     "协作管理",
@@ -14,10 +14,11 @@
   ],
   "tags": [
     "轻量快修组",
+    "2席极简",
     "纯人物身份",
     "无记忆审查",
     "跨厂商把关",
-    "按需样式审查"
+    "按需审核"
   ],
   "license": "MIT",
   "compat": {
@@ -26,8 +27,7 @@
   "dependencies": {
     "identity_templates": [
       "identity-templates/whale-max",
-      "identity-templates/neko",
-      "identity-templates/neko-high"
+      "identity-templates/neko"
     ]
   },
   "entrypoints": {

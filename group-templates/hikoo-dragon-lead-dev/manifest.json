@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0",
+  "id": "group-templates/hikoo-dragon-lead-dev",
+  "type": "group_template",
+  "market_group": "people",
+  "name": "Hikoo-龙女扛重研发组（9席）",
+  "version": "1.0.0",
+  "owner_github": "official",
+  "summary": "优化项与修 Bug 主力 9 席模板：大肥鱼领衔调度并按无关联子项三档动态裁剪（只看 diff 禁满仓 grep），特大龙女扛方案/后端/跨仓合流与全量验测，猫猫自主负责前端；方案审（碳猫猫）、三路审查与双裁判共 6 审裁席默认停机待命（0 消耗），仅按风险按需拉起，绝不凑流程。",
+  "categories": [
+    "研发",
+    "协作管理",
+    "审校"
+  ],
+  "tags": [
+    "龙女扛重研发组",
+    "三档动态裁剪",
+    "按需审裁",
+    "纯人物身份",
+    "无记忆审查",
+    "双常识裁判",
+    "测试克制"
+  ],
+  "license": "MIT",
+  "compat": {
+    "desktop_min": "0.1.0"
+  },
+  "dependencies": {
+    "identity_templates": [
+      "identity-templates/whale-max",
+      "identity-templates/dragon-astra",
+      "identity-templates/neko-carbon",
+      "identity-templates/neko",
+      "identity-templates/saintess",
+      "identity-templates/neko-high"
+    ]
+  },
+  "entrypoints": {
+    "group": "group.json",
+    "readme": "readme.md"
+  }
+}
