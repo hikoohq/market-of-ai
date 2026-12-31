@@ -118,7 +118,6 @@ export class AntigravityBridgeHost {
   private bridgePeer?: JsonRpcPeer;
   private bridgeSocket?: Socket;
   private sidecar?: { socket: Socket; version?: string; userInput: boolean };
-  private upgradedSetup = false;
   private readonly mcpChannels = new Map<HostMcpName, HostMcpChannel>();
   private readonly cacheWriter = new SerialQueue();
   private readonly listeners = new Set<(result: SyncResult) => void>();
@@ -245,9 +244,15 @@ export class AntigravityBridgeHost {
     return () => { this.listeners.delete(listener); };
   }
 
+  private publishHostMcpChange(): void {
+    const result = this.syncResult();
+    for (const listener of this.listeners) listener(result);
+  }
+
   private syncResult(updatedChannels: HostMcpName[] = []): SyncResult {
-    const connectedAdapterVersion = this.sidecar?.version;
-    const hostReloadRequired = this.sidecar ? connectedAdapterVersion !== adapterVersion : this.upgradedSetup;
+    const sidecar = this.connected && this.sidecar?.socket === this.bridgeSocket ? this.sidecar : undefined;
+    const connectedAdapterVersion = sidecar?.version;
+    const hostReloadRequired = sidecar !== undefined && connectedAdapterVersion !== adapterVersion;
     return {
       targetId: ANTIGRAVITY_TARGET_ID, adapterVersion, updatedChannels, hostReloadRequired,
       ...(connectedAdapterVersion && { connectedAdapterVersion }),
@@ -296,14 +301,17 @@ export class AntigravityBridgeHost {
         peer.onNotification("bridge.hello", ({ adapterVersion: version, userInput }) => {
           if (this.bridgePeer !== peer) return;
           this.sidecar = { socket, version: typeof version === "string" ? version : undefined, userInput: userInput === true };
-          const result = this.syncResult();
-          for (const listener of this.listeners) listener(result);
+          this.publishHostMcpChange();
         });
         socket.on("error", () => socket.destroy());
         socket.once("close", () => {
           if (this.bridgePeer === peer) {
             this.bridgePeer = undefined;
             this.bridgeSocket = undefined;
+          }
+          if (this.sidecar?.socket === socket) {
+            this.sidecar = undefined;
+            this.publishHostMcpChange();
           }
         });
       });
@@ -416,10 +424,8 @@ export class AntigravityBridgeHost {
     const sidecarCmd = isElectron && process.platform !== "win32"
       ? { command: "/usr/bin/env", args: ["ELECTRON_RUN_AS_NODE=1", process.execPath, sidecarScript, this.bridgeSocketPath] }
       : { command: process.execPath, args: [sidecarScript, this.bridgeSocketPath] };
-    const priorSidecar = await readOptionalJsonObject(sidecarFile);
-    if (Array.isArray(priorSidecar.args) &&
-        priorSidecar.args.some((arg) => typeof arg === "string" && basename(arg) === "sidecar-bridge.js" && arg !== sidecarScript))
-      this.upgradedSetup = true;
+    // Keep rejecting unreadable or malformed sidecar configuration before replacing it.
+    await readOptionalJsonObject(sidecarFile);
     await this.writeJsonIfChanged(
       sidecarFile,
       {
@@ -455,8 +461,6 @@ export class AntigravityBridgeHost {
         conflictedChannels.add(channel.name);
         continue;
       }
-      const previous = asRecord(servers[channel.name]);
-      if (Array.isArray(previous?.args) && previous.args[0] !== mcpScript) this.upgradedSetup = true;
       servers[channel.name] = {
         command: process.execPath,
         args: [mcpScript, channel.socketPath, channel.name],

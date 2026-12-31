@@ -76,3 +76,34 @@ test("isolates Antigravity setup and native discovery for a non-default Hikoo ho
   for (const dir of [join(home, ".gemini", "skills", "host-root"), join(home, ".gemini", "antigravity", "plugins", "host-plugin", "skills", "host-skill"), join(config, "skills", "isolated")]) { await mkdir(dir, { recursive: true }); await writeFile(join(dir, "SKILL.md"), "fixture"); }
   const { skills, plugins } = await adapter.discoverNativeAssets(); assert.deepEqual(skills.map(asset => asset.name), ["isolated"]); assert.deepEqual(plugins, []); await assert.rejects(readFile(join(home, ".gemini", "config", "config.json")), { code: "ENOENT" });
 });
+
+test("upgrading a managed MCP path without a connected sidecar needs no reload", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "ag-upgrade-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const host = new AntigravityBridgeHost(root);
+  const file = join(root, "mcp_config.json");
+  const legacy = { args: [join(root, "old", "mcp-bridge.js"), host.mcpSocketPath] };
+  await writeFile(file, JSON.stringify({ mcpServers: { "hikoo-group-chat": legacy } }));
+  await host.ensureDesktopSetup(root);
+  assert.notEqual(JSON.parse(await readFile(file, "utf8")).mcpServers["hikoo-group-chat"].args[0], legacy.args[0]);
+  const result = await host.syncHostMcp({ providerPluginId: "hikoo.as-ai-has-written", providerVersion: "0.4.0", channels: {} });
+  assert.deepEqual([result.hostReloadRequired, result.reason, result.suggestedAction], [false, undefined, undefined]);
+});
+
+test("disconnecting an outdated sidecar broadcasts a cleared status", { skip: process.platform === "win32", timeout: 6_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "ag-close-"));
+  const host = new AntigravityBridgeHost(root);
+  t.after(async () => { await host.close(); await rm(root, { recursive: true, force: true }); });
+  await host.start();
+  const nextChange = () => new Promise<HostMcpSyncResult>((resolve) => {
+    const off = host.onHostMcpChange((result) => { off(); resolve(result); });
+  });
+  const socket = connect(host.bridgeSocketPath);
+  await once(socket, "connect");
+  const stale = nextChange();
+  socket.write(JSON.stringify({ jsonrpc: "2.0", method: "bridge.hello", params: { adapterVersion: "0.0.1" } }) + "\n");
+  assert.equal((await stale).hostReloadRequired, true);
+  const cleared = nextChange();
+  socket.end();
+  assert.equal((await cleared).hostReloadRequired, false);
+});
