@@ -284,6 +284,22 @@ test("Claude Code reuses its transcript ID and removes private TUI materials", a
   assert.deepEqual(await readdir(f.tempDir), []);
 });
 
+for (const name of ["gemini-cli", "antigravity-cli"]) {
+  test(name + " applies the identity prompt in a new terminal and removes the launch file", async t => {
+    const f = await fixture(t, name), systemPrompt = '回答 "OK"\nC:\\work';
+    const plan = await f.prepare({ systemPrompt });
+    const agent = plan.args.includes("--agent") && flagArgument(plan, "--agent");
+    const settings = plan.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH;
+    const file = name === "gemini-cli" ?
+      settings && join(plan.env.GEMINI_CLI_HOME, ".gemini", JSON.parse(await readFile(settings, "utf8")).context.fileName[1]) :
+      agent && join(plan.env.HOME, ".gemini", "config", "agents", agent, "agent.md");
+    assert.ok(file);
+    assert.ok((await readFile(file, "utf8")).endsWith(systemPrompt));
+    await f.cleanup(plan);
+    await assert.rejects(lstat(file), { code: "ENOENT" });
+  });
+}
+
 test("new Codex and OpenCode 1.x terminals carry the identity prompt", async t => {
   const systemPrompt = '回答 "OK"\nC:\\work {env:EXAMPLE}';
   const codex = await (await fixture(t, "codex")).prepare({ systemPrompt });

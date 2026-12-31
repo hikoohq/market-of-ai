@@ -1,8 +1,8 @@
 import { prepareTuiMcpProfile, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   HARNESS_ADAPTER_CAPABILITY,
   classifyQuotaState,
@@ -34,7 +34,7 @@ import {
   withAcpColdStartRetry,
   BaseHarnessAdapter, discoverStandardNativeAssets, mountHarnessSkills, adapterMethods, commonCliExtraDirs, connectAcpStdio, isConfiguredAcpMcpPermission, listAcpNativeSessions, manualQuotaReader,
   openAcpSession, readAcpHistory, serveHarnessAdapter,
-  prepareStandardCliTuiLaunch,
+  composeTuiCleanups, createTuiTempDir, prepareStandardCliTuiLaunch,
 } from "@hikoo-core/ai-tide-core/adapter";
 import { AntigravityAuthController, hasIsolatedAntigravityCredentials } from "./auth.js";
 import { wrapAntigravityCliSession } from "./turn-evidence.js";
@@ -544,8 +544,21 @@ export class AntigravityCliAdapter extends BaseHarnessAdapter implements Harness
           const { type, ...stdio } = server;
           return [name, stdio];
         })));
-    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.HOME, ".agents", "skills"),
+    const plan = await prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.HOME, ".agents", "skills"),
       cleanups: cleanup ? [cleanup] : [] });
+    if (options.nativeSessionId || !options.systemPrompt?.trim()) return plan;
+    try {
+      const agent = await createTuiTempDir(await ensureDir(join(env.HOME, ".gemini", "config", "agents")));
+      plan.cleanup = composeTuiCleanups(plan.cleanup ? [plan.cleanup, agent.cleanup] : [agent.cleanup]);
+      const name = basename(agent.dir);
+      await writeFile(join(agent.dir, "agent.md"),
+        `---\nname: ${name}\ndescription: Hikoo identity\nsubagent: false\n---\n${options.systemPrompt}`, { mode: 0o600 });
+      args.push("--agent", name);
+      return plan;
+    } catch (error) {
+      await plan.cleanup?.().catch(() => {});
+      throw error;
+    }
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {

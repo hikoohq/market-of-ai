@@ -1,9 +1,9 @@
 import { prepareTuiMcpProfile, geminiMcpServers } from "@hikoo-ext/cli-tui-core";
 import { createRequire } from "node:module";
 import type { Stats } from "node:fs";
-import { lstat, stat } from "node:fs/promises";
+import { lstat, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   HARNESS_ADAPTER_CAPABILITY,
   PLUGIN_MANIFEST_VERSION,
@@ -39,7 +39,7 @@ import {
   openAcpSession,
   readAcpHistory,
   serveHarnessAdapter,
-  prepareStandardCliTuiLaunch,
+  composeTuiCleanups, createTuiTempDir, prepareStandardCliTuiLaunch,
 } from "@hikoo-core/ai-tide-core/adapter";
 import { GeminiAuthController, inspectGeminiAuthHome } from "./auth.js";
 import { findGeminiSessionFile, readUsage } from "./usage.js";
@@ -308,8 +308,22 @@ export class GeminiCliAdapter implements HarnessAdapter {
     if (options.nativeSessionId) args.push("--resume", options.nativeSessionId);
     const cleanup = await prepareTuiMcpProfile(prepareOptions, join(env.GEMINI_CLI_HOME, ".gemini", "settings.json"),
       "mcpServers", options.environment?.env?.GEMINI_CLI_HOME, geminiMcpServers);
-    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.GEMINI_CLI_HOME, ".gemini", "skills"),
+    const plan = await prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.GEMINI_CLI_HOME, ".gemini", "skills"),
       cleanups: cleanup ? [cleanup] : [] });
+    if (options.nativeSessionId || !options.systemPrompt?.trim()) return plan;
+    try {
+      // Add a launch-scoped context file. GEMINI_SYSTEM_MD would replace the built-in instructions.
+      const context = await createTuiTempDir(join(env.GEMINI_CLI_HOME, ".gemini"));
+      plan.cleanup = composeTuiCleanups(plan.cleanup ? [plan.cleanup, context.cleanup] : [context.cleanup]);
+      const fileName = ["GEMINI.md", join(basename(context.dir), "identity.md")];
+      plan.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH = join(context.dir, "defaults.json");
+      await writeFile(join(context.dir, "identity.md"), options.systemPrompt, { mode: 0o600 });
+      await writeFile(plan.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH, JSON.stringify({ context: { fileName } }), { mode: 0o600 });
+      return plan;
+    } catch (error) {
+      await plan.cleanup?.().catch(() => {});
+      throw error;
+    }
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {
