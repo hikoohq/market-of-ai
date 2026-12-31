@@ -130,16 +130,19 @@ export interface PublicationAutoSelectInput {
   hasValidSkillSelection?: boolean;
   initialLocalId?: string;
   initialSkillDir?: string;
+  canClaimPreloginDraft?: boolean;
 }
 
 /**
  * Decides whether opening a publication draft should auto-invoke `select`.
- * Reopening the same skill `localId` with an existing valid snapshot and no explicit
- * new directory keeps the saved draft edits instead of overwriting them from disk metadata.
+ * Skips auto-selection while an unclaimed pre-login draft is waiting so the empty
+ * account slot stays claimable; reopening the same skill `localId` with an existing
+ * valid snapshot and no explicit new directory also keeps saved edits intact.
  */
 export function resolvePublicationAutoSelectParams(
   input: PublicationAutoSelectInput,
 ): { directory: string } | { localId: string } | null {
+  if (input.canClaimPreloginDraft) return null;
   if (input.mode === "skill") {
     if (input.initialSkillDir) return { directory: input.initialSkillDir };
     if (!input.initialLocalId) return null;
@@ -152,6 +155,38 @@ export function resolvePublicationAutoSelectParams(
     return { localId: input.initialLocalId };
   }
   return null;
+}
+
+/** Resolve submission license at preview time without writing synthetic defaults into empty drafts. */
+export function resolvePublicationLicense(
+  license: string | undefined,
+  taxonomy?: { allowedLicenses?: readonly string[] },
+): string {
+  if (license) return license;
+  const allowed = taxonomy?.allowedLicenses ?? [];
+  if (allowed.includes("MIT")) return "MIT";
+  return allowed[0] ?? "MIT";
+}
+
+/**
+ * Compute non-license auto-defaults for an active draft.
+ * Never persists a default license into an empty post-login draft (which would mark
+ * the account slot non-empty and block claiming a pre-login draft).
+ */
+export function resolvePublicationAutoDefaultsPatch(input: {
+  canClaimPreloginDraft?: boolean;
+  draftLocalId?: string;
+  categories: readonly string[];
+  sources: ReadonlyArray<{ id: string; userTags?: readonly string[] }>;
+  taxonomy?: { officialCategories?: readonly string[]; allowedLicenses?: readonly string[] };
+}): { categories?: string[] } {
+  if (input.canClaimPreloginDraft || !input.taxonomy || !input.draftLocalId || input.categories.length > 0) {
+    return {};
+  }
+  const official = input.taxonomy.officialCategories ?? [];
+  const matchedSource = input.sources.find((s) => s.id === input.draftLocalId);
+  const matchedCats = (matchedSource?.userTags ?? []).filter((t) => official.includes(t));
+  return matchedCats.length > 0 ? { categories: matchedCats } : {};
 }
 
 const ROLLBACK_BLOCK_REASONS: Readonly<Record<string, readonly [zh: string, en: string]>> = {

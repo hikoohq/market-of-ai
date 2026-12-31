@@ -23,7 +23,11 @@ import { templateLabels } from "@hikoo-plugins/system-shared/browser";
 import type { MarketAdoptedCopy, MarketCatalogItem, MarketPin } from "@hikoo-plugins/system-shared/browser";
 import { PURPOSE_LABEL, templatePurpose, type PurposeTemplateType } from "@hikoo-plugins/system-shared/browser";
 import { errorText } from "../identity-model.js";
-import { resolvePublicationAutoSelectParams } from "../market-validation.js";
+import {
+  resolvePublicationAutoDefaultsPatch,
+  resolvePublicationAutoSelectParams,
+  resolvePublicationLicense,
+} from "../market-validation.js";
 import { MarketFieldLifecycle, type FieldAction } from "./MarketFieldLifecycle.js";
 import { MarketSkillLifecycle } from "./MarketSkillLifecycle.js";
 import { McpPublicationForm } from "./MarketMcpPublicationForm.js";
@@ -736,6 +740,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
       hasValidSkillSelection,
       initialLocalId,
       initialSkillDir,
+      canClaimPreloginDraft: draft.canClaimPreloginDraft,
     });
     autoSelectedKeyRef.current = targetKey;
     if (!params) return;
@@ -745,22 +750,24 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
   }, [account?.state, account?.user?.id, base, bridge, contribution, draft, initialLocalId, initialSkillDir, mode, reviewOnly]);
 
   useEffect(() => {
-    if (!bridge || !draft || draft.remote || !("form" in draft)) return;
+    if (!bridge || !draft || draft.remote || draft.canClaimPreloginDraft || !("form" in draft)) return;
     const form = draft.form;
     const patch: Record<string, unknown> = {};
     const draftLocalId = "localId" in draft ? draft.localId ?? "" : "";
 
-    if (taxonomy) {
-      const defaultsKey = `${mode}:${draftLocalId}:${taxonomy.allowedLicenses.join(",")}`;
+    if (taxonomy && draftLocalId) {
+      const defaultsKey = `${mode}:${draftLocalId}:${taxonomy.officialCategories.join(",")}`;
       if (autoDefaultsAppliedRef.current !== defaultsKey) {
-        if (!form.license && taxonomy.allowedLicenses.length > 0) {
-          patch.license = taxonomy.allowedLicenses.includes("MIT") ? "MIT" : taxonomy.allowedLicenses[0];
-        }
-        if (form.categories.length === 0 && draftLocalId) {
-          const matchedSource = sources.find(s => s.id === draftLocalId);
-          const matchedCats = (matchedSource?.userTags ?? []).filter(t => taxonomy.officialCategories.includes(t));
-          if (matchedCats.length > 0) patch.categories = matchedCats;
-        }
+        Object.assign(
+          patch,
+          resolvePublicationAutoDefaultsPatch({
+            canClaimPreloginDraft: draft.canClaimPreloginDraft,
+            draftLocalId,
+            categories: form.categories,
+            sources,
+            taxonomy,
+          }),
+        );
         autoDefaultsAppliedRef.current = defaultsKey;
       }
     }
@@ -1192,7 +1199,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
       onSelectLocal={localId => { onLocalIdChange?.(localId); void action("select", { localId }); }}
       onSelect={chooseSkill} onChange={change} onPreview={() => void action("preview", {
         ...skill.form,
-        license: skill.form.license || (taxonomy?.allowedLicenses.includes("MIT") ? "MIT" : taxonomy?.allowedLicenses[0] ?? "MIT"),
+        license: resolvePublicationLicense(skill.form.license, taxonomy),
       })}/>}
     {skillContribution && !remote && (
       skillContribution.selection && !repickingDiff ? (
@@ -1266,13 +1273,13 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
       })}
       onChange={change} onPreview={() => void action("preview", {
         ...identity.form,
-        license: identity.form.license || (taxonomy?.allowedLicenses.includes("MIT") ? "MIT" : taxonomy?.allowedLicenses[0] ?? "MIT"),
+        license: resolvePublicationLicense(identity.form.license, taxonomy),
       })}/>}
     {mcp && !remote && <McpPublicationForm draft={mcp} sources={sources} taxonomy={taxonomy} busy={busy} signedIn={sameAccount} slugConflict={slugConflict}
       draftKey={draftKey(mcp.form, mcp.localId)}
       onSelect={localId => { onLocalIdChange?.(localId); void action("select", { localId }); }} onChange={change} onPreview={() => void action("preview", {
         ...mcp.form,
-        license: mcp.form.license || (taxonomy?.allowedLicenses.includes("MIT") ? "MIT" : taxonomy?.allowedLicenses[0] ?? "MIT"),
+        license: resolvePublicationLicense(mcp.form.license, taxonomy),
       })}
       onInspect={input => run(async () => bridge?.invoke<McpPublicationInspection>(base + "inspect", input))}/>}
     {template && !remote && <TemplatePublicationForm draft={template} sources={sources} identities={identities} taxonomy={taxonomy} slugConflict={slugConflict}
@@ -1281,7 +1288,7 @@ function PublicationBody({ mode, initialLocalId, initialSkillDir, adoptedCopies,
       busy={busy} signedIn={sameAccount} onSelect={localId => { onLocalIdChange?.(localId); void action("select", { localId }); }} onChange={change}
       onPreview={() => void action("preview", {
         ...template.form,
-        license: template.form.license || (taxonomy?.allowedLicenses.includes("MIT") ? "MIT" : taxonomy?.allowedLicenses[0] ?? "MIT"),
+        license: resolvePublicationLicense(template.form.license, taxonomy),
       })} onReload={() => void load()}/>}
     {fieldContribution && !remote && (fieldContribution.selection && !repickingDiff ? (
       <section className="market-pub-card" aria-label={en ? "Selected improvement" : "待提交改进建议"}>

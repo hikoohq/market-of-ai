@@ -8,7 +8,11 @@ import {
   formatOmittedToolReason,
   summarizeIdentityPublicationTools,
 } from "../src/market-model.ts";
-import { resolvePublicationAutoSelectParams } from "../src/market-validation.ts";
+import {
+  resolvePublicationAutoDefaultsPatch,
+  resolvePublicationAutoSelectParams,
+  resolvePublicationLicense,
+} from "../src/market-validation.ts";
 
 test("publication slug validation enforces 3–64 characters and rejects a trailing hyphen", () => {
   for (const [slug, expected] of [
@@ -100,5 +104,49 @@ test("M-09: reopening same skill localId preserves saved draft while explicit di
       initialLocalId: "skill-b",
     }),
     { localId: "skill-b" },
+  );
+});
+
+test("D1-02: post-login defaults never dirty empty account draft or block claiming pre-login draft", () => {
+  const taxonomy = { officialCategories: ["dev"], allowedLicenses: ["MIT", "Apache-2.0"] };
+  assert.deepEqual(
+    resolvePublicationAutoDefaultsPatch({
+      canClaimPreloginDraft: true,
+      draftLocalId: "",
+      categories: [],
+      sources: [],
+      taxonomy,
+    }),
+    {},
+  );
+  assert.deepEqual(
+    resolvePublicationAutoDefaultsPatch({
+      canClaimPreloginDraft: false,
+      draftLocalId: "",
+      categories: [],
+      sources: [],
+      taxonomy,
+    }),
+    {},
+  );
+  assert.equal(
+    resolvePublicationAutoSelectParams({
+      mode: "identity",
+      initialLocalId: "cat",
+      canClaimPreloginDraft: true,
+    }),
+    null,
+  );
+  assert.equal(resolvePublicationLicense("", taxonomy), "MIT");
+  assert.equal(resolvePublicationLicense("Apache-2.0", taxonomy), "Apache-2.0");
+  assert.deepEqual(
+    resolvePublicationAutoDefaultsPatch({
+      canClaimPreloginDraft: false,
+      draftLocalId: "cat",
+      categories: [],
+      sources: [{ id: "cat", userTags: ["dev", "private"] }],
+      taxonomy,
+    }),
+    { categories: ["dev"] },
   );
 });
