@@ -1,10 +1,11 @@
+import { isUtf8 } from 'node:buffer';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { isValidHikooId, isVortexError, resolveIdentityNameTemplate, type CoreIdentityItem, type HarnessAccountAuthStatusResult,
   type HarnessListModelsResult, type HarnessModelCatalogEntry, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { checkId, collectGroupModels, collectProviderModels, getGatewayIngressProtocols, isProviderGateway,
   type Document, type Gateway, type ProviderGateway } from '@hikoo-core/ai-scroll-spec';
 import {
-  compareVersion, documentDifferences, error, fields, fingerprint, gatewayAuthMode, gatewayAuthorized, identityProfileState,
+  compareVersion, documentDifferences, error, fields, fingerprint, gatewayAuthMode, gatewayAuthorized, hash, identityProfileState,
   identityReceipt, localSlug, mcpReceipt, mcpWorkspace, pendingReceiptKey, publishedPurpose, requiresWorkspace, skillReceipt, templateReceipt,
   templateReceiptKey, templateSource, text, visibleMarketValue, MarketInstallError, type GatewayChoiceSource, type IdentityInstanceReceipt, type Installations, type MarketChange,
   type MarketDependencyChange, type MarketEffectiveOptions, type MarketExecutionStepResult, type MarketHarness,
@@ -125,7 +126,14 @@ const resourceKey = (type: ResourceType, id: string) =>
 function previewValue(path: string, value: unknown): unknown {
   if (value === undefined) return undefined;
   if (path === 'files' || path.startsWith('files.')) {
-    if (typeof value === 'string' && path.endsWith('.contentBase64')) return Buffer.from(value, 'base64').length + ' B';
+    // Edits are leaf fields. Added and removed files arrive as whole records.
+    const content = path.endsWith('.contentBase64') && typeof value === 'string' ? value : fields(value).contentBase64;
+    if (typeof content === 'string') {
+      const bytes = Buffer.from(content, 'base64');
+      if ((path === 'files.SKILL\\.md.contentBase64' || path === 'files.SKILL\\.md') && !bytes.includes(0) && isUtf8(bytes))
+        return visibleMarketValue(bytes.toString('utf8'), path);
+      return bytes.length + ' B · SHA-256 ' + hash(bytes).slice(0, 8);
+    }
     if (value && typeof value === 'object') return '文件内容';
   }
   return visibleMarketValue(value, path);

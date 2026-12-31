@@ -17,6 +17,23 @@ import { identityOptions, ownerRpc } from './testing/owners.js';
 
 const commit = 'a'.repeat(40);
 
+test('Skill upgrade previews show readable three-way text and distinguish equal-size attachments', async t => {
+  const home = await temporaryHome(t);
+  const body = '---\nname: notes\ndescription: Notes\n---\n' + '笔记'.repeat(2100);
+  const skill = (version: string, suffix: string) => fixtureRelease(commit, { id: 'skills/notes', name: 'Notes', version,
+    type: 'skill', market_group: 'gear', entrypoints: { skill: 'SKILL.md' } }, { 'SKILL.md': body + suffix, 'a.bin': suffix });
+  const old = skill('1.0.0', 'a'), next = skill('1.1.0', 'b');
+  const installer = new MarketInstaller(home, fixtureCatalog(1, [old], [next]), {
+    callCapability: (_: string, method: string, params: unknown) => ownerRpc(home, method, params),
+  } as PluginHostBridge);
+  assert.ok((await installer.install({ ...pin(old), previewId: (await installer.preview(pin(old))).previewId })).ok);
+  const preview = await installer.preview(pin(next));
+  const [text, attachment] = preview.upgrades![0].fields;
+  assert.deepEqual([text.base, text.local, text.upstream], [body + 'a', body + 'a', body + 'b']);
+  assert.notEqual(attachment.local, attachment.upstream);
+  assert.deepEqual(preview.changes[0].fields[0], { path: text.path, before: text.local, after: text.upstream });
+});
+
 test('reinstalling a missing Skill requires review of the affected combinations or an alternate ID', async t => {
   const home = await temporaryHome(t);
   const pkg = fixtureRelease(commit, { id: 'skills/notes', name: 'Notes', type: 'skill', market_group: 'gear',

@@ -130,6 +130,7 @@ export const gatewayAuthorized = (g: GatewayChoiceSource, all: readonly GatewayC
     || (gatewayAuthMode(g) === 'subscription' ? g.subscriptionAuthorized === true : g.apiKeyConfigured === true));
 
 const hidden = /^(?:env|headers|api.?key|authorization|credentials|password|token|proxyAuth|secret)$/i;
+const previewTextLimit = 64 * 1024;
 export function visibleMarketValue(value: unknown, key = ''): unknown {
   if (value === undefined) return;
   if (key.split(/[.\[\]]+/).some(part => hidden.test(part))) return '已配置';
@@ -138,7 +139,7 @@ export function visibleMarketValue(value: unknown, key = ''): unknown {
     if (Object.hasOwn(value, '$secret')) return '密钥引用';
     return Object.fromEntries(Object.entries(value).map(([name, child]) => [name, visibleMarketValue(child, name)]));
   }
-  if (typeof value === 'string' && value.length > 4096) return value.slice(0, 4096) + '\n…';
+  if (typeof value === 'string' && value.length > previewTextLimit) return value.slice(0, previewTextLimit) + '\n…';
   return value;
 }
 
