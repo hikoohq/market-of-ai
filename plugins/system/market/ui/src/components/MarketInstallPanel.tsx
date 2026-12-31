@@ -556,6 +556,21 @@ export function MarketInstallPanel({
     () => (onJumpPackage ? resolveMarketReferencingTemplates({ targetId: pin.id, catalog, en }) : []),
     [catalog, en, onJumpPackage, pin.id],
   );
+  const hasActiveUpgrade = Boolean(
+    latestPreview?.upgrades?.some(
+      (u) => u.status === "fast-forward" || u.status === "three-way" || u.status === "conflicts",
+    ),
+  );
+  const upstreamBanner = topUpstreamAttribution ? (
+    <div className={`market-upstream-banner-wrap${hasActiveUpgrade ? " market-upstream-banner-wrap--below" : ""}`}>
+      <UpstreamDetailCard
+        attribution={topUpstreamAttribution}
+        summary={topReleaseSummary}
+        en={en}
+        openExternal={bridge?.openExternal}
+      />
+    </div>
+  ) : null;
 
   return (
     <>
@@ -617,16 +632,7 @@ export function MarketInstallPanel({
             </div>
           </div>
         )}
-        {topUpstreamAttribution && (
-          <div className="market-upstream-banner-wrap">
-            <UpstreamDetailCard
-              attribution={topUpstreamAttribution}
-              summary={topReleaseSummary}
-              en={en}
-              openExternal={bridge?.openExternal}
-            />
-          </div>
-        )}
+        {!hasActiveUpgrade && upstreamBanner}
         <SharedMarketInstallPanel
           pin={pin}
           fallbackName={subjectMeta?.name?.trim() || bundledPlugin?.name?.trim() || undefined}
@@ -1057,6 +1063,7 @@ export function MarketInstallPanel({
             </span>
           )}
         />
+        {hasActiveUpgrade && upstreamBanner}
       </div>
     </>
   );

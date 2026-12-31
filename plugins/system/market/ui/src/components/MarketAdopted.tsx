@@ -59,8 +59,6 @@ import { TrustedPublishersDrawer } from "./TrustedPublishersDrawer.js";
 export interface InstalledFocusRequest {
   itemId?: string;
   action?: string;
-  intentVersion?: string;
-  intentCommit?: string;
   seq: number;
 }
 
@@ -245,14 +243,7 @@ export function MarketAdopted({
           : entry.entryKind === "plugin" && entry.hasUpdate
             ? entry.marketPin
             : undefined;
-      const expectedVersion = focusRequest.intentVersion?.trim();
-      const expectedCommit = focusRequest.intentCommit?.trim().toLowerCase();
-      const targetMismatch = Boolean(
-        entryUpgradePin &&
-          ((expectedVersion && entryUpgradePin.version !== expectedVersion) ||
-            (expectedCommit && entryUpgradePin.commit.toLowerCase() !== expectedCommit)),
-      );
-      if (wantsUpgradePreview && (loading || inventoryLoading) && (!entryUpgradePin || targetMismatch)) {
+      if (wantsUpgradePreview && (loading || inventoryLoading) && !entryUpgradePin) {
         return;
       }
       consumedFocusSeq.current = focusRequest.seq;
@@ -269,13 +260,7 @@ export function MarketAdopted({
         if (entryUpgradePin) {
           pendingAutoPreviewKeyRef.current = entry.key;
           setShowUpgradePreview(true);
-          setUpgradeFocusNotice(
-            targetMismatch
-              ? en
-                ? `Catalog refreshed to v${entryUpgradePin.version}. Reviewing the latest diff below (no changes written yet).`
-                : `目录已更新至最新目标 v${entryUpgradePin.version}，以下为最新差异预览（不会自动写入）。`
-              : null,
-          );
+          setUpgradeFocusNotice(null);
         } else {
           pendingAutoPreviewKeyRef.current = null;
           setShowUpgradePreview(false);
@@ -412,8 +397,7 @@ export function MarketAdopted({
     if (activeEntry?.key && pendingAutoPreviewKeyRef.current === activeEntry.key) {
       pendingAutoPreviewKeyRef.current = null;
       setShowUpgradePreview(true);
-    } else {
-      pendingAutoPreviewKeyRef.current = null;
+    } else if (!pendingAutoPreviewKeyRef.current) {
       setShowUpgradePreview(false);
       setUpgradeFocusNotice(null);
     }

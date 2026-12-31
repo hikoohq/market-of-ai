@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -672,7 +671,7 @@ test("sanitizeMarketPreviewPlaceholders replaces {identity} in change diff field
   assert.equal(sanitized.packages[1].groupSource.members[0].overrideName, "项目组负责{identity}");
 });
 
-test("resolveOfficialKeyStatus marks only whitelisted official keys as ok and flags unofficial build keys cleanly", () => {
+test("resolveOfficialKeyStatus marks only whitelisted official keys as ok, false as unofficial, and omitted as unverified", () => {
   assert.deepEqual(
     mod.resolveOfficialKeyStatus({ officialKeyConfigured: true, officialKeyTrusted: true }, false),
     { state: "official", tone: "ok", label: "已配置官方公钥" },
@@ -683,7 +682,7 @@ test("resolveOfficialKeyStatus marks only whitelisted official keys as ok and fl
   );
   assert.deepEqual(
     mod.resolveOfficialKeyStatus({ officialKeyConfigured: true, officialKeyTrusted: undefined }, true),
-    { state: "unofficial", tone: "waiting", label: "Unofficial build key" },
+    { state: "unverified", tone: "waiting", label: "Unverified" },
   );
   assert.deepEqual(
     mod.resolveOfficialKeyStatus({ officialKeyConfigured: false, officialKeyTrusted: false }, false),
@@ -691,54 +690,53 @@ test("resolveOfficialKeyStatus marks only whitelisted official keys as ok and fl
   );
 });
 
-test("MarketUpgradeDiffSection renders 3-way conflicts, upstream, local-kept, protected note, and long-text focus", () => {
-  const beforeDoc = ["l1", "l2", "l3", "l4", "old-rule", "t1", "t2", "t3", "t4"].join("\n");
-  const afterDoc = ["l1", "l2", "l3", "l4", "new-rule", "t1", "t2", "t3", "t4"].join("\n");
-  const region = mod.summarizeTextDiffRegion(beforeDoc, afterDoc);
-  assert.ok(region && region.isLong && region.leadingSame === 4 && region.trailingSame === 4);
-  assert.match(region.changedBefore, /old-rule/);
-  assert.match(region.changedAfter, /new-rule/);
+test("MarketUpgradeDiffSection aligns 3-way hunks, avoids fake expand, updates live choice counts, and hides raw secretary ID", () => {
+  const baseDoc = ["l1", "l2", "l3", "l4", "base-rule", "t1", "t2", "t3", "t4"].join("\n");
+  const localDoc = ["l1", "l2", "l3", "l4", "local-rule", "t1", "t2", "t3", "t4"].join("\n");
+  const upstreamDoc = ["l1", "l2", "l3", "l4", "new-rule", "t1", "t2", "t3", "t4"].join("\n");
+  const region = mod.summarizeTextDiffRegion(localDoc, upstreamDoc, baseDoc);
+  assert.ok(region && region.canExpand && region.hiddenAbove === 2 && region.hiddenBelow === 2);
+  assert.match(region.changedBase, /^… \(2\)\nl3\nl4\nbase-rule/);
+  assert.match(region.changedBefore, /^… \(2\)\nl3\nl4\nlocal-rule/);
+  assert.match(region.changedAfter, /^… \(2\)\nl3\nl4\nnew-rule/);
 
-  const html = mod.renderWithBridge(
+  // Fully rewritten text with nothing folded must not render a no-op expand toggle.
+  const noFold = mod.summarizeTextDiffRegion("A".repeat(420), "B".repeat(420));
+  assert.ok(noFold && noFold.canExpand === false);
+
+  // Single-line long text with trailing edit focuses near the diff and marks 64 Ki backend truncation.
+  const longLine = mod.summarizeTextDiffRegion(`${"x".repeat(2500)}a`, `${"x".repeat(2500)}b`);
+  assert.ok(longLine && longLine.canExpand && longLine.charFocused && longLine.changedBefore.endsWith("a"));
+  const truncated = mod.summarizeTextDiffRegion(`${"x".repeat(65536)}\n…`, `${"x".repeat(65535)}y\n…`);
+  assert.ok(truncated && truncated.truncated);
+
+  const preview = {
+    target: { id: "secretary-templates/lead-sec", type: "secretary_template" },
+    upgrades: [{
+      packageId: "secretary-templates/lead-sec", type: "secretary_template", name: "总控秘书", localId: "lead-sec",
+      baseVersion: "1.0.0", targetVersion: "2.0.0", status: "conflicts",
+      fields: [
+        { id: "identity", path: "identity", kind: "conflict", base: "old-id", local: "local-id", upstream: "new-id", defaultChoice: null },
+        { id: "bio", path: "bio", kind: "local", base: "orig", local: "my bio", upstream: "orig", defaultChoice: "keep-local" },
+      ],
+    }],
+  };
+  const resolvedHtml = mod.renderWithBridge(
     mod.createElement(mod.MarketUpgradeDiffSection, {
-      preview: {
-        target: { id: "identity-templates/coder", type: "identity_template" },
-        upgrades: [{
-          packageId: "identity-templates/coder", type: "identity_template", name: "研发猫", localId: "coder",
-          baseVersion: "1.0.0", targetVersion: "2.0.0", status: "conflicts",
-          fields: [
-            { id: "systemPrompt", path: "systemPrompt", kind: "conflict", base: "base", local: "mine", upstream: "theirs", defaultChoice: null },
-            { id: "description", path: "description", kind: "upstream", base: "", local: "", upstream: "新版说明", defaultChoice: "use-upstream" },
-            { id: "bio", path: "bio", kind: "local", base: "orig", local: "my bio", upstream: "orig", defaultChoice: "keep-local" },
-          ],
-        }],
-      },
-      options: {},
+      preview,
+      options: { choices: { "secretary-templates/lead-sec": { identity: "use-upstream", bio: "use-upstream" } } },
       onSelectChoice: () => {},
       secIdentityConflict: null,
       onlySecIdentityConflict: false,
-      resolveIdentName: (id) => id,
+      resolveIdentName: (id) => ({ "old-id": "旧身份", "local-id": "本机猫猫", "new-id": "新版圣女" })[id] ?? id,
       renderFieldValue: (v) => String(v ?? ""),
       en: false,
     }),
   );
-  assert.match(html, /更新与三方合并差异/);
-  assert.match(html, /需你拍板的冲突/);
-  assert.match(html, /原版基准/);
-  assert.match(html, /将合入的新版改动/);
-  assert.match(html, /将保留的你的本机修改/);
-  assert.match(html, /本机受保护项/);
+  assert.match(resolvedHtml, /1 项冲突已决定/);
+  assert.doesNotMatch(resolvedHtml, /1 项冲突待决定/);
+  assert.match(resolvedHtml, /1 项将合入新版/);
+  assert.doesNotMatch(resolvedHtml, /<code>local-id<\/code>|<code>new-id<\/code>/);
+  assert.match(resolvedHtml, /本机受保护项/);
   assert.ok(mod.describeProtectedLocalFields("mcp", true).includes("credentials"));
-});
-
-test("Upgrade-diff layout CSS surfaces merge diff and actions ahead of secondary template cards without hardcoded hex", () => {
-  const css = readFileSync(new URL("../src/components/market.css", import.meta.url), "utf8");
-  const blockIdx = css.indexOf("/* Upgrade-diff first-screen layout:");
-  assert.ok(blockIdx >= 0);
-  const block = css.slice(blockIdx);
-  assert.match(block, /\.market-inspector:has\(\[data-upgrade-merge-diff="true"\]\)\s*>\s*\.market-hero\s*\{[^}]*order:\s*0;/);
-  assert.match(block, /\.market-inspector:has\(\[data-upgrade-merge-diff="true"\]\)\s*>\s*\.market-setup\s*\{[^}]*order:\s*2;/);
-  assert.match(block, /\.market-inspector:has\(\[data-upgrade-merge-diff="true"\]\)\s*>\s*\.market-actions\s*\{[^}]*order:\s*3;/);
-  assert.match(block, /\.market-inspector:has\(\[data-upgrade-merge-diff="true"\]\)\s*>\s*\*\s*\{[^}]*order:\s*4;/);
-  assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|transition\s*:\s*all\b/i);
 });

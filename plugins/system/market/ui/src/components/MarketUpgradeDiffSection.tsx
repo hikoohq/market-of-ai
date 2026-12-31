@@ -12,8 +12,10 @@ import {
 
 const LONG_TEXT_CHAR_THRESHOLD = 140;
 const LONG_TEXT_EXPAND_CHAR_THRESHOLD = 400;
-const LONG_TEXT_EXPAND_LINE_THRESHOLD = 10;
 const LONG_TEXT_CONTEXT_LINES = 2;
+const LONG_LINE_CHAR_CONTEXT = 80;
+const PREVIEW_TEXT_LIMIT = 64 * 1024;
+const PREVIEW_TRUNCATED_MARKER = "\n…";
 
 const PACKAGE_TARGET_KIND: Readonly<Record<string, string>> = {
   identity_template: "identity",
@@ -25,66 +27,117 @@ const PACKAGE_TARGET_KIND: Readonly<Record<string, string>> = {
 };
 
 export interface TextDiffRegionSummary {
-  isLong: boolean;
+  canExpand: boolean;
+  truncated: boolean;
+  changedBase?: string;
   changedBefore: string;
   changedAfter: string;
-  leadingSame: number;
-  trailingSame: number;
+  hiddenAbove: number;
+  hiddenBelow: number;
+  charFocused: boolean;
   totalBeforeLines: number;
   totalAfterLines: number;
 }
 
-export function summarizeTextDiffRegion(before: string, after: string): TextDiffRegionSummary | null {
-  if (before === after) return null;
-  if (
-    before.length <= LONG_TEXT_CHAR_THRESHOLD &&
-    after.length <= LONG_TEXT_CHAR_THRESHOLD &&
-    !before.includes("\n") &&
-    !after.includes("\n")
+export function isBackendPreviewTruncated(value: unknown): boolean {
+  return typeof value === "string" && value.length > PREVIEW_TEXT_LIMIT && value.endsWith(PREVIEW_TRUNCATED_MARKER);
+}
+
+function focusLongChars(values: readonly string[]): { focused: string[]; changed: boolean } {
+  if (Math.max(...values.map((v) => v.length)) <= LONG_TEXT_EXPAND_CHAR_THRESHOLD) {
+    return { focused: [...values], changed: false };
+  }
+  const minLen = Math.min(...values.map((v) => v.length));
+  let prefix = 0;
+  while (prefix < minLen && values.every((v) => v.charCodeAt(prefix) === values[0].charCodeAt(prefix))) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    values.every((v) => v.charCodeAt(v.length - 1 - suffix) === values[0].charCodeAt(values[0].length - 1 - suffix))
   ) {
+    suffix += 1;
+  }
+  const trimHead = Math.max(0, prefix - LONG_LINE_CHAR_CONTEXT);
+  const trimTail = Math.max(0, suffix - LONG_LINE_CHAR_CONTEXT);
+  if (trimHead < 24 && trimTail < 24) {
+    return { focused: [...values], changed: false };
+  }
+  const focused = values.map((v) => {
+    const start = trimHead >= 24 ? trimHead : 0;
+    const end = trimTail >= 24 ? Math.max(start, v.length - trimTail) : v.length;
+    return `${start > 0 ? "… " : ""}${v.slice(start, end)}${end < v.length ? " …" : ""}`;
+  });
+  return { focused, changed: focused.some((v, idx) => v !== values[idx]) };
+}
+
+export function summarizeTextDiffRegion(
+  before: string,
+  after: string,
+  base?: string,
+): TextDiffRegionSummary | null {
+  const hasBase = typeof base === "string" && base.length > 0;
+  const rawSides = hasBase ? [base, before, after] : [before, after];
+  if (rawSides.every((s) => s === rawSides[0])) return null;
+
+  const truncated = rawSides.some(isBackendPreviewTruncated);
+  const hasNewline = rawSides.some((s) => s.includes("\n"));
+  if (!hasNewline && Math.max(...rawSides.map((s) => s.length)) <= LONG_TEXT_CHAR_THRESHOLD && !truncated) {
     return null;
   }
 
-  const beforeLines = before.split(/\r?\n/);
-  const afterLines = after.split(/\r?\n/);
-  const minLen = Math.min(beforeLines.length, afterLines.length);
+  const splitSides = rawSides.map((s) => s.split(/\r?\n/));
+  const minLines = Math.min(...splitSides.map((lines) => lines.length));
 
   let leadingSame = 0;
-  while (leadingSame < minLen && beforeLines[leadingSame] === afterLines[leadingSame]) {
+  while (
+    leadingSame < minLines &&
+    splitSides.every((lines) => lines[leadingSame] === splitSides[0][leadingSame])
+  ) {
     leadingSame += 1;
   }
 
   let trailingSame = 0;
   while (
-    trailingSame < minLen - leadingSame &&
-    beforeLines[beforeLines.length - 1 - trailingSame] === afterLines[afterLines.length - 1 - trailingSame]
+    trailingSame < minLines - leadingSame &&
+    splitSides.every(
+      (lines) =>
+        lines[lines.length - 1 - trailingSame] ===
+        splitSides[0][splitSides[0].length - 1 - trailingSame],
+    )
   ) {
     trailingSame += 1;
   }
 
-  const startLine = Math.max(0, leadingSame - LONG_TEXT_CONTEXT_LINES);
-  const beforeEnd = Math.min(beforeLines.length, beforeLines.length - trailingSame + LONG_TEXT_CONTEXT_LINES);
-  const afterEnd = Math.min(afterLines.length, afterLines.length - trailingSame + LONG_TEXT_CONTEXT_LINES);
+  const hiddenAbove = Math.max(0, leadingSame - LONG_TEXT_CONTEXT_LINES);
+  const hiddenBelow = Math.max(0, trailingSame - LONG_TEXT_CONTEXT_LINES);
+  const middleTexts = splitSides.map((lines) =>
+    lines.slice(hiddenAbove, Math.max(hiddenAbove, lines.length - hiddenBelow)).join("\n"),
+  );
 
-  const isLong =
-    leadingSame > LONG_TEXT_CONTEXT_LINES ||
-    trailingSame > LONG_TEXT_CONTEXT_LINES ||
-    Math.max(beforeLines.length, afterLines.length) > LONG_TEXT_EXPAND_LINE_THRESHOLD ||
-    Math.max(before.length, after.length) > LONG_TEXT_EXPAND_CHAR_THRESHOLD;
+  const charFocus = focusLongChars(middleTexts);
+  const collapsed = charFocus.focused.map((body) => {
+    const parts: string[] = [];
+    if (hiddenAbove > 0) parts.push(`… (${hiddenAbove})`);
+    parts.push(body);
+    if (hiddenBelow > 0) parts.push(`… (${hiddenBelow})`);
+    return parts.join("\n");
+  });
 
-  const formatWindow = (lines: readonly string[], end: number): string => {
-    const slice = lines.slice(startLine, Math.max(startLine, end));
-    const head = startLine > 0 ? [`… (${startLine})`] : [];
-    const tail = end < lines.length ? [`… (${lines.length - end})`] : [];
-    return [...head, ...slice, ...tail].join("\n");
-  };
+  const canExpand = collapsed.some((text, idx) => text !== rawSides[idx]);
+  const beforeLines = splitSides[hasBase ? 1 : 0];
+  const afterLines = splitSides[hasBase ? 2 : 1];
 
   return {
-    isLong,
-    changedBefore: formatWindow(beforeLines, beforeEnd),
-    changedAfter: formatWindow(afterLines, afterEnd),
-    leadingSame,
-    trailingSame,
+    canExpand,
+    truncated,
+    ...(hasBase ? { changedBase: collapsed[0] } : {}),
+    changedBefore: collapsed[hasBase ? 1 : 0],
+    changedAfter: collapsed[hasBase ? 2 : 1],
+    hiddenAbove,
+    hiddenBelow,
+    charFocused: charFocus.changed,
     totalBeforeLines: beforeLines.length,
     totalAfterLines: afterLines.length,
   };
@@ -92,62 +145,70 @@ export function summarizeTextDiffRegion(before: string, after: string): TextDiff
 
 export function describeProtectedLocalFields(resourceType: string, en: boolean): string {
   switch (resourceType) {
-    case "identity_template":
-      return en
-        ? "Protected locally: your engine binding, model gateway, official account/login, and execution permission are always preserved. Locally customized avatar and mounted tools are kept by default (unmodified template avatar and tool references still merge)."
-        : "本机受保护项：本机引擎绑定、模型网关、官方账号与登录方式、执行权限默认始终保护不被覆盖；你自定义修改的本机头像与工具挂载也会默认保留（未修改的模板头像与工具引用仍参与合并）。";
-    case "group_template":
-      return en
-        ? "Protected locally: each role's local engine/identity bindings and existing execution permissions are always preserved. Locally customized rules and tool mounts are kept by default (unmodified template tool references and rules still merge)."
-        : "本机受保护项：各岗位本机引擎与身份绑定、已有执行权限默认始终保护不被覆盖；你自定义修改的规则与工具挂载也会默认保留（未修改的模板共享工具与规则仍参与合并）。";
-    case "secretary_template":
-      return en
-        ? "Protected locally: your local memory (MEMORY.md), engine binding, approval mode, and governance/execution permissions are always preserved. Locally customized avatar is kept by default (unmodified template avatar still merges)."
-        : "本机受保护项：本机记忆（MEMORY.md）、引擎绑定、审批模式与管控/执行权限默认始终保护不被覆盖；你自定义修改的本机头像也会默认保留（未修改的模板头像仍参与合并）。";
     case "mcp":
       return en
-        ? "Protected locally: your stored credentials/secrets and local working directory are always preserved across updates."
-        : "本机受保护项：本机已保存的密钥/凭据与本地工作目录始终保护不被更新覆盖。";
+        ? "Protected locally: stored credentials/secrets and your local working folder are preserved across updates."
+        : "本机受保护项：本机已保存的凭据/密钥与本地工作目录默认受保护，不会被更新覆盖。";
     case "skill":
       return en
-        ? "Protected locally: your local edits and extra files are kept by default; only upstream changes merge and conflicts wait for your decision."
-        : "本机受保护项：你在本机修改过的技能内容与额外文件默认保留，仅合入新版改动并在冲突时由你逐项决定。";
+        ? "Protected locally: your local edits and extra files are kept by default; conflicts wait for your choice."
+        : "本机受保护项：你在本机修改过的技能内容与额外文件默认保留，冲突项会交由你确认。";
+    case "secretary_template":
+      return en
+        ? "Protected locally: local memory (MEMORY.md), engine bindings, and governance/execution permissions are preserved; your other local edits stay unless switched."
+        : "本机受保护项：本机记忆（MEMORY.md）、引擎绑定与权限设置默认受保护；其余你改过的配置也会默认保留。";
     default:
       return en
-        ? "Protected locally: local accounts, gateway bindings, credentials, and customizations are protected from silent overwrite."
-        : "本机受保护项：本机登录、网关绑定、凭据与个性化配置默认始终保护不被静默覆盖。";
+        ? "Protected locally: local engine/gateway/account bindings and execution permissions are preserved; your local edits stay unless switched."
+        : "本机受保护项：本机引擎/网关/账号绑定与执行权限默认受保护；你在本机改过的配置默认保留，不会静默覆盖。";
   }
 }
 
-export function classifyActiveUpgradeItems(upgrades: readonly MarketUpgradeItem[] | undefined): {
+export function classifyActiveUpgradeItems(
+  upgrades: readonly MarketUpgradeItem[] | undefined,
+  choices?: Readonly<Record<string, Readonly<Record<string, MarketMergeChoice>>>>,
+): {
   activeUpgrades: MarketUpgradeItem[];
-  conflictCount: number;
+  pendingConflictCount: number;
+  resolvedConflictCount: number;
   upstreamCount: number;
-  localCount: number;
+  localKeptCount: number;
   hasMerge: boolean;
 } {
   const activeUpgrades = (upgrades ?? []).filter(
     (u) => u.status === "fast-forward" || u.status === "three-way" || u.status === "conflicts",
   );
-  let conflictCount = 0;
+  let pendingConflictCount = 0;
+  let resolvedConflictCount = 0;
   let upstreamCount = 0;
-  let localCount = 0;
+  let localKeptCount = 0;
   let hasMerge = false;
   for (const item of activeUpgrades) {
     if (item.status === "three-way" || item.status === "conflicts") hasMerge = true;
+    const itemChoices = choices?.[item.packageId];
     for (const field of item.fields) {
+      const effectiveChoice = itemChoices?.[field.id] ?? field.defaultChoice ?? null;
       if (field.kind === "conflict") {
-        conflictCount += 1;
         hasMerge = true;
+        if (effectiveChoice) resolvedConflictCount += 1;
+        else pendingConflictCount += 1;
       } else if (field.kind === "upstream") {
         upstreamCount += 1;
       } else {
-        localCount += 1;
         hasMerge = true;
+        if (effectiveChoice === "use-upstream") upstreamCount += 1;
+        else localKeptCount += 1;
       }
     }
   }
-  return { activeUpgrades, conflictCount, upstreamCount, localCount, hasMerge };
+  return {
+    activeUpgrades,
+    pendingConflictCount,
+    resolvedConflictCount,
+    upstreamCount,
+    localKeptCount,
+    hasMerge,
+  };
 }
 
 function MergeFieldDiffRow({
@@ -187,30 +248,50 @@ function MergeFieldDiffRow({
 
   const textSummary =
     typeof field.local === "string" && typeof field.upstream === "string"
-      ? summarizeTextDiffRegion(field.local, field.upstream)
+      ? summarizeTextDiffRegion(
+          field.local,
+          field.upstream,
+          isConflict && typeof field.base === "string" ? field.base : undefined,
+        )
       : null;
 
-  const renderVal = (raw: unknown, side?: "base" | "local" | "upstream") => {
+  const anyTruncated = Boolean(
+    textSummary?.truncated ||
+      isBackendPreviewTruncated(field.base) ||
+      isBackendPreviewTruncated(field.local) ||
+      isBackendPreviewTruncated(field.upstream),
+  );
+
+  const fallbackTruncates = (raw: unknown): boolean =>
+    typeof raw === "string" && raw.length > LONG_TEXT_EXPAND_CHAR_THRESHOLD;
+
+  const canExpand = Boolean(
+    textSummary
+      ? textSummary.canExpand
+      : fallbackTruncates(field.base) || fallbackTruncates(field.local) || fallbackTruncates(field.upstream),
+  );
+
+  const renderVal = (raw: unknown, side: "base" | "local" | "upstream") => {
     if (isSecId && typeof raw === "string" && raw.trim()) {
       const id = raw.trim();
       const name = resolveIdentName?.(id) || id;
       return (
-        <span className="market-diff-text">
+        <span className="market-diff-text" title={name !== id ? id : undefined}>
           {name}
-          {name !== id && (
-            <>
-              {" "}(<code>{id}</code>)
-            </>
-          )}
         </span>
       );
     }
-    if (textSummary && typeof raw === "string" && (side === "local" || side === "upstream")) {
-      return (
-        <pre className={`market-text-diff-box${side === "local" ? " is-before" : " is-after"}`}>
-          {expanded ? raw : side === "local" ? textSummary.changedBefore : textSummary.changedAfter}
-        </pre>
-      );
+    if (textSummary && typeof raw === "string") {
+      const focused =
+        side === "base"
+          ? textSummary.changedBase
+          : side === "local"
+            ? textSummary.changedBefore
+            : textSummary.changedAfter;
+      if (focused !== undefined) {
+        const toneClass = side === "local" ? " is-before" : side === "upstream" ? " is-after" : "";
+        return <pre className={`market-text-diff-box${toneClass}`}>{expanded ? raw : focused}</pre>;
+      }
     }
     if (typeof raw === "string" && (raw.length > LONG_TEXT_CHAR_THRESHOLD || raw.includes("\n"))) {
       const shown =
@@ -222,12 +303,33 @@ function MergeFieldDiffRow({
     return renderFieldValue(raw, field.path, displayName, en);
   };
 
-  const needsExpandToggle = Boolean(
-    textSummary?.isLong ||
-      (typeof field.base === "string" && field.base.length > LONG_TEXT_EXPAND_CHAR_THRESHOLD) ||
-      (typeof field.local === "string" && field.local.length > LONG_TEXT_EXPAND_CHAR_THRESHOLD) ||
-      (typeof field.upstream === "string" && field.upstream.length > LONG_TEXT_EXPAND_CHAR_THRESHOLD),
-  );
+  const regionHint = (() => {
+    const parts: string[] = [];
+    if (textSummary && (textSummary.hiddenAbove > 0 || textSummary.hiddenBelow > 0 || textSummary.charFocused)) {
+      if (textSummary.hiddenAbove > 0 || textSummary.hiddenBelow > 0) {
+        const folded: string[] = [];
+        if (textSummary.hiddenAbove > 0) {
+          folded.push(en ? `${textSummary.hiddenAbove} above` : `上方 ${textSummary.hiddenAbove} 行`);
+        }
+        if (textSummary.hiddenBelow > 0) {
+          folded.push(en ? `${textSummary.hiddenBelow} below` : `下方 ${textSummary.hiddenBelow} 行`);
+        }
+        parts.push(
+          en ? `Focused on changed region (folded ${folded.join(", ")})` : `已定位变化区域（已折叠${folded.join("、")}）`,
+        );
+      } else {
+        parts.push(en ? "Focused near changed text" : "已定位变化附近片段");
+      }
+    }
+    if (anyTruncated) {
+      parts.push(
+        en
+          ? "Exceeds preview length limit; showing leading portion only"
+          : "超出预览长度上限，仅展示前段内容",
+      );
+    }
+    return parts.join(en ? " · " : " · ");
+  })();
 
   return (
     <div
@@ -239,23 +341,9 @@ function MergeFieldDiffRow({
       <div className="market-conflict-field-head">
         <div className="market-diff-field-title-group">
           <span className="market-conflict-field-label">{label}</span>
-          {field.kind === "historical-drift" && (
-            <span className="market-diff-kind-tag is-local">
-              {en ? "Local preference" : "本机偏好"}
-            </span>
-          )}
-          {isUpstream && (
+          {isLocalLike && currentChoice === "use-upstream" && (
             <span className="market-diff-kind-tag is-upstream">
-              {en ? "Will apply update" : "将合入新版"}
-            </span>
-          )}
-          {isLocalLike && (
-            <span
-              className={`market-diff-kind-tag ${currentChoice === "use-upstream" ? "is-upstream" : "is-local"}`}
-            >
-              {currentChoice === "use-upstream"
-                ? en ? "Switched to new version" : "已选采纳新版"
-                : en ? "Kept locally" : "默认保留本机"}
+              {en ? "Adopting new version" : "已改选采纳新版"}
             </span>
           )}
         </div>
@@ -285,28 +373,20 @@ function MergeFieldDiffRow({
         )}
       </div>
 
-      {(textSummary || needsExpandToggle) && (
+      {(regionHint || canExpand) && (
         <div className="market-text-diff-meta">
-          {textSummary ? (
-            <span>
-              {textSummary.leadingSame > 0 || textSummary.trailingSame > 0
-                ? en
-                  ? `Changed region (${textSummary.leadingSame} unchanged lines above, ${textSummary.trailingSame} below)`
-                  : `已定位变化区域（上方 ${textSummary.leadingSame} 行、下方 ${textSummary.trailingSame} 行未改动）`
-                : en
-                  ? `${textSummary.totalBeforeLines} → ${textSummary.totalAfterLines} lines`
-                  : `${textSummary.totalBeforeLines} 行 → ${textSummary.totalAfterLines} 行`}
-            </span>
-          ) : (
-            <span />
-          )}
-          {needsExpandToggle && (
+          <span>{regionHint}</span>
+          {canExpand && (
             <button
               type="button"
               className="market-text-diff-toggle"
               onClick={() => setExpanded((v) => !v)}
             >
-              {expanded ? (en ? "Show changes only" : "收起未改行") : (en ? "Expand full text" : "展开全文")}
+              {expanded
+                ? en ? "Show changes only" : "收起未改内容"
+                : anyTruncated
+                  ? en ? "Expand loaded preview" : "展开已加载前段"
+                  : en ? "Expand full text" : "展开全文"}
             </button>
           )}
         </div>
@@ -393,8 +473,14 @@ export function MarketUpgradeDiffSection<P extends MarketPackage = MarketPackage
   renderFieldValue,
   en,
 }: MarketUpgradeDiffProps<P>) {
-  const { activeUpgrades, conflictCount, upstreamCount, localCount, hasMerge } =
-    classifyActiveUpgradeItems(preview.upgrades);
+  const {
+    activeUpgrades,
+    pendingConflictCount,
+    resolvedConflictCount,
+    upstreamCount,
+    localKeptCount,
+    hasMerge,
+  } = classifyActiveUpgradeItems(preview.upgrades, options.choices);
   if (activeUpgrades.length === 0) return null;
 
   const heading = hasMerge
@@ -410,19 +496,24 @@ export function MarketUpgradeDiffSection<P extends MarketPackage = MarketPackage
       <div className="market-upgrade-diff-head">
         <h3>{heading}</h3>
         <div className="market-diff-summary-pills">
-          {conflictCount > 0 && (
-            <span className="market-diff-summary-pill is-conflict">
-              {en ? `${conflictCount} conflict(s)` : `${conflictCount} 项冲突待决定`}
+          {pendingConflictCount > 0 && (
+            <span className="market-diff-summary-pill is-conflict" data-summary-pill="pending-conflicts">
+              {en ? `${pendingConflictCount} conflict(s) pending` : `${pendingConflictCount} 项冲突待决定`}
+            </span>
+          )}
+          {resolvedConflictCount > 0 && (
+            <span className="market-diff-summary-pill is-local" data-summary-pill="resolved-conflicts">
+              {en ? `${resolvedConflictCount} conflict(s) resolved` : `${resolvedConflictCount} 项冲突已决定`}
             </span>
           )}
           {upstreamCount > 0 && (
-            <span className="market-diff-summary-pill is-upstream">
-              {en ? `${upstreamCount} incoming` : `${upstreamCount} 项新版改动`}
+            <span className="market-diff-summary-pill is-upstream" data-summary-pill="upstream">
+              {en ? `${upstreamCount} adopting new` : `${upstreamCount} 项将合入新版`}
             </span>
           )}
-          {localCount > 0 && (
-            <span className="market-diff-summary-pill is-local">
-              {en ? `${localCount} local kept` : `${localCount} 项本机保留`}
+          {localKeptCount > 0 && (
+            <span className="market-diff-summary-pill is-local" data-summary-pill="local-kept">
+              {en ? `${localKeptCount} local kept` : `${localKeptCount} 项本机保留`}
             </span>
           )}
         </div>
@@ -437,6 +528,19 @@ export function MarketUpgradeDiffSection<P extends MarketPackage = MarketPackage
           const upstream = item.fields.filter((f) => f.kind === "upstream");
           const localKept = item.fields.filter((f) => f.kind === "local" || f.kind === "historical-drift");
           const itemChoices = options.choices?.[item.packageId];
+          const pendingInGroup = conflicts.filter((f) => !(itemChoices?.[f.id] ?? f.defaultChoice)).length;
+          const switchedLocalCount = localKept.filter(
+            (f) => (itemChoices?.[f.id] ?? f.defaultChoice) === "use-upstream",
+          ).length;
+          const keptLocalCount = localKept.length - switchedLocalCount;
+          const localGroupHeading =
+            switchedLocalCount === 0
+              ? en ? "Your local edits (kept by default)" : "将保留的你的本机修改"
+              : keptLocalCount === 0
+                ? en ? "Your local edits (switched to new version)" : "你的本机修改（已改选采纳新版）"
+                : en
+                  ? `Your local edits (${keptLocalCount} kept, ${switchedLocalCount} adopting new)`
+                  : `你的本机修改（保留 ${keptLocalCount} 项，改采纳新版 ${switchedLocalCount} 项）`;
 
           return (
             <div
@@ -470,7 +574,11 @@ export function MarketUpgradeDiffSection<P extends MarketPackage = MarketPackage
                           ? en ? "Identity & configuration conflicts" : "需你拍板的冲突（含身份绑定）"
                           : en ? "Conflicts requiring your decision" : "需你拍板的冲突"}
                     </h4>
-                    <span className="market-diff-group-count market-num">{conflicts.length}</span>
+                    <span className="market-diff-group-count market-num">
+                      {pendingInGroup > 0
+                        ? en ? `${pendingInGroup} pending` : `${pendingInGroup} 待决定`
+                        : en ? "Resolved" : "已决定"}
+                    </span>
                   </div>
                   <p className="market-field-note">
                     {onlySecIdentityConflict
@@ -528,7 +636,7 @@ export function MarketUpgradeDiffSection<P extends MarketPackage = MarketPackage
               {localKept.length > 0 && (
                 <div className="market-diff-group is-local" data-diff-group="local">
                   <div className="market-diff-group-head">
-                    <h4>{en ? "Your local edits (kept by default)" : "将保留的你的本机修改"}</h4>
+                    <h4>{localGroupHeading}</h4>
                     <span className="market-diff-group-count market-num">{localKept.length}</span>
                   </div>
                   <p className="market-field-note">

@@ -72,8 +72,6 @@ function initialFocusState(): {
         ? {
             itemId: installed.itemId,
             ...(installed.action ? { action: installed.action } : {}),
-            ...(installed.intentVersion ? { intentVersion: installed.intentVersion } : {}),
-            ...(installed.intentCommit ? { intentCommit: installed.intentCommit } : {}),
             seq: 1,
           }
         : null,
@@ -182,18 +180,13 @@ function MarketHubAppInner() {
   }, [reloadInventory]);
 
   const openInstalled = useCallback(
-    (
-      itemId?: string,
-      options?: { action?: string; intentVersion?: string; intentCommit?: string },
-    ) => {
+    (itemId?: string, options?: { action?: string }) => {
       setMarketView("installed");
       setBrowseFocus(null);
       if (itemId && itemId.trim()) {
         setInstalledFocus({
           itemId: itemId.trim(),
           ...(options?.action ? { action: options.action } : {}),
-          ...(options?.intentVersion ? { intentVersion: options.intentVersion } : {}),
-          ...(options?.intentCommit ? { intentCommit: options.intentCommit } : {}),
           seq: ++focusSeqRef.current,
         });
       } else {
@@ -218,11 +211,7 @@ function MarketHubAppInner() {
   const handleFocus = useCallback((payload: ShellFocusPayload) => {
     const installedTarget = readInstalledFocus(payload);
     if (installedTarget) {
-      openInstalled(installedTarget.itemId, {
-        action: installedTarget.action,
-        intentVersion: installedTarget.intentVersion,
-        intentCommit: installedTarget.intentCommit,
-      });
+      openInstalled(installedTarget.itemId, { action: installedTarget.action });
       return;
     }
     const browseTarget = readBrowseFocus(payload);

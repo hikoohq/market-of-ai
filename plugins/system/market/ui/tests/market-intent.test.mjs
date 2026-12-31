@@ -69,14 +69,12 @@ test("readInstalledFocus recognizes tab=installed|adopted with itemId and legacy
   assert.deepEqual(
     readInstalledFocus(
       marketHashFocus(
-        "#embedded?pageId=market&tab=installed&itemId=adopted%3Askill%2Fnotes&action=preview-upgrade&intentVersion=2.0.0&intentCommit=" + "a".repeat(40),
+        "#embedded?pageId=market&tab=installed&itemId=adopted%3Askill%2Fnotes&action=preview-upgrade",
       ),
     ),
     {
       itemId: "adopted:skill/notes",
       action: "preview-upgrade",
-      intentVersion: "2.0.0",
-      intentCommit: "a".repeat(40),
     },
   );
   assert.equal(readInstalledFocus({ pageId: "market", tab: "market" }), null);

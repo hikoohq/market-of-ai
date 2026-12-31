@@ -63,6 +63,12 @@ export function TrustedPublishersDrawer({
   const busy = submitting || removingId !== null;
   const publishers = inventory?.trustedPublishers ?? [];
   const officialKeyStatus = resolveOfficialKeyStatus(inventory, en);
+  const builtInKeyHeading =
+    officialKeyStatus.state === "unofficial"
+      ? (en ? "Unofficial build key" : "非官方构建公钥")
+      : officialKeyStatus.state === "unverified"
+        ? (en ? "Built-in signing key" : "当前内置公钥")
+        : (en ? "Official Hikoo key" : "Hikoo 官方公钥");
 
   async function handleChoosePemFile() {
     if (!bridge?.chooseFile || busy) return;
@@ -138,6 +144,7 @@ export function TrustedPublishersDrawer({
       onClose={onClose}
       busy={busy}
       size="md"
+      className="market-trust-drawer"
       eyebrow={en ? "Plugins & Market · Security" : "插件与市场 · 签名信任"}
       title={en ? "Trusted Publisher Keys" : "信任公钥管理"}
       footer={
@@ -164,9 +171,9 @@ export function TrustedPublishersDrawer({
       }
     >
       <div className="market-drawer-stack">
-        <section className="market-drawer-card" aria-label={en ? "Official signing key" : "官方签名公钥"}>
+        <section className="market-drawer-card" aria-label={builtInKeyHeading}>
           <div className="market-drawer-card-head">
-            <h3>{en ? "Official Hikoo key" : "Hikoo 官方公钥"}</h3>
+            <h3>{builtInKeyHeading}</h3>
             <StatusBadge tone={officialKeyStatus.tone} data-official-key-state={officialKeyStatus.state}>
               {officialKeyStatus.label}
             </StatusBadge>
@@ -186,6 +193,12 @@ export function TrustedPublishersDrawer({
                   : "当前构建内置公钥不在官方白名单内（例如本地临时密钥或第三方构建公钥），已标记为非官方构建公钥，不支持自动更新与官方插件热更新。"
               }
             />
+          ) : officialKeyStatus.state === "unverified" ? (
+            <p className="market-field-note">
+              {en
+                ? "The host did not report official key trust verification for this build; treating the built-in key as unverified."
+                : "当前宿主未上报内置公钥的官方白名单校验结果，暂标注为未验证。"}
+            </p>
           ) : !inventory?.officialKeyFingerprint ? (
             <p className="market-field-note">
               {en

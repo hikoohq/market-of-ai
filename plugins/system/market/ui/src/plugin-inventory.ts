@@ -65,7 +65,7 @@ export interface PluginInventory {
 }
 
 export interface OfficialKeyStatusView {
-  state: "official" | "unofficial" | "missing";
+  state: "official" | "unofficial" | "unverified" | "missing";
   tone: "ok" | "waiting";
   label: string;
 }
@@ -80,7 +80,10 @@ export function resolveOfficialKeyStatus(
   if (inventory.officialKeyTrusted === true) {
     return { state: "official", tone: "ok", label: en ? "Official key configured" : "已配置官方公钥" };
   }
-  return { state: "unofficial", tone: "waiting", label: en ? "Unofficial build key" : "非官方构建公钥" };
+  if (inventory.officialKeyTrusted === false) {
+    return { state: "unofficial", tone: "waiting", label: en ? "Unofficial build key" : "非官方构建公钥" };
+  }
+  return { state: "unverified", tone: "waiting", label: en ? "Unverified" : "未验证" };
 }
 
 export interface PluginVerifyResult {
