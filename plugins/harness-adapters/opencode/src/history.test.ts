@@ -103,8 +103,14 @@ test("OpenCode keeps confirmed usage across zero-init cancel and honors native w
     { info: { id: "a5", role: "assistant", providerID: "pB", modelID: "m", tokens: { input: 18_000, output: 10 } }, parts: [{ id: "p5", type: "text", text: "nolimit" }] },
   ];
   let idx = 0;
+  let tuiBusy = true, acknowledge = false;
   const server = createServer((req, res) => {
     req.resume();
+    if (req.url === "/session/status") return res.end(JSON.stringify(tuiBusy ? { s: { type: "retry" } } : {}));
+    if (req.method === "POST" && req.url === "/session/s/abort") {
+      if (acknowledge) tuiBusy = false;
+      return res.end(JSON.stringify(acknowledge));
+    }
     if (req.url === "/provider") res.end(JSON.stringify({ all: [{ id: "pA", models: { m: { limit: { context: 32_000 } } } }, { id: "p1m", models: { "claude-sonnet-4-6": { limit: { context: 1_000_000 } } } }, { id: "p200", models: { "claude-sonnet-4-6": { limit: { context: 200_000 } } } }] }));
     else if (req.url === "/event") { res.writeHead(200, { "content-type": "text/event-stream" }); res.end(); }
     else res.end(JSON.stringify(turns[idx++]));
@@ -123,6 +129,13 @@ test("OpenCode keeps confirmed usage across zero-init cancel and honors native w
   assert.deepEqual([(await session.send("1")).metrics?.contextPercent, (await session.send("2")).complete, (await session.status()).metrics?.contextPercent], [94, false, 94]);
   assert.deepEqual([(await session.send("3")).metrics?.contextPercent, (await session.send("4")).metrics?.contextWindowTokens, (await session.status()).metrics?.contextPercent], [18, 200_000, 90]);
   assert.deepEqual([(await session.send("5")).metrics?.contextWindowTokens, (await session.status()).metrics?.contextPercent], [undefined, undefined]);
+  assert.ok(session.tuiConnection());
+  assert.equal((await session.status()).state, "running");
+  await assert.rejects(session.interrupt(), { code: "FAILED_PRECONDITION" });
+  acknowledge = true;
+  await session.interrupt();
+  assert.equal(tuiBusy, false);
+  assert.equal((await session.status()).state, "idle");
   await session.close();
   assert.equal(await session.fileSize(), null);
 });

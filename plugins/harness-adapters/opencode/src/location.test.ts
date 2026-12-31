@@ -168,10 +168,10 @@ createServer(async (req, res) => {
     entryPath, cwd: root, action: "new", model: "prov/m1", systemPrompt: "sys", reasoningEffort: "high", environment,
   });
   t.after(() => session.close());
-  async function waitFor(entry: string) {
+  async function waitFor(entry: string, count = 1) {
     for (let i = 0; i < 100; i++) {
       const log = await readFile(activity, "utf8").catch(() => "");
-      if (log.includes(entry)) return;
+      if (log.split(entry).length > count) return;
       await delay(10);
     }
     assert.fail("Missing request or stream event: " + entry);
@@ -197,6 +197,14 @@ createServer(async (req, res) => {
     model: { providerID: "prov", modelID: "m1" }, system: "sys", variant: "high", parts: [{ type: "text", text: "mid-turn" }],
   });
   await waitFor("SSE closed");
+  const pending = session.send("stop after submission");
+  await waitFor("POST /message", 2);
+  await session.interrupt!();
+  assert.partialDeepStrictEqual(await pending, { accepted: true, complete: false, error: "Turn interrupted." });
+  const resumed = session.send("after interruption");
+  await waitFor("POST /message", 3);
+  await session.steer!("continue");
+  assert.equal((await resumed).complete, true);
   await rm(target);
   await writeFile(target, "incomplete credentials");
   await session.close();

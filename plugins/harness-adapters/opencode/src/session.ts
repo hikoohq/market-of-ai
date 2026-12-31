@@ -449,6 +449,11 @@ export class OpenCodeHttpSession implements HarnessSession {
     const signal = options.signal ? AbortSignal.any([options.signal, turn.controller.signal]) : turn.controller.signal;
     const onAbort = () => { void this.interrupt().catch(() => {}); };
     options.signal?.addEventListener("abort", onAbort, { once: true });
+    const interruptedResult = () => {
+      const error = "Turn interrupted.";
+      this.emit({ type: "turn-failed", messageId, error });
+      return { messageId, nativeSessionId: this.nativeSessionId, accepted: Boolean(turn.submitted), complete: false, error };
+    };
     const prevMetrics = this.lastMetrics;
     let turnHasSpeed = false;
     const stream = new OpenCodeTurnStream(this.nativeSessionId, messageId, (event) => this.emit(event), (usage, streamDurationMs) => {
@@ -471,11 +476,7 @@ export class OpenCodeHttpSession implements HarnessSession {
         body = { providerID, modelID };
       }
       unsubscribe = await this.subscribeTurn(stream, turn.controller.signal);
-      if (signal.aborted) {
-        const error = "Turn interrupted.";
-        this.emit({ type: "turn-failed", messageId, error });
-        return { messageId, nativeSessionId: this.nativeSessionId, accepted: false, complete: false, error };
-      }
+      if (signal.aborted) return interruptedResult();
       turn.submitted = true;
       const raw = await this.request("POST", path + "/" + method, body, signal, 0);
       if (method === "summarize" && raw === true && !signal.aborted) {
@@ -531,6 +532,8 @@ export class OpenCodeHttpSession implements HarnessSession {
     } catch (error) {
       this.lastMetrics = rollbackSpeed(this.lastMetrics, prevMetrics);
       this.flushMetrics();
+      // Acknowledging /abort also closes the pending HTTP request for the turn.
+      if (turn.abort && await turn.abort.then(() => true, () => false)) return interruptedResult();
       const wrapped = isVortexError(error)
         ? new VortexError(error.code, error.message, {
           ...error.details,
@@ -590,14 +593,22 @@ export class OpenCodeHttpSession implements HarnessSession {
     return { accepted: true, mode: "native" };
   }
 
+  private async abortSession() {
+    const ack = await this.request<boolean>("POST", `/session/${encodeURIComponent(this.nativeSessionId)}/abort`, {});
+    if (ack !== true) throw failedPrecondition("OpenCode did not acknowledge the interruption.");
+    this.tuiStatus = undefined;
+  }
+
   async interrupt(): Promise<void> {
     const turn = this.activeTurn;
-    if (!turn || this.closed || this.child.exitCode !== null) return;
+    if (this.closed || this.child.exitCode !== null) return;
+    if (!turn) {
+      if (this.tuiCandidate) await this.abortSession();
+      return;
+    }
     if (!turn.submitted) turn.controller.abort();
-    turn.abort ??= this.request<boolean>("POST", `/session/${encodeURIComponent(this.nativeSessionId)}/abort`, {}).then(ack => {
-      if (ack !== true) throw failedPrecondition("OpenCode did not acknowledge the interruption.");
-      turn.controller.abort();
-    }).catch(error => { turn.abort = undefined; throw error; });
+    turn.abort ??= this.abortSession().then(() => turn.controller.abort())
+      .catch(error => { turn.abort = undefined; throw error; });
     return turn.abort;
   }
 
