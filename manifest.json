@@ -142,7 +142,7 @@
         "readme": "readme.md"
       },
       "path": "group-templates/hikoo-code-review-squad",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "5aae055ef02eb0963939f17df76b5d7d19ebb9527f4ef6ae719078ab99ba48c1",
@@ -582,7 +582,7 @@
         "readme": "readme.md"
       },
       "path": "group-templates/hikoo-research-writing-team",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "4ceb6f80e4294421601a51dd50189edc22186c036e4b76c4d5c4636ba8d05792",
@@ -662,7 +662,7 @@
         "readme": "readme.md"
       },
       "path": "group-templates/hikoo-solo-pair",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "fe7da6a695c20557905b98e1bf97655a72cca5e388fa499af1bf935d7f9122c8",
@@ -3734,7 +3734,7 @@
         "readme": "readme.md"
       },
       "path": "secretary-templates/code-reviewer-advisor",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "9f419accd3b585a198b83f5d1e9baa222e8025d573ef7c61c76b37fe47aa9829",
@@ -3841,7 +3841,7 @@
         "readme": "readme.md"
       },
       "path": "secretary-templates/ops-oncall-watcher",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "cedc3f6edb3e0c0f890004fed6ad9f51044aa7c6c016cf144841a4d33087ebe2",
@@ -3894,7 +3894,7 @@
         "readme": "readme.md"
       },
       "path": "secretary-templates/personal-assistant",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "3d69522c5713d96c9308d90e4e4143cfff4a81ea4db7b84157592587daf3b1b4",
@@ -3948,7 +3948,7 @@
         "readme": "readme.md"
       },
       "path": "secretary-templates/research-writer",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "59dcbbe4b372c31723ae61549d8ae3d43911513a71894b33b59c640c01a868de",
@@ -4139,7 +4139,7 @@
         "skill": "payload/SKILL.md"
       },
       "path": "skills/doc-distill",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "3d2e3d8e0f83d69b1feb705d04e972592945152337dce3e0abc63b61073fd127",
@@ -4183,7 +4183,7 @@
         "skill": "payload/SKILL.md"
       },
       "path": "skills/minimal-bug-triage",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "6a375dfee8786f7159780675ad12f4bb9580893a41f1c5a89b9a937fa9e2c079",
@@ -4226,7 +4226,7 @@
         "skill": "payload/SKILL.md"
       },
       "path": "skills/pr-diff-summary",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "dbaf03441ad9dadb17652594d1f9938129728b5739f06ee38b8c70a00d97ed73",
@@ -4422,7 +4422,7 @@
         "skill": "payload/SKILL.md"
       },
       "path": "skills/spec-acceptance-checklist",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "updated_at": "2026-12-26T16:49:33+08:00",
       "source": "official",
       "content_sha256": "602d85eec3c3567a9de6311a7b2124ef876a96a0ec2cc2154b5c3a19c548acb1",
@@ -4861,7 +4861,7 @@
       "id": "group-templates/hikoo-code-review-squad",
       "version": "1.0.0",
       "path": "group-templates/hikoo-code-review-squad",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "5aae055ef02eb0963939f17df76b5d7d19ebb9527f4ef6ae719078ab99ba48c1",
       "dependency_lock": [
         {
@@ -6207,7 +6207,7 @@
       "id": "group-templates/hikoo-research-writing-team",
       "version": "1.0.0",
       "path": "group-templates/hikoo-research-writing-team",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "4ceb6f80e4294421601a51dd50189edc22186c036e4b76c4d5c4636ba8d05792",
       "dependency_lock": [
         {
@@ -6256,7 +6256,7 @@
       "id": "group-templates/hikoo-solo-pair",
       "version": "1.0.0",
       "path": "group-templates/hikoo-solo-pair",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "fe7da6a695c20557905b98e1bf97655a72cca5e388fa499af1bf935d7f9122c8",
       "dependency_lock": [
         {
@@ -9231,7 +9231,7 @@
       "id": "secretary-templates/code-reviewer-advisor",
       "version": "1.0.0",
       "path": "secretary-templates/code-reviewer-advisor",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "9f419accd3b585a198b83f5d1e9baa222e8025d573ef7c61c76b37fe47aa9829",
       "dependency_lock": [
         {
@@ -9400,7 +9400,7 @@
       "id": "secretary-templates/ops-oncall-watcher",
       "version": "1.0.0",
       "path": "secretary-templates/ops-oncall-watcher",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "cedc3f6edb3e0c0f890004fed6ad9f51044aa7c6c016cf144841a4d33087ebe2",
       "dependency_lock": [
         {
@@ -9425,7 +9425,7 @@
       "id": "secretary-templates/personal-assistant",
       "version": "1.0.0",
       "path": "secretary-templates/personal-assistant",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "3d69522c5713d96c9308d90e4e4143cfff4a81ea4db7b84157592587daf3b1b4",
       "dependency_lock": [
         {
@@ -9450,7 +9450,7 @@
       "id": "secretary-templates/research-writer",
       "version": "1.0.0",
       "path": "secretary-templates/research-writer",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "59dcbbe4b372c31723ae61549d8ae3d43911513a71894b33b59c640c01a868de",
       "dependency_lock": [
         {
@@ -9534,7 +9534,7 @@
       "id": "skills/doc-distill",
       "version": "1.0.0",
       "path": "skills/doc-distill",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "3d2e3d8e0f83d69b1feb705d04e972592945152337dce3e0abc63b61073fd127",
       "dependency_lock": [],
       "compat": {
@@ -9564,7 +9564,7 @@
       "id": "skills/minimal-bug-triage",
       "version": "1.0.0",
       "path": "skills/minimal-bug-triage",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "6a375dfee8786f7159780675ad12f4bb9580893a41f1c5a89b9a937fa9e2c079",
       "dependency_lock": [],
       "compat": {
@@ -9579,7 +9579,7 @@
       "id": "skills/pr-diff-summary",
       "version": "1.0.0",
       "path": "skills/pr-diff-summary",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "dbaf03441ad9dadb17652594d1f9938129728b5739f06ee38b8c70a00d97ed73",
       "dependency_lock": [],
       "compat": {
@@ -9654,7 +9654,7 @@
       "id": "skills/spec-acceptance-checklist",
       "version": "1.0.0",
       "path": "skills/spec-acceptance-checklist",
-      "commit_sha": "14515a717ead971ff71518f63a62f5b2f2da2b35",
+      "commit_sha": "4b71032663891edcbfb3e3ed4f73cd09a628227a",
       "content_sha256": "602d85eec3c3567a9de6311a7b2124ef876a96a0ec2cc2154b5c3a19c548acb1",
       "dependency_lock": [],
       "compat": {
