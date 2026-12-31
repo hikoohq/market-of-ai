@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -728,4 +729,16 @@ test("MarketUpgradeDiffSection renders 3-way conflicts, upstream, local-kept, pr
   assert.match(html, /将保留的你的本机修改/);
   assert.match(html, /本机受保护项/);
   assert.ok(mod.describeProtectedLocalFields("mcp", true).includes("credentials"));
+});
+
+test("Upgrade-diff layout CSS surfaces merge diff and actions ahead of secondary template cards without hardcoded hex", () => {
+  const css = readFileSync(new URL("../src/components/market.css", import.meta.url), "utf8");
+  const blockIdx = css.indexOf("/* Upgrade-diff first-screen layout:");
+  assert.ok(blockIdx >= 0);
+  const block = css.slice(blockIdx);
+  assert.match(block, /\.market-inspector:has\(\[data-upgrade-merge-diff="true"\]\)\s*>\s*\.market-hero\s*\{[^}]*order:\s*0;/);
+  assert.match(block, /\.market-inspector:has\(\[data-upgrade-merge-diff="true"\]\)\s*>\s*\.market-setup\s*\{[^}]*order:\s*2;/);
+  assert.match(block, /\.market-inspector:has\(\[data-upgrade-merge-diff="true"\]\)\s*>\s*\.market-actions\s*\{[^}]*order:\s*3;/);
+  assert.match(block, /\.market-inspector:has\(\[data-upgrade-merge-diff="true"\]\)\s*>\s*\*\s*\{[^}]*order:\s*4;/);
+  assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|transition\s*:\s*all\b/i);
 });

@@ -475,7 +475,7 @@ export function MarketUpgradeDiffSection<P extends MarketPackage = MarketPackage
                   <p className="market-field-note">
                     {onlySecIdentityConflict
                       ? en
-                        ? "Your local secretary currently binds a different identity from the one selected above. Choose which identity to apply:"
+                        ? "Your local secretary currently binds a different identity from the one selected for this update. Choose which identity to apply:"
                         : "本机当前绑定的身份与本次选择不同，请选择保留本机或采纳本次选定的身份："
                       : en
                         ? "Both your local copy and the new market release modified these fields. Choose Keep local or Use new version for each:"
