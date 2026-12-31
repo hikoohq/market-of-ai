@@ -58,6 +58,9 @@ import { TrustedPublishersDrawer } from "./TrustedPublishersDrawer.js";
 
 export interface InstalledFocusRequest {
   itemId?: string;
+  action?: string;
+  intentVersion?: string;
+  intentCommit?: string;
   seq: number;
 }
 
@@ -191,7 +194,9 @@ export function MarketAdopted({
   const [statusFilter, setStatusFilter] = useState<InstalledStatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [ambiguousNotice, setAmbiguousNotice] = useState<string | null>(null);
+  const [upgradeFocusNotice, setUpgradeFocusNotice] = useState<string | null>(null);
   const [showUpgradePreview, setShowUpgradePreview] = useState(false);
+  const pendingAutoPreviewKeyRef = useRef<string | null>(null);
   const [confirmUninstallKey, setConfirmUninstallKey] = useState<string | null>(null);
   const [removeBrowsers, setRemoveBrowsers] = useState(false);
   const [secretaryPreview, setSecretaryPreview] = useState<
@@ -230,29 +235,73 @@ export function MarketAdopted({
   useEffect(() => {
     if (!focusRequest?.itemId) return;
     if (consumedFocusSeq.current === focusRequest.seq) return;
+    const wantsUpgradePreview = focusRequest.action === "preview-upgrade";
     const match = resolveInstalledFocusMatch(allEntries, focusRequest.itemId);
     if (match.kind === "exact") {
+      const entry = match.entry;
+      const entryUpgradePin =
+        entry.entryKind === "adopted" && entry.copy && !isProviderPresetType(entry.copy.type)
+          ? entry.copy.update
+          : entry.entryKind === "plugin" && entry.hasUpdate
+            ? entry.marketPin
+            : undefined;
+      const expectedVersion = focusRequest.intentVersion?.trim();
+      const expectedCommit = focusRequest.intentCommit?.trim().toLowerCase();
+      const targetMismatch = Boolean(
+        entryUpgradePin &&
+          ((expectedVersion && entryUpgradePin.version !== expectedVersion) ||
+            (expectedCommit && entryUpgradePin.commit.toLowerCase() !== expectedCommit)),
+      );
+      if (wantsUpgradePreview && (loading || inventoryLoading) && (!entryUpgradePin || targetMismatch)) {
+        return;
+      }
       consumedFocusSeq.current = focusRequest.seq;
       setAmbiguousNotice(null);
       setGroupFilter("all");
       setTypeFilter("all");
       setStatusFilter("all");
       setSearchQuery("");
-      setSelectedKey(match.entry.key);
-      setShowUpgradePreview(false);
+      setSelectedKey(entry.key);
       setViewMode("split");
       setMobileView("detail");
-      if (match.entry.copy) onPreview?.(match.entry.copy);
+      if (entry.copy) onPreview?.(entry.copy);
+      if (wantsUpgradePreview) {
+        if (entryUpgradePin) {
+          pendingAutoPreviewKeyRef.current = entry.key;
+          setShowUpgradePreview(true);
+          setUpgradeFocusNotice(
+            targetMismatch
+              ? en
+                ? `Catalog refreshed to v${entryUpgradePin.version}. Reviewing the latest diff below (no changes written yet).`
+                : `目录已更新至最新目标 v${entryUpgradePin.version}，以下为最新差异预览（不会自动写入）。`
+              : null,
+          );
+        } else {
+          pendingAutoPreviewKeyRef.current = null;
+          setShowUpgradePreview(false);
+          setUpgradeFocusNotice(
+            en
+              ? "This local copy currently has no pending update (it may already be up to date). No changes were made."
+              : "该本机副本当前暂无待应用更新（可能已是最新版本），未执行任何写入。",
+          );
+        }
+      } else {
+        pendingAutoPreviewKeyRef.current = null;
+        setShowUpgradePreview(false);
+        setUpgradeFocusNotice(null);
+      }
       return;
     }
     if (match.kind === "ambiguous") {
       consumedFocusSeq.current = focusRequest.seq;
+      pendingAutoPreviewKeyRef.current = null;
       setGroupFilter("all");
       setTypeFilter("all");
       setStatusFilter("all");
       setSearchQuery(focusRequest.itemId);
       setSelectedKey(undefined);
       setShowUpgradePreview(false);
+      setUpgradeFocusNotice(null);
       setMobileView("list");
       setAmbiguousNotice(
         en
@@ -263,6 +312,16 @@ export function MarketAdopted({
     }
     if (!loading && !inventoryLoading && inventoryLoaded) {
       consumedFocusSeq.current = focusRequest.seq;
+      pendingAutoPreviewKeyRef.current = null;
+      setShowUpgradePreview(false);
+      if (wantsUpgradePreview) {
+        setSelectedKey(undefined);
+        setAmbiguousNotice(
+          en
+            ? "Target local copy was not found (it may have been removed or renamed). No changes were made; refresh to verify."
+            : "未找到目标本机副本（可能已被移除或重命名），未执行任何写入，请刷新核对。",
+        );
+      }
     }
   }, [allEntries, en, focusRequest, inventoryLoaded, inventoryLoading, loading, onPreview]);
 
@@ -350,7 +409,14 @@ export function MarketAdopted({
 
   useEffect(() => {
     previewSeqRef.current += 1;
-    setShowUpgradePreview(false);
+    if (activeEntry?.key && pendingAutoPreviewKeyRef.current === activeEntry.key) {
+      pendingAutoPreviewKeyRef.current = null;
+      setShowUpgradePreview(true);
+    } else {
+      pendingAutoPreviewKeyRef.current = null;
+      setShowUpgradePreview(false);
+      setUpgradeFocusNotice(null);
+    }
     setConfirmUninstallKey(null);
     setRemoveBrowsers(false);
     setSecretaryPreview(null);
@@ -677,26 +743,39 @@ export function MarketAdopted({
 
     if (showUpgradePreview && upgradePin) {
       return (
-        <MarketInstallPanel
-          key={previewKey}
-          pin={upgradePin}
-          subjectMeta={{
-            id: upgradePin.id,
-            name: activeEntry.name,
-            type: activeEntry.type === "system_plugin" ? undefined : activeEntry.type,
-          }}
-          initialLocalId={activeEntry.copy?.localId}
-          versions={[]}
-          active
-          onSelect={() => undefined}
-          onCancel={() => setShowUpgradePreview(false)}
-          onInstalled={() => {
-            setShowUpgradePreview(false);
-            onApplied();
-          }}
-          onBusy={onBusy}
-          onViewLocalIdentity={onViewLocalIdentity}
-        />
+        <div className="sp-market-detail-wrap">
+          {upgradeFocusNotice && (
+            <p className="market-protected-note market-standalone-note" role="status" data-upgrade-focus-notice="true">
+              {upgradeFocusNotice}
+            </p>
+          )}
+          <MarketInstallPanel
+            key={previewKey}
+            pin={upgradePin}
+            subjectMeta={{
+              id: upgradePin.id,
+              name: activeEntry.name,
+              type: activeEntry.type === "system_plugin" ? undefined : activeEntry.type,
+            }}
+            initialLocalId={activeEntry.copy?.localId}
+            versions={[]}
+            active
+            onSelect={() => undefined}
+            onCancel={() => {
+              pendingAutoPreviewKeyRef.current = null;
+              setUpgradeFocusNotice(null);
+              setShowUpgradePreview(false);
+            }}
+            onInstalled={() => {
+              pendingAutoPreviewKeyRef.current = null;
+              setUpgradeFocusNotice(null);
+              setShowUpgradePreview(false);
+              onApplied();
+            }}
+            onBusy={onBusy}
+            onViewLocalIdentity={onViewLocalIdentity}
+          />
+        </div>
       );
     }
 
@@ -748,6 +827,12 @@ export function MarketAdopted({
             <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
           </div>
         </div>
+
+        {upgradeFocusNotice && (
+          <p className="market-protected-note" role="status" data-upgrade-focus-notice="true">
+            {upgradeFocusNotice}
+          </p>
+        )}
 
         <dl className="market-adopted-detail-meta">
           <dt>{en ? "Local copy" : "本机副本"}</dt>
@@ -1223,7 +1308,9 @@ export function MarketAdopted({
                     const badge = entryStatusBadge(entry, en);
                     const selectRow = () => {
                       if (disabledAll) return;
+                      pendingAutoPreviewKeyRef.current = null;
                       setAmbiguousNotice(null);
+                      setUpgradeFocusNotice(null);
                       setSelectedKey(entry.key);
                       if (entry.copy) onPreview?.(entry.copy);
                       setMobileView("detail");

@@ -36,6 +36,9 @@ const MARKET_INTENT_PAGES = new Set(["market", "plugin-hikoo-market"]);
 
 export interface MarketInstalledFocus {
   itemId?: string;
+  action?: string;
+  intentVersion?: string;
+  intentCommit?: string;
 }
 
 export interface MarketBrowseFocus {
@@ -56,7 +59,16 @@ export function readInstalledFocus(focus: MarketFocus | null): MarketInstalledFo
   }
   if (focus.pageId && !MARKET_INTENT_PAGES.has(focus.pageId)) return null;
   if (focus.tab !== "installed" && focus.tab !== "adopted") return null;
-  return focus.itemId ? { itemId: focus.itemId } : {};
+  const itemId = focus.itemId?.trim() || undefined;
+  const action = focus.action?.trim() || undefined;
+  const intentVersion = focus.intentVersion?.trim() || undefined;
+  const intentCommit = focus.intentCommit?.trim() || undefined;
+  return {
+    ...(itemId ? { itemId } : {}),
+    ...(action ? { action } : {}),
+    ...(intentVersion ? { intentVersion } : {}),
+    ...(intentCommit ? { intentCommit } : {}),
+  };
 }
 
 export function readBrowseFocus(focus: MarketFocus | null): MarketBrowseFocus | null {

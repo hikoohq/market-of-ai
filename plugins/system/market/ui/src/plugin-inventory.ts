@@ -57,10 +57,30 @@ export interface PluginInventoryItem {
 
 export interface PluginInventory {
   officialKeyConfigured: boolean;
+  officialKeyTrusted?: boolean;
   officialKeyFingerprint?: string;
   platformTarget: string;
   plugins: PluginInventoryItem[];
   trustedPublishers: Array<{ pluginId: string; fingerprint: string }>;
+}
+
+export interface OfficialKeyStatusView {
+  state: "official" | "unofficial" | "missing";
+  tone: "ok" | "waiting";
+  label: string;
+}
+
+export function resolveOfficialKeyStatus(
+  inventory: Pick<PluginInventory, "officialKeyConfigured" | "officialKeyTrusted"> | undefined,
+  en: boolean,
+): OfficialKeyStatusView {
+  if (!inventory?.officialKeyConfigured) {
+    return { state: "missing", tone: "waiting", label: en ? "Not configured" : "未配置" };
+  }
+  if (inventory.officialKeyTrusted === true) {
+    return { state: "official", tone: "ok", label: en ? "Official key configured" : "已配置官方公钥" };
+  }
+  return { state: "unofficial", tone: "waiting", label: en ? "Unofficial build key" : "非官方构建公钥" };
 }
 
 export interface PluginVerifyResult {
