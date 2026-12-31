@@ -424,8 +424,6 @@ export class AntigravityBridgeHost {
     const sidecarCmd = isElectron && process.platform !== "win32"
       ? { command: "/usr/bin/env", args: ["ELECTRON_RUN_AS_NODE=1", process.execPath, sidecarScript, this.bridgeSocketPath] }
       : { command: process.execPath, args: [sidecarScript, this.bridgeSocketPath] };
-    // Keep rejecting unreadable or malformed sidecar configuration before replacing it.
-    await readOptionalJsonObject(sidecarFile);
     await this.writeJsonIfChanged(
       sidecarFile,
       {
