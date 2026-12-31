@@ -171,8 +171,9 @@ test("W25-D1-01 formatPluginDisableBlockedError formats dirty-view FAILED_PRECON
   assert.ok(en && /unsaved edits/i.test(en) && /draft/i.test(en));
   assert.doesNotMatch(en, /[\u4e00-\u9fff]/);
 
-  // Boundary 1: wrapped cause error still resolves cleanly
+  // Boundary 1: 1-layer cause resolves cleanly; .data-wrapped error is ignored
   assert.ok(formatPluginDisableBlockedError({ cause: dirtyErr }, "工具", false));
+  assert.equal(formatPluginDisableBlockedError({ data: dirtyErr }, "工具", false), null);
 
   // Boundary 2: unrelated error code or reason returns null
   assert.equal(

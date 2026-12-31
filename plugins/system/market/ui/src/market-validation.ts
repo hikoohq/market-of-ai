@@ -222,28 +222,10 @@ export function formatPluginRollbackBlockedError(failure: unknown, pluginName: s
 /** Format FAILED_PRECONDITION disable rejections (`details.reason === "dirty-view"`) into clear bilingual guidance, or `null` otherwise. */
 export function formatPluginDisableBlockedError(failure: unknown, pluginName: string, en: boolean): string | null {
   const rec = failure && typeof failure === "object"
-    ? (failure as {
-        code?: unknown;
-        details?: { reason?: unknown };
-        data?: { code?: unknown; details?: { reason?: unknown } };
-        cause?: { code?: unknown; details?: { reason?: unknown }; data?: { code?: unknown; details?: { reason?: unknown } } };
-      })
+    ? (failure as { code?: unknown; details?: { reason?: unknown }; cause?: { code?: unknown; details?: { reason?: unknown } } })
     : null;
-  const code =
-    typeof rec?.code === "string"
-      ? rec.code
-      : typeof rec?.data?.code === "string"
-        ? rec.data.code
-        : typeof rec?.cause?.code === "string"
-          ? rec.cause.code
-          : typeof rec?.cause?.data?.code === "string"
-            ? rec.cause.data.code
-            : "";
-  const rawReason =
-    rec?.details?.reason ??
-    rec?.data?.details?.reason ??
-    rec?.cause?.details?.reason ??
-    rec?.cause?.data?.details?.reason;
+  const code = typeof rec?.code === "string" ? rec.code : typeof rec?.cause?.code === "string" ? rec.cause.code : "";
+  const rawReason = rec?.details?.reason ?? rec?.cause?.details?.reason;
   const reason = typeof rawReason === "string" ? rawReason.trim() : "";
   if (code !== "FAILED_PRECONDITION" || reason !== "dirty-view") return null;
   return en
