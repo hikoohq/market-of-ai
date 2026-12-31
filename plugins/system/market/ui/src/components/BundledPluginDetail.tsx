@@ -7,7 +7,11 @@ import {
   useUiLocale,
 } from "@hikoo-core/ai-weaver-ui/react";
 import { errorText } from "../identity-model.js";
-import { formatPluginRollbackBlockedError, formatPluginTargetLabel } from "../market-validation.js";
+import {
+  formatPluginDisableBlockedError,
+  formatPluginRollbackBlockedError,
+  formatPluginTargetLabel,
+} from "../market-validation.js";
 import {
   classifyInventoryPlugin,
   fineTypeLabel,
@@ -67,16 +71,22 @@ export function PluginDetailPanel({
   const [confirmUninstall, setConfirmUninstall] = useState(false);
   const [confirmRollback, setConfirmRollback] = useState<PluginInstalledRelease | null>(null);
   const [rollbackBlockedError, setRollbackBlockedError] = useState<unknown>(null);
+  const [disableBlockedError, setDisableBlockedError] = useState<unknown>(null);
 
   useEffect(() => {
     setConfirmUninstall(false);
     setConfirmRollback(null);
     setRollbackBlockedError(null);
-  }, [plugin.id, plugin.source]);
+    setDisableBlockedError(null);
+  }, [plugin.id, plugin.source, plugin.enabled]);
 
   const rollbackBlockedNotice = rollbackBlockedError
     ? formatPluginRollbackBlockedError(rollbackBlockedError, plugin.name, en)
     : null;
+  const disableBlockedNotice =
+    plugin.enabled && disableBlockedError
+      ? formatPluginDisableBlockedError(disableBlockedError, plugin.name, en)
+      : null;
 
   const fineType = classifyInventoryPlugin(plugin);
   const protectedCore = isProtectedMarketPlugin(plugin.id);
@@ -116,10 +126,13 @@ export function PluginDetailPanel({
   }
 
   async function handleToggleEnabled() {
-    if (protectedCore || !mutable) return;
+    if (protectedCore || !mutable || !bridge || disabledAll) return;
     const nextEnabled = !plugin.enabled;
-    await runAction("toggle", async () => {
-      await bridge!.invoke("throne.plugins.setEnabled", { id: plugin.id, enabled: nextEnabled });
+    setDisableBlockedError(null);
+    setWorkingAction("toggle");
+    onBusy(true);
+    try {
+      await bridge.invoke("throne.plugins.setEnabled", { id: plugin.id, enabled: nextEnabled });
       toast.push({
         tone: "ok",
         text: nextEnabled
@@ -127,11 +140,22 @@ export function PluginDetailPanel({
           : (en ? `Disabled “${plugin.name}”.` : `已停用「${plugin.name}」。`),
       });
       await onChanged();
-    });
+    } catch (failure) {
+      const blockedMsg = !nextEnabled ? formatPluginDisableBlockedError(failure, plugin.name, en) : null;
+      if (blockedMsg) {
+        setDisableBlockedError(failure);
+      } else {
+        toast.push({ tone: "error", text: errorText(failure) });
+      }
+    } finally {
+      setWorkingAction(null);
+      onBusy(false);
+    }
   }
 
   async function handleUninstall() {
     if (protectedCore || !mutable) return;
+    setDisableBlockedError(null);
     await runAction("uninstall", async () => {
       await uninstallRuntimePlugin(bridge!, plugin.id, en);
       setConfirmUninstall(false);
@@ -149,6 +173,7 @@ export function PluginDetailPanel({
   async function handleRollback(release: PluginInstalledRelease) {
     if (!mutable || !bridge || disabledAll) return;
     setRollbackBlockedError(null);
+    setDisableBlockedError(null);
     setWorkingAction("rollback");
     onBusy(true);
     try {
@@ -384,6 +409,12 @@ export function PluginDetailPanel({
           </Button>
         )}
       </div>
+
+      {disableBlockedNotice && (
+        <div className="market-issue" role="alert" data-disable-blocked="true">
+          {disableBlockedNotice}
+        </div>
+      )}
 
       {confirmUninstall && !protectedCore && mutable && (
         <div className="market-uninstall-confirm market-adopted-confirm" role="alert">

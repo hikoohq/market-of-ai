@@ -3,6 +3,7 @@ import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { test } from "node:test";
 import {
   formatGroupLeadFact,
+  formatPluginDisableBlockedError,
   formatPluginRollbackBlockedError,
   formatPluginTargetLabel,
   formatTrustPublisherError,
@@ -155,4 +156,31 @@ test("F21-10 formatPluginRollbackBlockedError explains BUSY blockedReasons and r
   // Boundary 2: non-BUSY error or missing blockedReasons falls back to null
   assert.equal(formatPluginRollbackBlockedError({ code: "NOT_FOUND", message: "missing" }, "工作区", false), null);
   assert.equal(formatPluginRollbackBlockedError({ code: "BUSY", details: {} }, "工作区", false), null);
+});
+
+test("W25-D1-01 formatPluginDisableBlockedError formats dirty-view FAILED_PRECONDITION in ZH and EN", () => {
+  const dirtyErr = {
+    code: "FAILED_PRECONDITION",
+    message: "dirty view",
+    details: { pluginId: "hikoo.hand-of-ai", reason: "dirty-view" },
+  };
+  const zh = formatPluginDisableBlockedError(dirtyErr, "工具", false);
+  assert.ok(zh && /未保存编辑/.test(zh) && /草稿/.test(zh));
+
+  const en = formatPluginDisableBlockedError(dirtyErr, "Tools", true);
+  assert.ok(en && /unsaved edits/i.test(en) && /draft/i.test(en));
+  assert.doesNotMatch(en, /[\u4e00-\u9fff]/);
+
+  // Boundary 1: wrapped cause error still resolves cleanly
+  assert.ok(formatPluginDisableBlockedError({ cause: dirtyErr }, "工具", false));
+
+  // Boundary 2: unrelated error code or reason returns null
+  assert.equal(
+    formatPluginDisableBlockedError({ code: "FAILED_PRECONDITION", details: { reason: "other" } }, "工具", false),
+    null,
+  );
+  assert.equal(
+    formatPluginDisableBlockedError({ code: "INTERNAL", details: { reason: "dirty-view" } }, "工具", false),
+    null,
+  );
 });
