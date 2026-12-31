@@ -143,6 +143,40 @@ export function summarizeTextDiffRegion(
   };
 }
 
+export function formatTextDiffRegionHint(
+  summary: Pick<TextDiffRegionSummary, "hiddenAbove" | "hiddenBelow" | "charFocused"> | null,
+  opts: { expanded: boolean; canExpand: boolean; truncated: boolean; en: boolean },
+): string {
+  const { expanded, canExpand, truncated, en } = opts;
+  const parts: string[] = [];
+  if (!expanded && summary && (summary.hiddenAbove > 0 || summary.hiddenBelow > 0 || summary.charFocused)) {
+    if (summary.hiddenAbove > 0 || summary.hiddenBelow > 0) {
+      const folded: string[] = [];
+      if (summary.hiddenAbove > 0) {
+        folded.push(en ? `${summary.hiddenAbove} above` : `上方 ${summary.hiddenAbove} 行`);
+      }
+      if (summary.hiddenBelow > 0) {
+        folded.push(en ? `${summary.hiddenBelow} below` : `下方 ${summary.hiddenBelow} 行`);
+      }
+      parts.push(
+        en ? `Focused on changed region (folded ${folded.join(", ")})` : `已定位变化区域（已折叠${folded.join("、")}）`,
+      );
+    } else {
+      parts.push(en ? "Focused near changed text" : "已定位变化附近片段");
+    }
+  } else if (expanded && canExpand && !truncated) {
+    parts.push(en ? "Showing full text" : "当前已展开全文");
+  }
+  if (truncated) {
+    parts.push(
+      en
+        ? "Exceeds preview length limit; showing leading portion only"
+        : "超出预览长度上限，仅展示前段内容",
+    );
+  }
+  return parts.join(" · ");
+}
+
 export function describeProtectedLocalFields(resourceType: string, en: boolean): string {
   switch (resourceType) {
     case "mcp":
@@ -303,33 +337,12 @@ function MergeFieldDiffRow({
     return renderFieldValue(raw, field.path, displayName, en);
   };
 
-  const regionHint = (() => {
-    const parts: string[] = [];
-    if (textSummary && (textSummary.hiddenAbove > 0 || textSummary.hiddenBelow > 0 || textSummary.charFocused)) {
-      if (textSummary.hiddenAbove > 0 || textSummary.hiddenBelow > 0) {
-        const folded: string[] = [];
-        if (textSummary.hiddenAbove > 0) {
-          folded.push(en ? `${textSummary.hiddenAbove} above` : `上方 ${textSummary.hiddenAbove} 行`);
-        }
-        if (textSummary.hiddenBelow > 0) {
-          folded.push(en ? `${textSummary.hiddenBelow} below` : `下方 ${textSummary.hiddenBelow} 行`);
-        }
-        parts.push(
-          en ? `Focused on changed region (folded ${folded.join(", ")})` : `已定位变化区域（已折叠${folded.join("、")}）`,
-        );
-      } else {
-        parts.push(en ? "Focused near changed text" : "已定位变化附近片段");
-      }
-    }
-    if (anyTruncated) {
-      parts.push(
-        en
-          ? "Exceeds preview length limit; showing leading portion only"
-          : "超出预览长度上限，仅展示前段内容",
-      );
-    }
-    return parts.join(en ? " · " : " · ");
-  })();
+  const regionHint = formatTextDiffRegionHint(textSummary, {
+    expanded,
+    canExpand,
+    truncated: anyTruncated,
+    en,
+  });
 
   return (
     <div

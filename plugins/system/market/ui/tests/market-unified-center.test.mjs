@@ -23,7 +23,7 @@ const bundle = await build({
       'import { MarketAdopted } from "./src/components/MarketAdopted.tsx";',
       'import { PluginDetailPanel, BundledPluginDetail } from "./src/components/BundledPluginDetail.tsx";',
       'import { PluginVerifyCard } from "./src/components/PluginVerifyCard.tsx";',
-      'export { classifyActiveUpgradeItems, describeProtectedLocalFields, MarketUpgradeDiffSection, summarizeTextDiffRegion } from "./src/components/MarketUpgradeDiffSection.tsx";',
+      'export { classifyActiveUpgradeItems, describeProtectedLocalFields, formatTextDiffRegionHint, MarketUpgradeDiffSection, summarizeTextDiffRegion } from "./src/components/MarketUpgradeDiffSection.tsx";',
       'function makeBridge() {',
       '  return {',
       '    invoke: async () => undefined,',
@@ -699,6 +699,9 @@ test("MarketUpgradeDiffSection aligns 3-way hunks, avoids fake expand, updates l
   assert.match(region.changedBase, /^… \(2\)\nl3\nl4\nbase-rule/);
   assert.match(region.changedBefore, /^… \(2\)\nl3\nl4\nlocal-rule/);
   assert.match(region.changedAfter, /^… \(2\)\nl3\nl4\nnew-rule/);
+  assert.match(mod.formatTextDiffRegionHint(region, { expanded: false, canExpand: true, truncated: false, en: false }), /已折叠上方 2 行/);
+  assert.equal(mod.formatTextDiffRegionHint(region, { expanded: true, canExpand: true, truncated: false, en: false }), "当前已展开全文");
+  assert.equal(mod.formatTextDiffRegionHint(region, { expanded: true, canExpand: true, truncated: true, en: false }), "超出预览长度上限，仅展示前段内容");
 
   // Fully rewritten text with nothing folded must not render a no-op expand toggle.
   const noFold = mod.summarizeTextDiffRegion("A".repeat(420), "B".repeat(420));
