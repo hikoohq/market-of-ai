@@ -14,7 +14,7 @@ const bundle = await build({
       'import { DEFAULT_UI_PREFERENCES } from "@hikoo-core/ai-law-contracts";',
       'import { UiBridgeProvider } from "@hikoo-core/ai-weaver-ui/react";',
       'export { compareVersion } from "@hikoo-plugins/system-shared/browser";',
-      'export { mergeDiscoverCatalog, buildInstalledEntries, findInstalledEntryByFocusId, resolveInstalledFocusMatch, matchesInstalledStatusFilter, discoverCardBadge, isPluginMutable, isOfflineVerifyInstallable, isRequiresMarketError, applyInstallRequiresMarket, uninstallRuntimePlugin, uninstallAdoptedResource, classifyInventoryPlugin, fineTypeToGroup } from "./src/plugin-inventory.ts";',
+      'export { mergeDiscoverCatalog, buildInstalledEntries, findInstalledEntryByFocusId, resolveInstalledFocusMatch, matchesInstalledStatusFilter, discoverCardBadge, isPluginMutable, isOfflineVerifyInstallable, isRequiresMarketError, applyInstallRequiresMarket, uninstallRuntimePlugin, uninstallAdoptedResource, classifyInventoryPlugin, fineTypeToGroup, resolveOfficialKeyStatus } from "./src/plugin-inventory.ts";',
       'export { isManagementDeniedError } from "./src/usePluginInventory.ts";',
       'export { sanitizeMarketPreviewPlaceholders } from "./src/market-model.ts";',
       'export { buildMajorGroupOptions, buildFineTypeOptions, filterCatalogItems } from "./src/components/market-catalog-filter.ts";',
@@ -23,6 +23,7 @@ const bundle = await build({
       'import { MarketAdopted } from "./src/components/MarketAdopted.tsx";',
       'import { PluginDetailPanel, BundledPluginDetail } from "./src/components/BundledPluginDetail.tsx";',
       'import { PluginVerifyCard } from "./src/components/PluginVerifyCard.tsx";',
+      'export { classifyActiveUpgradeItems, describeProtectedLocalFields, MarketUpgradeDiffSection, summarizeTextDiffRegion } from "./src/components/MarketUpgradeDiffSection.tsx";',
       'function makeBridge() {',
       '  return {',
       '    invoke: async () => undefined,',
@@ -668,4 +669,63 @@ test("sanitizeMarketPreviewPlaceholders replaces {identity} in change diff field
   assert.equal(sanitized.changes[0].fields[0].after[1].name, "常识裁判大肥鱼 A");
   assert.equal(sanitized.changes[0].fields[1].after.nodes[0].label, "项目组负责中肥鱼");
   assert.equal(sanitized.packages[1].groupSource.members[0].overrideName, "项目组负责{identity}");
+});
+
+test("resolveOfficialKeyStatus marks only whitelisted official keys as ok and flags unofficial build keys cleanly", () => {
+  assert.deepEqual(
+    mod.resolveOfficialKeyStatus({ officialKeyConfigured: true, officialKeyTrusted: true }, false),
+    { state: "official", tone: "ok", label: "已配置官方公钥" },
+  );
+  assert.deepEqual(
+    mod.resolveOfficialKeyStatus({ officialKeyConfigured: true, officialKeyTrusted: false }, false),
+    { state: "unofficial", tone: "waiting", label: "非官方构建公钥" },
+  );
+  assert.deepEqual(
+    mod.resolveOfficialKeyStatus({ officialKeyConfigured: true, officialKeyTrusted: undefined }, true),
+    { state: "unofficial", tone: "waiting", label: "Unofficial build key" },
+  );
+  assert.deepEqual(
+    mod.resolveOfficialKeyStatus({ officialKeyConfigured: false, officialKeyTrusted: false }, false),
+    { state: "missing", tone: "waiting", label: "未配置" },
+  );
+});
+
+test("MarketUpgradeDiffSection renders 3-way conflicts, upstream, local-kept, protected note, and long-text focus", () => {
+  const beforeDoc = ["l1", "l2", "l3", "l4", "old-rule", "t1", "t2", "t3", "t4"].join("\n");
+  const afterDoc = ["l1", "l2", "l3", "l4", "new-rule", "t1", "t2", "t3", "t4"].join("\n");
+  const region = mod.summarizeTextDiffRegion(beforeDoc, afterDoc);
+  assert.ok(region && region.isLong && region.leadingSame === 4 && region.trailingSame === 4);
+  assert.match(region.changedBefore, /old-rule/);
+  assert.match(region.changedAfter, /new-rule/);
+
+  const html = mod.renderWithBridge(
+    mod.createElement(mod.MarketUpgradeDiffSection, {
+      preview: {
+        target: { id: "identity-templates/coder", type: "identity_template" },
+        upgrades: [{
+          packageId: "identity-templates/coder", type: "identity_template", name: "研发猫", localId: "coder",
+          baseVersion: "1.0.0", targetVersion: "2.0.0", status: "conflicts",
+          fields: [
+            { id: "systemPrompt", path: "systemPrompt", kind: "conflict", base: "base", local: "mine", upstream: "theirs", defaultChoice: null },
+            { id: "description", path: "description", kind: "upstream", base: "", local: "", upstream: "新版说明", defaultChoice: "use-upstream" },
+            { id: "bio", path: "bio", kind: "local", base: "orig", local: "my bio", upstream: "orig", defaultChoice: "keep-local" },
+          ],
+        }],
+      },
+      options: {},
+      onSelectChoice: () => {},
+      secIdentityConflict: null,
+      onlySecIdentityConflict: false,
+      resolveIdentName: (id) => id,
+      renderFieldValue: (v) => String(v ?? ""),
+      en: false,
+    }),
+  );
+  assert.match(html, /更新与三方合并差异/);
+  assert.match(html, /需你拍板的冲突/);
+  assert.match(html, /原版基准/);
+  assert.match(html, /将合入的新版改动/);
+  assert.match(html, /将保留的你的本机修改/);
+  assert.match(html, /本机受保护项/);
+  assert.ok(mod.describeProtectedLocalFields("mcp", true).includes("credentials"));
 });

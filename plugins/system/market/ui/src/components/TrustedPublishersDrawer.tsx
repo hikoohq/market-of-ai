@@ -16,7 +16,7 @@ import {
   trustedPublisherValidationMessage,
   validateTrustedPublisherInput,
 } from "../market-validation.js";
-import type { PluginInventory } from "../plugin-inventory.js";
+import { resolveOfficialKeyStatus, type PluginInventory } from "../plugin-inventory.js";
 
 export interface TrustedPublishersDrawerProps {
   open: boolean;
@@ -62,6 +62,7 @@ export function TrustedPublishersDrawer({
 
   const busy = submitting || removingId !== null;
   const publishers = inventory?.trustedPublishers ?? [];
+  const officialKeyStatus = resolveOfficialKeyStatus(inventory, en);
 
   async function handleChoosePemFile() {
     if (!bridge?.chooseFile || busy) return;
@@ -166,24 +167,32 @@ export function TrustedPublishersDrawer({
         <section className="market-drawer-card" aria-label={en ? "Official signing key" : "官方签名公钥"}>
           <div className="market-drawer-card-head">
             <h3>{en ? "Official Hikoo key" : "Hikoo 官方公钥"}</h3>
-            <StatusBadge tone={inventory?.officialKeyConfigured ? "ok" : "waiting"}>
-              {inventory?.officialKeyConfigured
-                ? (en ? "Configured" : "已配置")
-                : (en ? "Not configured" : "未配置")}
+            <StatusBadge tone={officialKeyStatus.tone} data-official-key-state={officialKeyStatus.state}>
+              {officialKeyStatus.label}
             </StatusBadge>
           </div>
-          {inventory?.officialKeyFingerprint ? (
+          {inventory?.officialKeyFingerprint && (
             <p className="market-field-note">
               {en ? "Fingerprint: " : "公钥指纹："}
               <code>{inventory.officialKeyFingerprint}</code>
             </p>
-          ) : (
+          )}
+          {officialKeyStatus.state === "unofficial" ? (
+            <Notice
+              tone="warn"
+              text={
+                en
+                  ? "This build's signing key is not in the official Hikoo trust list (e.g. a local ephemeral or third-party build key). Official automatic updates and plugin hot updates are disabled."
+                  : "当前构建内置公钥不在官方白名单内（例如本地临时密钥或第三方构建公钥），已标记为非官方构建公钥，不支持自动更新与官方插件热更新。"
+              }
+            />
+          ) : !inventory?.officialKeyFingerprint ? (
             <p className="market-field-note">
               {en
                 ? "Official releases are verified against the built-in Hikoo release key."
                 : "官方插件发行包由内置 Hikoo 官方公钥自动校验。"}
             </p>
-          )}
+          ) : null}
         </section>
 
         <section className="market-drawer-card" aria-label={en ? "Third-party trusted keys" : "第三方已信任公钥"}>

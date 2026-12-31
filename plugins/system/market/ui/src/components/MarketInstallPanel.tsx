@@ -48,6 +48,7 @@ import {
 } from "../market-relations.js";
 import { MarketHistoryBackBar, MarketPackageRelations } from "./MarketPackageRelations.js";
 import { MarketUninstallBlockCard, type MarketUninstallBlock } from "./MarketUninstallBlockCard.js";
+import { MarketUpgradeDiffSection } from "./MarketUpgradeDiffSection.js";
 
 interface SubjectOverviewMeta {
   id: string;
@@ -642,6 +643,7 @@ export function MarketInstallPanel({
           onViewLocal={bridge || onViewLocalIdentity ? navigateLocalTarget : undefined}
           onUninstallLocal={bridge ? handleUninstallLocal : undefined}
           onManageInstalled={onManageInstalled ? handleManageInstalled : undefined}
+          renderUpgradeDiff={(ctx) => <MarketUpgradeDiffSection {...ctx} />}
           renderTargetOverview={(p) => {
             const shownSummary = (p.skillSource?.description ?? p.mcpSource?.description ?? p.providerSource?.description ?? p.summary)?.trim();
             const showExtraPurpose = Boolean(!p.secretarySource && !p.groupSource && !p.identitySource && p.publishedPurpose && p.publishedPurpose.trim() !== shownSummary);
