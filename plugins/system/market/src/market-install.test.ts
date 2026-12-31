@@ -742,6 +742,32 @@ test('a group offers every ready identity and route, validates per-model effort 
   assert.deepEqual(await read('identities/frugal.json'), originalLocal);
 });
 
+test('switching a template from a locked gateway to native creates a new binding for the same model', async t => {
+  const { home, installer, first, next, lead, read } = await seatFixture(t, 'group');
+  const bind = { mode: 'new-bind', harnessId: 'claude-local', modelChoice: { mode: 'explicit', model: 'replacement' } } as const;
+  const gateway = { ...bind, supply: { mode: 'gateway', gatewayId: 'local-gateway' } } as const;
+  const seed = { ...pin(first), options: { identityBindings: { [lead.id]: gateway } } };
+  assert.ok((await installer.install({ ...seed, previewId: (await installer.preview(seed)).previewId })).ok);
+  const file = 'identities/review-lead.json', old = await read(file);
+  delete old.gateway;
+  const priorChoice = async () => (await installer.preview(pin(next))).seatIdentityPlan!.identities.find(row => row.depMarketId === lead.id)!.effectiveChoice;
+  old.supply = { mode: 'follow-base' };
+  await writeFile(join(home, file), JSON.stringify(old));
+  assert.deepEqual(await priorChoice(), { mode: 'use-existing', localId: 'review-lead' });
+  old.supply = { mode: 'locked-whitelist', whitelist: ['gw:local-gateway:replacement'] };
+  await writeFile(join(home, file), JSON.stringify(old));
+  assert.partialDeepStrictEqual(await priorChoice(), gateway);
+  const native = { ...bind, supply: { mode: 'native' } } as const;
+  const request = { ...pin(next), options: { identityBindings: { [lead.id]: native },
+    choices: { [lead.id]: { model: 'keep-local' as const } } } };
+  const preview = await installer.preview(request);
+  assert.ok((await installer.install({ ...request, previewId: preview.previewId })).ok, JSON.stringify(preview.issues));
+  const id = (await read('templates/groups/review-team.json')).members[0].identity;
+  assert.equal((await read('identities/' + id + '.json')).native, true);
+  assert.equal((await read('market/installations.json')).templateInstances['group_template/review-team'].bindings[lead.id], id);
+  assert.deepEqual(await read(file), old);
+});
+
 test('seat blockers use the expanded identity name for empty and self fallback chains', async t => {
   const { installer, first, lead, deputy, observer, spare } = await seatFixture(t, 'group');
   const omit = { mode: 'omit' } as const;

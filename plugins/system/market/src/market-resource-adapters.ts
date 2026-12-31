@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { isExecutionPermissionMode, JSON_RPC_ERRORS, type IdentityMarketRecommendations, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
+import { isExecutionPermissionMode, JSON_RPC_ERRORS, type IdentityMarketRecommendations, type IdentitySupplyConfig, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { checkId, GATEWAY_PROTOCOL_ORDER, isPublicMarketSkillPath, type Document } from '@hikoo-core/ai-scroll-spec';
 import {
   error, fields, identityMarketId, packageDocument, qualify, templateSource, text,
@@ -23,7 +23,7 @@ export interface MarketResourceExportResult {
   revision: string | null;
   document: Document | null;
   excludedFields: readonly string[];
-  localBindings?: IdentityBindings;
+  localBindings?: IdentityBindings & { supply?: IdentitySupplyConfig };
   localMeta?: { targetId?: string; cwd?: string; secretKeys: string[]; readOnlyNative?: boolean };
   readOnlyNative?: boolean;
 }

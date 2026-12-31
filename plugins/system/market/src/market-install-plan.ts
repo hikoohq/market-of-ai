@@ -1,6 +1,6 @@
 import { isUtf8 } from 'node:buffer';
 import { isDeepStrictEqual as equal } from 'node:util';
-import { isValidHikooId, isVortexError, resolveIdentityNameTemplate, type CoreIdentityItem, type HarnessAccountAuthStatusResult,
+import { isNativeHarnessAccountId, isValidHikooId, isVortexError, resolveIdentityNameTemplate, type CoreIdentityItem, type HarnessAccountAuthStatusResult,
   type HarnessListModelsResult, type HarnessModelCatalogEntry, type PluginHostBridge } from '@hikoo-core/ai-law-contracts';
 import { checkId, collectGroupModels, collectProviderModels, getGatewayIngressProtocols, isProviderGateway,
   type Document, type Gateway, type ProviderGateway } from '@hikoo-core/ai-scroll-spec';
@@ -67,6 +67,19 @@ function modelDetails(catalog: HarnessListModelsResult | undefined, id: string |
   if (exact) return exact;
   const matches = catalog?.models.filter(row => modelMatchScore(row.id, id) > 0);
   return matches?.length === 1 ? matches[0] : undefined;
+}
+
+function directRoute(local: MarketResourceExportResult): (IdentityBindings & { lockedModel?: string }) | undefined {
+  const { supply, ...bindings } = local.localBindings ?? {};
+  if (!supply) return bindings;
+  if (supply.mode !== 'locked-whitelist' || supply.whitelist?.length !== 1) return;
+  const [entry] = supply.whitelist;
+  if (entry.startsWith('gw:')) {
+    const [, gateway, ...model] = entry.split(':');
+    return { ...bindings, gateway, lockedModel: model.join(':') };
+  }
+  const accountId = entry.slice('acct:'.length);
+  return { ...bindings, accountId: isNativeHarnessAccountId(accountId) ? undefined : accountId };
 }
 
 function preservesHistoricalChoice(requested: IdentityChoice | undefined, historical: IdentityChoice) {
@@ -719,10 +732,12 @@ export class MarketInstallPlan {
     this.parentTools.set(release.id, preserved);
   }
 
-  private historicalChoice(local: MarketResourceExportResult): IdentityChoice {
-    const { harness, gateway, accountId } = local.localBindings ?? {};
+  private historicalChoice(local: MarketResourceExportResult, localId: string): IdentityChoice {
+    const route = directRoute(local);
+    if (!route) return { mode: 'use-existing', localId };
+    const { harness, gateway, accountId, lockedModel } = route;
     if (!harness) return { mode: 'pending' };
-    const model = text(local.document?.model);
+    const model = lockedModel ?? text(local.document?.model);
     return { mode: 'new-bind', harnessId: harness,
       supply: gateway ? { mode: 'gateway', gatewayId: gateway } : accountId ? { mode: 'account', accountId } : { mode: 'native' },
       modelChoice: model ? { mode: 'explicit', model } : { mode: 'engine-default' },
@@ -822,7 +837,7 @@ export class MarketInstallPlan {
       const preferred = localId ? ranked.find(row => row.localId === localId && row.tier === 'same-origin')
         : ranked.find(row => row.tier === 'same-origin' || row.tier === 'same-model-exact');
       const useExisting = (localId: string): IdentityChoice => ({ mode: 'use-existing', localId });
-      const historicalBinding = historical && previous ? adopted ? this.historicalChoice(previous) : useExisting(historical.localId) : undefined;
+      const historicalBinding = historical && previous ? adopted ? this.historicalChoice(previous, historical.localId) : useExisting(historical.localId) : undefined;
       const keepHistorical = historicalBinding && (!localId || localId === historicalId) && preservesHistoricalChoice(explicit.choice, historicalBinding);
       const effectiveChoice = explicit.choice ?? (keepHistorical ? historicalBinding
         : formerlyOmitted.has(dep.id) && !localId ? { mode: 'omit' } : preferred ? useExisting(preferred.localId) : { mode: 'pending' });
@@ -832,7 +847,7 @@ export class MarketInstallPlan {
         upgradeDiff: receipt ? formerlyOmitted.has(dep.id) ? 'previously-omitted' : !prior ? 'new' : equal(prior, dep) ? 'unchanged' : 'updated' : undefined };
       selections.set(dep.id, selection);
       if (historical && keepHistorical) {
-        this.identityTargets.set(dep.id, { id: historical.localId, reuse: !adopted });
+        this.identityTargets.set(dep.id, { id: historical.localId, reuse: historicalBinding.mode === 'use-existing' });
       } else {
         const selected = explicit.choice;
         if (selected?.mode === 'use-existing' && !ranked.some(row => row.localId === selected.localId))
@@ -1097,7 +1112,7 @@ export class MarketInstallPlan {
           await this.checkCompatibility(item, { ...initial.bindings, targetId: initial.targetId }, null, candidate, provisional, true, initial);
         }
       } else {
-        const localBindings = local.localBindings ?? {};
+        const localBindings = directRoute(local) ?? local.localBindings ?? {};
         await this.checkCompatibility(item, localBindings, current, candidate, provisional, false);
         if (!equal(candidate.tools, current?.tools)) this.checkTools(pkg, candidate, await this.capabilities(localBindings));
       }
