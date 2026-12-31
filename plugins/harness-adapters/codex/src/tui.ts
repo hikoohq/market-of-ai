@@ -113,6 +113,7 @@ export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions)
   if (!options.omitTools && sandbox) args.push("-c", "sandbox_mode=" + JSON.stringify(sandbox));
   if (permissionMode === "read-only" || permissionMode === "full-access") args.push("-c", 'approval_policy="never"');
   if (options.model) args.push("-m", options.model);
+  if (!nativeSessionId && options.systemPrompt) args.push("-c", "developer_instructions=" + tomlValue(options.systemPrompt));
   if (explicitHome) {
     env.CODEX_HOME = codexHome;
     env.CODEX_SQLITE_HOME = resolve(spec?.dataDir ?? env.CODEX_SQLITE_HOME ?? codexHome);

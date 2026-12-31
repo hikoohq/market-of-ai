@@ -3,7 +3,7 @@ import { failedPrecondition, type HarnessSessionOptions, type HarnessTuiPrepareO
   type HarnessTuiPreparedLaunch } from "@hikoo-core/ai-law-contracts";
 import { prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
 import { openCodeGatewayModel, openCodeGatewayModels, openCodeV1Permission } from "./launch.js";
-import { configureOpenCodeV2 } from "./v2/launch.js";
+import { configureOpenCodeV2, HIKOO_AGENT } from "./v2/launch.js";
 
 function configureOpenCode(options: HarnessSessionOptions, env: Record<string, string>, major: 1 | 2) {
   const { configDir, dataDir, stateDir, cacheDir } = options.environment ?? {};
@@ -14,6 +14,11 @@ function configureOpenCode(options: HarnessSessionOptions, env: Record<string, s
   }
   if (major === 2) return configureOpenCodeV2(options, env);
   const content: Record<string, unknown> = {};
+  const prompt = !options.nativeSessionId && options.systemPrompt;
+  if (prompt) {
+    content.agent = { [HIKOO_AGENT]: { mode: "primary", prompt } };
+    content.default_agent = HIKOO_AGENT;
+  }
   const permission = openCodeV1Permission(options);
   if (permission) content.permission = permission;
   const endpoint = options.modelEndpoint;
@@ -38,7 +43,11 @@ function configureOpenCode(options: HarnessSessionOptions, env: Record<string, s
         "hikoo-mcp", resolve(options.cwd, server.cwd ?? "."), server.command, ...(server.args ?? [])], environment: resolveMcpPairs(server.env) }
       : { type: "remote", url: server.url, headers: resolveMcpPairs(server.headers) },
   ]));
-  if (Object.keys(content).length) env.OPENCODE_CONFIG_CONTENT = JSON.stringify(content);
+  if (Object.keys(content).length) {
+    const json = JSON.stringify(content);
+    // OpenCode expands {env:...} and {file:...} before parsing JSON. Keep the prompt literal.
+    env.OPENCODE_CONFIG_CONTENT = prompt ? json.replace(JSON.stringify(prompt), value => value.replaceAll("{", "\\u007b")) : json;
+  }
 }
 
 export async function prepareTuiLaunch(prepareOptions: HarnessTuiPrepareOptions, major: 1 | 2 = 1): Promise<HarnessTuiPreparedLaunch> {

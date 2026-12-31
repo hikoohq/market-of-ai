@@ -284,6 +284,17 @@ test("Claude Code reuses its transcript ID and removes private TUI materials", a
   assert.deepEqual(await readdir(f.tempDir), []);
 });
 
+test("new Codex and OpenCode 1.x terminals carry the identity prompt", async t => {
+  const systemPrompt = '回答 "OK"\nC:\\work {env:EXAMPLE}';
+  const codex = await (await fixture(t, "codex")).prepare({ systemPrompt });
+  const override = codex.args.find(arg => arg.startsWith("developer_instructions="));
+  const opencode = await (await fixture(t, "opencode")).prepare({ systemPrompt });
+  const config = JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT ?? "{}");
+  assert.doesNotMatch(opencode.env.OPENCODE_CONFIG_CONTENT ?? "", /\{env:EXAMPLE\}/);
+  assert.deepEqual([override && parseToml(override).developer_instructions, config.agent?.[config.default_agent]?.prompt],
+    [systemPrompt, systemPrompt]);
+});
+
 test("Codex TUI preserves CLI routing, approval, host MCP overrides and credential isolation", async t => {
   const f = await fixture(t, "codex");
   await mkdir(f.configDir, { recursive: true });
