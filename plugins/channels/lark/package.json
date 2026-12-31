@@ -1,6 +1,6 @@
 {
   "name": "@hikoo-ext/channel-lark",
-  "version": "0.3.18",
+  "version": "0.3.19",
   "description": "Lark 渠道 · Lark Channel",
   "license": "Apache-2.0",
   "type": "module",
