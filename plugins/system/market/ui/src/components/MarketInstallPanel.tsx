@@ -558,7 +558,11 @@ export function MarketInstallPanel({
   );
   const hasActiveUpgrade = Boolean(
     latestPreview?.upgrades?.some(
-      (u) => u.status === "fast-forward" || u.status === "three-way" || u.status === "conflicts",
+      (u) =>
+        u.status === "fast-forward" ||
+        u.status === "three-way" ||
+        u.status === "conflicts" ||
+        u.fields.some((f) => f.kind === "conflict"),
     ),
   );
   const upstreamBanner = topUpstreamAttribution ? (

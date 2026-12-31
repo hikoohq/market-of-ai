@@ -743,3 +743,49 @@ test("MarketUpgradeDiffSection aligns 3-way hunks, avoids fake expand, updates l
   assert.match(resolvedHtml, /本机受保护项/);
   assert.ok(mod.describeProtectedLocalFields("mcp", true).includes("credentials"));
 });
+
+test("M-01: MarketUpgradeDiffSection renders same-version secretary identity conflict for pending, keep-local, and up-to-date-with-conflict, while hiding plain up-to-date", () => {
+  const conflictField = {
+    id: "identity", path: "identity", kind: "conflict",
+    base: "id-a", local: "id-b", upstream: "id-a", defaultChoice: null,
+  };
+  const sameVersionItem = {
+    packageId: "secretary-templates/chief", type: "secretary_template", name: "主秘书", localId: "chief",
+    baseVersion: "1.0.0", targetVersion: "1.0.0", status: "conflicts",
+    fields: [conflictField],
+  };
+
+  // Primary fault capture: same-version unresolved conflict shows 1 pending & keep-local / use-upstream choices
+  const pendingSummary = mod.classifyActiveUpgradeItems([sameVersionItem]);
+  assert.equal(pendingSummary.activeUpgrades.length, 1);
+  assert.equal(pendingSummary.pendingConflictCount, 1);
+  const pendingHtml = mod.renderWithBridge(
+    mod.createElement(mod.MarketUpgradeDiffSection, {
+      preview: { target: { id: "secretary-templates/chief", type: "secretary_template" }, upgrades: [sameVersionItem] },
+      options: {},
+      onSelectChoice: () => {},
+      secIdentityConflict: { packageId: "secretary-templates/chief", field: conflictField, localId: "id-b", upstreamId: "id-a", choice: null, resolvedLocalId: null },
+      onlySecIdentityConflict: true,
+      resolveIdentName: (id) => ({ "id-a": "身份A", "id-b": "身份B" })[id] ?? id,
+      renderFieldValue: (v) => String(v ?? ""),
+      en: false,
+    }),
+  );
+  assert.match(pendingHtml, /保留本机/);
+  assert.match(pendingHtml, /采纳所选/);
+  assert.match(pendingHtml, /1 项冲突待决定/);
+
+  // Boundary 1: after choosing keep-local even if status becomes up-to-date, conflict card stays visible so user can switch
+  const keptOnUpToDate = mod.classifyActiveUpgradeItems(
+    [{ ...sameVersionItem, status: "up-to-date" }],
+    { "secretary-templates/chief": { identity: "keep-local" } },
+  );
+  assert.equal(keptOnUpToDate.activeUpgrades.length, 1);
+  assert.equal(keptOnUpToDate.resolvedConflictCount, 1);
+
+  // Boundary 2: plain up-to-date item without conflict fields remains hidden
+  const plainUpToDate = mod.classifyActiveUpgradeItems([
+    { ...sameVersionItem, status: "up-to-date", fields: [{ ...conflictField, kind: "local", defaultChoice: "keep-local" }] },
+  ]);
+  assert.equal(plainUpToDate.activeUpgrades.length, 0);
+});

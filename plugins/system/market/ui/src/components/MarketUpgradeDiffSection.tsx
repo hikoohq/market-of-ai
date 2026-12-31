@@ -210,7 +210,11 @@ export function classifyActiveUpgradeItems(
   hasMerge: boolean;
 } {
   const activeUpgrades = (upgrades ?? []).filter(
-    (u) => u.status === "fast-forward" || u.status === "three-way" || u.status === "conflicts",
+    (u) =>
+      u.status === "fast-forward" ||
+      u.status === "three-way" ||
+      u.status === "conflicts" ||
+      u.fields.some((f) => f.kind === "conflict"),
   );
   let pendingConflictCount = 0;
   let resolvedConflictCount = 0;
