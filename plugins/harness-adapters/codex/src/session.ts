@@ -157,7 +157,7 @@ export class CodexAppServerSession implements HarnessSession {
   private acquiringConn: Promise<AppServerConn> | null = null;
   private pendingAcquiringInterrupt = false;
   private pendingTurn: PendingTurn | null = null;
-  private externalSending: { done: Promise<void>; interrupt: AbortController } | null = null;
+  private externalSending: { done: Promise<boolean>; interrupt: AbortController; submittedTurn?: () => string | undefined } | null = null;
   private externalQueueReady: Promise<boolean> | null = null;
   private externalSteerTail = Promise.resolve();
   private threadState: "idle" | "error" = "idle";
@@ -521,11 +521,19 @@ export class CodexAppServerSession implements HarnessSession {
     this.acquiringConn = acquiring;
     let acquired: AppServerConn | undefined;
     let settled = false;
+    const cancelled = (): HarnessTurnResult => {
+      const error = "Turn interrupted.";
+      this.threadState = "idle";
+      this.threadErrorReason = undefined;
+      this.emit({ type: "turn-failed", messageId, error });
+      return { messageId, nativeSessionId: this.nativeSessionId, accepted: false, complete: false, error };
+    };
     try {
       const conn = await acquiring;
       acquired = conn;
       options.signal?.throwIfAborted();
       if (this.closed) throw unavailable("Codex session is closed.");
+      if (this.pendingAcquiringInterrupt) return cancelled();
       if (conn.externalWriter) {
         if (command) throw failedPrecondition("Codex Desktop currently owns the thread.", { code: "COMMAND_EXTERNAL_WRITER" });
         if (this.isGateway) {
@@ -554,11 +562,10 @@ export class CodexAppServerSession implements HarnessSession {
         text: "",
         stepStartedAt: Date.now(),
         prevMetrics: this.lastMetrics,
-        interruptRequested: this.pendingAcquiringInterrupt,
+        interruptRequested: false,
         resolve: resolveTurn,
         reject: rejectTurn,
       };
-      this.pendingAcquiringInterrupt = false;
       this.pendingTurn = pending;
       this.acquiringConn = null;
       if (options.signal) {
@@ -568,10 +575,15 @@ export class CodexAppServerSession implements HarnessSession {
         options.signal.addEventListener("abort", onAbort, { once: true });
         pending.signalCleanup = () => options.signal?.removeEventListener("abort", onAbort);
       }
+      const cancelPending = () => {
+        this.clearPendingTurn();
+        pending.resolve(cancelled());
+      };
       const start = async () => {
         pending.rolloutStart = await rolloutStartOffset(codexHistoryHome({ env: this.launch.env }), this.rolloutPath);
         if (this.pendingTurn !== pending) return;
         const threadId = this.nativeSessionId;
+        if (pending.interruptRequested) return cancelPending();
         if (command === "compact") {
           this.emit({ type: "notice", messageId, level: "info", text: "正在压缩会话。" });
           await conn.peer.call("thread/compact/start", { threadId });
@@ -594,6 +606,7 @@ export class CodexAppServerSession implements HarnessSession {
         }
         options.signal?.throwIfAborted();
         if (this.pendingTurn !== pending || this.closed) return;
+        if (pending.interruptRequested) return cancelPending();
         const input = [{ type: "text", text: content }, ...(skill ? [skill] : []), ...images];
         const response = asRecord(command === "review"
           ? await conn.peer.call("review/start", { threadId, delivery: "inline",
@@ -710,13 +723,20 @@ export class CodexAppServerSession implements HarnessSession {
     if (this.closed) return;
     if (this.acquiringConn) {
       this.pendingAcquiringInterrupt = true;
-      await this.acquiringConn.catch(() => null);
-      if (this.closed) return;
+      return;
     }
     const externalSending = this.externalSending;
     if (externalSending) {
-      externalSending.interrupt.abort();
-      await externalSending.done;
+      if (externalSending.submittedTurn) {
+        const turnId = externalSending.submittedTurn();
+        if (!turnId || !this.conn) throw failedPrecondition("尚未定位本轮任务，请在 Codex Desktop 中确认并中断。");
+        try {
+          await this.conn.peer.call("turn/interrupt", { threadId: this.nativeSessionId, turnId });
+        } catch {
+          throw failedPrecondition("Codex Desktop 未确认中断，任务可能仍在执行，请在桌面端确认。");
+        }
+      } else externalSending.interrupt.abort();
+      if (!await externalSending.done) throw failedPrecondition("Codex Desktop 未确认本轮任务已中断，请在桌面端确认。");
       return;
     }
     const pending = this.pendingTurn;
@@ -786,9 +806,8 @@ export class CodexAppServerSession implements HarnessSession {
     let resolveQueueReady!: (queued: boolean) => void;
     this.externalQueueReady = new Promise((resolveReady) => { resolveQueueReady = resolveReady; });
     const interrupt = new AbortController();
-    if (this.pendingAcquiringInterrupt) interrupt.abort();
-    this.pendingAcquiringInterrupt = false;
-    let finishQueue!: () => void;
+    let finishQueue!: (interrupted: boolean) => void;
+    let stopped = false;
     this.externalSending = { interrupt, done: new Promise(resolve => { finishQueue = resolve; }) };
     this.acquiringConn = null;
     const fail = (error: string, nativeTurnId?: string, turnUsage?: HarnessTurnResult["turnUsage"]) => {
@@ -801,8 +820,10 @@ export class CodexAppServerSession implements HarnessSession {
       const { result, interrupted } = await readQueuedTurn(conn.peer, this.launch, this.nativeSessionId, text, messageId, {
         pollIntervalMs: this.pollIntervalMs, idleTimeoutMs: this.idleTimeoutMs, signal: options.signal,
         localInterrupt: interrupt.signal, isClosed: () => this.closed,
+        onSubmitting: submittedTurn => { this.externalSending!.submittedTurn = submittedTurn; },
         onQueued: () => resolveQueueReady(true), emit: event => this.emit(event), onFailure: fail,
       });
+      stopped = interrupted;
       this.threadState = result.complete || interrupted ? "idle" : "error";
       this.threadErrorReason = result.complete || interrupted ? undefined : result.error;
       if (result.error) fail(result.error, result.nativeTurnId, result.turnUsage);
@@ -813,7 +834,7 @@ export class CodexAppServerSession implements HarnessSession {
       this.externalQueueReady = null;
       await this.releaseConn(conn);
       this.externalSending = null;
-      finishQueue();
+      finishQueue(stopped);
     }
   }
 

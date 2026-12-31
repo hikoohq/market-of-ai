@@ -47,6 +47,13 @@ if (process.argv[2] === "queue") {
 read(msg => {
   if (msg.method === "thread/resume")
     return send({ id: msg.id, error: { code: -32600, message: "thread already has an active writer" } });
+  if (msg.method === "turn/interrupt") {
+    const last = load().at(-1);
+    if (msg.params.threadId !== "desktop" || last?.id !== msg.params.turnId || last.text === "streaming")
+      return send({ id: msg.id, error: { code: -32600, message: "not the active writer" } });
+    event("turn_aborted", last.id);
+    return reply(msg);
+  }
   if (msg.method !== "thread/read") return;
   const turns = load();
   const last = turns.at(-1);
@@ -105,7 +112,7 @@ test("W16-M01 a matching rollout abort settles a stale inProgress turn and permi
 });
 
 test("M-32 local interrupt waits for queue polling to settle and permits a new turn", { timeout: 20_000 }, async t => {
-  const { session, send, events } = await desktopSession(t);
+  const { session, send, events, rollout } = await desktopSession(t);
   const matched = new Promise<void>(resolve => session.onEvent(event => {
     if (event.type === "text-delta") resolve();
   }));
@@ -116,8 +123,42 @@ test("M-32 local interrupt waits for queue polling to settle and permits a new t
   assert.equal((await session.status()).state, "idle");
   const result = await sending;
   assert.deepEqual([result.accepted, result.complete, result.error, result.turnUsage?.outputTokens], [true, false, "Turn interrupted.", 2]);
+  assert.match(await readFile(rollout, "utf8"), /"turn_aborted","turn_id":"turn-0"/);
   assert.equal(events.filter(event => event.type === "turn-failed").length, 1);
   assert.equal((await send("retry")).complete, true);
+});
+
+test("Desktop refusal keeps tracking the accepted turn instead of reporting a local cancellation", async t => {
+  const { session, send } = await desktopSession(t);
+  const matched = new Promise<void>(resolve => session.onEvent(event => {
+    if (event.type === "text-delta") resolve();
+  }));
+  const sending = send("streaming");
+  await matched;
+  await assert.rejects(session.interrupt!(), /Codex Desktop/);
+  assert.equal((await session.status()).state, "running");
+  assert.equal((await sending).complete, true);
+});
+
+test("interrupt while reconnecting never submits turn/start after thread/resume", async t => {
+  const home = await temporary(t), starts = join(home, "starts");
+  const entryPath = await appServer(home, `
+read(msg => {
+  if (msg.method === "thread/read" || msg.method === "thread/resume") return reply(msg, { thread: { id: "mine" } });
+  if (msg.method === "turn/start") {
+    fs.appendFileSync(${JSON.stringify(starts)}, msg.params.input[0].text);
+    reply(msg, { turn: { id: "sent", status: "completed" } });
+  }
+});`);
+  const session = await new CodexAdapter().openSession({ entryPath, cwd: home, action: "resume", nativeSessionId: "mine",
+    environment: { env: { HOME: home, CODEX_HOME: home } } });
+  t.after(() => session.close());
+  const pending = session.send("cancelled");
+  await session.interrupt!();
+  const result = await pending;
+  assert.deepEqual([result.accepted, result.complete, result.error], [false, false, "Turn interrupted."]);
+  assert.equal((await session.send("retry")).complete, true);
+  assert.equal(await readFile(starts, "utf8"), "retry");
 });
 
 test("M-32 interrupt during acquisition does not submit to the Desktop queue", { timeout: 20_000 }, async t => {

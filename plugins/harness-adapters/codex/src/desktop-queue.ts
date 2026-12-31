@@ -56,12 +56,13 @@ function deliveryUnverified() {
 
 export async function readQueuedTurn(
   peer: JsonRpcPeer, launch: HarnessLaunchPlan, nativeSessionId: string, trimmed: string, messageId: string,
-  { pollIntervalMs, idleTimeoutMs, signal, localInterrupt, isClosed, onQueued, emit, onFailure }: {
+  { pollIntervalMs, idleTimeoutMs, signal, localInterrupt, isClosed, onSubmitting, onQueued, emit, onFailure }: {
     pollIntervalMs: number;
     idleTimeoutMs: number;
     signal?: AbortSignal;
     localInterrupt: AbortSignal;
     isClosed: () => boolean;
+    onSubmitting: (matchedTurnId: () => string | undefined) => void;
     onQueued: () => void;
     emit: (event: HarnessTurnEvent) => void;
     onFailure: (error: string, turnId: string, turnUsage?: HarnessTurnUsage) => void;
@@ -100,6 +101,8 @@ export async function readQueuedTurn(
     let frontContent = frontTurnContent(asRecord(originalTurns.at(-1)));
     pollSignal.throwIfAborted();
     if (isClosed()) throw unavailable("Codex session is closed.");
+    // Once the CLI starts submitting, only Desktop can confirm cancellation.
+    onSubmitting(() => match?.id);
     await queueCodexMessage(launch, nativeSessionId, trimmed, signal);
     accepted = true;
     pollSignal.throwIfAborted();
@@ -197,12 +200,9 @@ export async function readQueuedTurn(
     throw deliveryUnverified();
   } catch (error) {
     watchdog?.clear();
-    if (localInterrupt.aborted && !signal?.aborted && !isClosed() && !stalled.signal.aborted) {
-      const turnUsage = (await readSnapshot())?.evidence.turnUsage;
+    if (!accepted && localInterrupt.aborted && !signal?.aborted && !isClosed() && !stalled.signal.aborted) {
       return { interrupted: true, result: {
-        messageId, nativeSessionId, accepted, complete: false, error: "Turn interrupted.",
-        ...(match && { nativeTurnId: match.id }),
-        ...(turnUsage && { turnUsage }),
+        messageId, nativeSessionId, accepted: false, complete: false, error: "Turn interrupted.",
       } };
     }
     const failure = signal?.aborted ? signal.reason : isClosed() ? unavailable("Codex session is closed.")
