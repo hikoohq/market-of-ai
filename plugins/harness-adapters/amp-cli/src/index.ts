@@ -1,9 +1,11 @@
 import { mcpStdioWithWorkdir, prepareTuiMcpProfile } from "@hikoo-ext/cli-tui-core";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   HARNESS_ADAPTER_CAPABILITY,
   HOST_MCP_BY_SCOPE,
@@ -23,6 +25,7 @@ import {
   type HarnessLoginStatus,
   type HarnessMcpServer,
   type HarnessMessage,
+  type HarnessReadHistoryOptions,
   type HarnessSendOptions,
   type HarnessSession,
   type HarnessSessionOptions,
@@ -153,6 +156,55 @@ function buildAmpMcpConfigJson(servers?: HarnessMcpServer[]): string | undefined
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+const ampThreadId = /^T-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+async function readAmpThread(dir: string, id: string, cwd?: string): Promise<HarnessMessage[]> {
+  if (!ampThreadId.test(id)) return [];
+  const path = join(dir, id + ".json");
+  try {
+    if (!(await lstat(path)).isFile()) return [];
+    const thread = JSON.parse(await readFile(path, "utf8"));
+    if (thread?.id !== id || !Array.isArray(thread.messages)) return [];
+    if (cwd) {
+      const uri = thread.env?.initial?.trees?.[0]?.uri;
+      if (typeof uri !== "string" || resolve(fileURLToPath(uri)) !== resolve(cwd)) return [];
+    }
+    const messages: HarnessMessage[] = [];
+    for (const [index, row] of thread.messages.entries()) {
+      if ((row?.role !== "user" && row?.role !== "assistant") || !Array.isArray(row.content)) continue;
+      const parts: HarnessMessage["parts"] = [];
+      for (const block of row.content) {
+        if (block?.type === "text" && typeof block.text === "string" && block.text.trim()) parts.push({ type: "text", text: block.text });
+      }
+      if (parts.length) messages.push({ id: id + ":" + (row.messageId ?? index), role: row.role, parts });
+    }
+    return messages;
+  } catch (error) {
+    // A thread may still be flushing when a terminal activity event fires.
+    if (error instanceof SyntaxError || error instanceof TypeError || (error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+async function ampThreadProbe(dir: string, cwd: string) {
+  const names = () => readdir(dir).catch(error => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const previous = new Set(await names());
+  return async () => {
+    let match: string | undefined;
+    for (const name of await names()) {
+      if (previous.has(name) || !name.endsWith(".json")) continue;
+      const id = name.slice(0, -5);
+      if (!(await readAmpThread(dir, id, cwd)).length) continue;
+      if (match) return undefined;
+      match = id;
+    }
+    return match;
+  };
 }
 
 async function prepareAmpReadOnlySettings(options: HarnessSessionOptions, tempRoot = options.environment?.tempDir) {
@@ -542,23 +594,29 @@ export class AmpCliAdapter implements HarnessAdapter {
     const { options, sandboxTempRoot } = prepareOptions;
     const env = ampEnv(options.environment);
     const args = options.nativeSessionId ? ["threads", "continue", options.nativeSessionId] : [];
+    const discoverNativeSession = prepareOptions.discoverNativeSession && options.action === "new" && !options.nativeSessionId
+      ? await ampThreadProbe(join(env.XDG_DATA_HOME, "amp", "threads"), options.cwd) : undefined;
     const readOnly = await prepareAmpReadOnlySettings(options, sandboxTempRoot ?? options.environment?.tempDir);
     if (readOnly) {
       const mcp = buildAmpMcpConfigJson(options.mcpServers);
       args.push(...readOnly.args);
       if (mcp) args.push("--mcp-config", mcp);
-      return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.XDG_CONFIG_HOME, "amp", "skills"),
-        cleanups: [readOnly.cleanup] });
     }
-    const cleanup = await prepareTuiMcpProfile(prepareOptions, join(env.XDG_CONFIG_HOME, "amp", "settings.json"),
+    const cleanup = readOnly?.cleanup ?? await prepareTuiMcpProfile(prepareOptions, join(env.XDG_CONFIG_HOME, "amp", "settings.json"),
       "amp.mcpServers", options.environment?.env?.XDG_CONFIG_HOME,
       servers => Object.fromEntries(Object.entries(servers).map(([name, server]) => {
         if (server.type !== "stdio") return [name, { url: server.url, headers: server.headers }];
         const { command, args, env } = mcpStdioWithWorkdir(server, options.cwd);
         return [name, { command, args, env }];
       })));
-    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.XDG_CONFIG_HOME, "amp", "skills"),
+    const launch = await prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.XDG_CONFIG_HOME, "amp", "skills"),
       cleanups: cleanup ? [cleanup] : [] });
+    return { ...launch, discoverNativeSession };
+  }
+
+  async readHistory(options: HarnessReadHistoryOptions) {
+    const dir = join(ampEnv(options.environment).XDG_DATA_HOME, "amp", "threads");
+    return pageHistory(await readAmpThread(dir, options.nativeSessionId), options);
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {

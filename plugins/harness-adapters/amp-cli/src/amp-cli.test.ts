@@ -1,9 +1,37 @@
 import * as assert from "node:assert/strict";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import type { HarnessAdapter } from "@hikoo-core/ai-law-contracts";
 import { createAmpCliAdapter, isSupportedAmpHelp, parseAmpVersion } from "./index.js";
+
+test("Amp TUI discovers a unique new local thread and reads its first turn", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "amp thread-")), dir = join(cwd, "amp", "threads");
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(dir, { recursive: true });
+  const adapter: HarnessAdapter = createAmpCliAdapter();
+  const options = { action: "new" as const, cwd, entryPath: process.execPath, environment: { homeDir: cwd, dataDir: cwd } };
+  async function add(n: number, root = cwd) {
+    const id = "T-0199aaaa-bbbb-7ccc-8ddd-eeeeffff000" + n;
+    await writeFile(join(dir, id + ".json"), JSON.stringify({ id, env: { initial: { trees: [{ uri: pathToFileURL(root).href }] } },
+      messages: ["user", "assistant"].map((role, messageId) => ({ role, messageId, content: [{ type: "text", text: role }] })) }));
+    return id;
+  }
+  await add(1);
+  const launch = await adapter.prepareTuiLaunch!({ options, discoverNativeSession: true });
+  t.after(() => launch.cleanup?.());
+  await add(2, dir);
+  const nativeSessionId = await add(3);
+  assert.equal(await launch.discoverNativeSession?.(), nativeSessionId);
+  const page = await adapter.readHistory!({ ...options, nativeSessionId, limit: 1 });
+  assert.deepEqual(page.messages[0].parts, [{ type: "text", text: "assistant" }]);
+  const first = await adapter.readHistory!({ ...options, nativeSessionId, beforeId: page.oldestId });
+  assert.deepEqual(first.messages.map(m => m.role), ["user"]);
+  await add(4);
+  assert.equal(await launch.discoverNativeSession!(), undefined);
+});
 
 test("amp-cli version, help, multi-turn stream-json threads continue, and --mcp-config injection work end to end", async (t) => {
   assert.equal(parseAmpVersion("0.0.1796702438-g53683a"), "0.0.1796702438-g53683a");
