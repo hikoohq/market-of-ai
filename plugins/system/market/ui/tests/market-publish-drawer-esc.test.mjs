@@ -1,4 +1,4 @@
-import { installFakeDom } from "@hikoo-core/ai-weaver-ui/testing/dom";
+import { installFakeDom, trackMessageChannels, flushMicrotasks } from "@hikoo-core/ai-weaver-ui/testing/dom";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -8,33 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
-function installMinimalDom(t) {
-  const { document, window: win, restore } = installFakeDom();
-  win.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
-  win.requestAnimationFrame = (cb) => { cb(0); return 1; };
-  win.cancelAnimationFrame = () => {};
-  globalThis.requestAnimationFrame = win.requestAnimationFrame;
-  globalThis.cancelAnimationFrame = win.cancelAnimationFrame;
-  win.dispatchWindowKeydown = (evt) => {
-    const event = {
-      key: "Escape",
-      defaultPrevented: false,
-      isComposing: false,
-      keyCode: 27,
-      target: document.body,
-      preventDefault() { this.defaultPrevented = true; },
-      ...evt,
-    };
-    win.dispatchEvent({ type: "keydown", ...event });
-    return event;
-  };
-  t.after(restore);
-  return { document, win };
-}
-
-async function flush() {
-  for (let i = 0; i < 8; i++) await Promise.resolve();
-}
+const flush = () => flushMicrotasks(8);
 
 test("F-14 (market-of-ai): publish drawer Esc guards IME composition, defaultPrevented, and active child overlays, and still closes cleanly otherwise", async (t) => {
   const tmp = await mkdtemp(join(tmpdir(), "market-f14-"));
@@ -86,20 +60,24 @@ test("F-14 (market-of-ai): publish drawer Esc guards IME composition, defaultPre
     },
   });
 
-  const OrigMessageChannel = globalThis.MessageChannel;
-  const channels = [];
-  globalThis.MessageChannel = class extends OrigMessageChannel {
-    constructor() { super(); channels.push(this); }
-  };
-  t.after(() => {
-    for (const ch of channels) { ch.port1.close(); ch.port2.close(); }
-    globalThis.MessageChannel = OrigMessageChannel;
-  });
+  trackMessageChannels(t);
 
   const { React, act, createRoot, UiBridgeProvider, MarketPublishDrawerApp } = require(outfile);
-  const { document, win } = installMinimalDom(t);
-  const container = document.createElement("div");
-  document.body.appendChild(container);
+  const { document, container, window: win, restore } = installFakeDom({ syncRaf: true, reducedMotion: true });
+  t.after(restore);
+  win.dispatchWindowKeydown = (evt) => {
+    const event = {
+      key: "Escape",
+      defaultPrevented: false,
+      isComposing: false,
+      keyCode: 27,
+      target: document.body,
+      preventDefault() { this.defaultPrevented = true; },
+      ...evt,
+    };
+    win.dispatchEvent({ type: "keydown", ...event });
+    return event;
+  };
 
   const closeCalls = [];
   const bridge = {
