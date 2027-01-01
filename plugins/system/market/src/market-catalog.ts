@@ -5,7 +5,7 @@ import { access, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile
 import * as path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { failedPrecondition, isVortexError, unavailable, type NetworkEgressEndpoint, type PluginLogger } from '@hikoo-core/ai-law-contracts';
-import { marketCatalogCacheDir, marketPackageCacheDir, marketStateDir } from '@hikoo-core/ai-scroll-spec';
+import { marketCatalogCacheDir, marketPackageCacheDir, marketStateDir, validateMarketMirrorUrl } from '@hikoo-core/ai-scroll-spec';
 import { communityBuildSchema, communityMaterialSchema, communityPublisherSchema, communityRevocationsSchema, communitySpkiSha256, readJsonFile, writeJsonAtomic, z,
   type SignedCommunityRevocations } from '@hikoo-core/ai-tide-core';
 import { systemProxyFor } from '@hikoo-core/ai-tide-core/net';
@@ -194,7 +194,8 @@ export class MarketCatalog {
   constructor(homeDir: string, source = process.env.HIKOO_MARKET_REPO || official,
     private readonly verifyRevocations?: (value: SignedCommunityRevocations) => Promise<unknown>,
     private readonly egressEndpoint?: () => Promise<NetworkEgressEndpoint | undefined>,
-    private readonly options: { now?: () => number; onRefreshed?: (tip: string) => void; logger?: Pick<PluginLogger, 'warn'> } = {}) {
+    private readonly options: { now?: () => number; onRefreshed?: (tip: string) => void; logger?: Pick<PluginLogger, 'warn'>;
+      mirrorUrl?: () => Promise<string | undefined> } = {}) {
     requireCatalog(source === official || path.isAbsolute(source), 'HIKOO_MARKET_REPO 必须为只读 Git 检出或 Market 官方地址');
     this.cache = marketCatalogCacheDir(homeDir);
     this.packageCache = marketPackageCacheDir(homeDir);
@@ -244,13 +245,15 @@ export class MarketCatalog {
   }
   private async refresh(): Promise<CatalogIndex> {
     const incoming = 'refs/hikoo/market/incoming/' + randomUUID();
-    const sourceRef = this.source === official ? 'refs/heads/main' : 'HEAD';
+    const remote = this.source === official;
+    const sourceRef = remote ? 'refs/heads/main' : 'HEAD';
     const { signal } = this.lifetime;
     try {
       // Fetch into a private ref so simultaneous processes cannot change each other's candidate.
-      const env = this.source === official ? await gitProxyEnv(this.source, this.egressEndpoint) : undefined;
+      const source = remote ? validateMarketMirrorUrl(await this.options.mirrorUrl?.()) ?? official : this.source;
+      const env = remote ? await gitProxyEnv(source, this.egressEndpoint) : undefined;
       await runGit(this.cache, ['-c', 'gc.auto=0', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
-        '--', this.source, sourceRef + ':' + incoming], env, signal);
+        '--', source, sourceRef + ':' + incoming], env, signal);
     } catch (error) {
       if (signal.aborted) throw signal.reason;
       if (gitMissing(error)) throw error;

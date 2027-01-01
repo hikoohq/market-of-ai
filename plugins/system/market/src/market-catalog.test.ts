@@ -74,6 +74,14 @@ test('remote catalog Git fetch uses the host proxy over inherited proxy settings
   await assert.rejects(new MarketCatalog(join(dir, 'fallback'), source).list(true), networkError);
   assert.deepEqual(ambient.requests, ['github.com:443']);
   assert.equal(process.env.https_proxy, ambient.url);
+  let mirror: string | undefined = 'https://mirror.example/market-of-ai';
+  const options = { logger: console, mirrorUrl: async () => mirror };
+  const configured = new MarketCatalog(dir, source, undefined,
+    async () => ({ url: host.url, mode: 'proxy', nodeId: null }), options);
+  await assert.rejects(configured.refreshRemote(), networkError);
+  mirror = undefined;
+  await assert.rejects(configured.refreshRemote(), networkError);
+  assert.deepEqual(host.requests, ['github.com:443', 'mirror.example:443', 'github.com:443']);
 });
 
 test('catalog startup gives a Chinese installation hint when Git is missing', async t => {

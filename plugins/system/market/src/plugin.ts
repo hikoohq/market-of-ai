@@ -1,4 +1,4 @@
-import { isValidPluginId, MARKET_CATALOG_REFRESHED_EVENT, registerErrorRefs, type NetworkEgressEndpoint, type PluginModule } from '@hikoo-core/ai-law-contracts';
+import { isValidPluginId, MARKET_CATALOG_REFRESHED_EVENT, registerErrorRefs, type NetworkEgressEndpoint, type NetworkRoutingConfig, type PluginModule } from '@hikoo-core/ai-law-contracts';
 import { resolveHikooHome } from '@hikoo-core/ai-scroll-spec';
 import { communityPinSchema, nonEmptyStringSchema, hikooIdSchema, z } from '@hikoo-core/ai-tide-core';
 import { definePlugin, rpcMethod } from '@hikoo-core/ai-tide-core/plugin';
@@ -154,6 +154,7 @@ export const marketPlugin: PluginModule = definePlugin(PLUGIN_MANIFEST, (context
   let announcedTip: string | undefined;
   const catalog = new MarketCatalog(home, undefined, revocations => marketHost(context.host, 'revocations.sync', revocations),
     () => core<NetworkEgressEndpoint>('network.egress.endpoint', {}), {
+      mirrorUrl: async () => (await core<NetworkRoutingConfig>('network.routing.get', {})).marketMirrorUrl,
       logger: context.logger,
       onRefreshed(tip) {
         announcedTip = tip;
