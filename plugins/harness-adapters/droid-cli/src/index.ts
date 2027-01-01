@@ -1,4 +1,4 @@
-import { prepareTuiMcpProfile } from "@hikoo-ext/cli-tui-core";
+import { prepareTuiMcpProfile, prepareTuiPromptFile } from "@hikoo-ext/cli-tui-core";
 import { lstat, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -302,12 +302,18 @@ export class DroidCliAdapter implements HarnessAdapter {
     const args = launchArgs.slice(3);
     if (options.nativeSessionId) args.push("--resume", options.nativeSessionId);
     const mcp = await prepareTuiMcpProfile(prepareOptions, join(env.HOME, ".factory", "mcp.json"));
+    const cleanups = mcp ? [mcp] : [];
     try {
+      if (env.HOME !== homedir()) {
+        const prompt = await prepareTuiPromptFile(prepareOptions, join(env.HOME, ".factory", "AGENTS.md"));
+        if (prompt) cleanups.push(prompt.cleanup);
+      }
       const prepared = await prepareStandardCliTuiLaunch({ prepareOptions, env, args });
       const cleanup = await prepareSessionResources(options, prepared.env);
-      return { ...prepared, cleanup: composeTuiCleanups([...(mcp ? [mcp] : []), ...(cleanup ? [cleanup] : [])]) };
+      if (cleanup) cleanups.push(cleanup);
+      return { ...prepared, cleanup: composeTuiCleanups(cleanups) };
     } catch (error) {
-      await mcp?.().catch(() => undefined);
+      await composeTuiCleanups(cleanups)?.().catch(() => undefined);
       throw error;
     }
   }

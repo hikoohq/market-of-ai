@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { mcpStdioWithWorkdir, prepareTuiMcpProfile, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
+import { mcpStdioWithWorkdir, prepareTuiMcpProfile, prepareTuiPromptFile, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -321,8 +321,13 @@ export class GooseCliAdapter implements HarnessAdapter {
         if (server.type === "sse") throw tuiMcpUnsupported();
         return [name, { name, enabled: true, type: "streamable_http", uri: server.url, headers: server.headers }];
       })), "yaml") : undefined;
-    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.GOOSE_CONFIG_DIR, "skills"),
-      cleanups: cleanup ? [cleanup] : [] });
+    const cleanups = cleanup ? [cleanup] : [];
+    if (settingsDir && settingsDir !== nativeGooseConfigDir()) {
+      const prompt = await prepareTuiPromptFile(prepareOptions, join(settingsDir, ".goosehints"))
+        .catch(async error => { await cleanup?.(); throw error; });
+      if (prompt) cleanups.push(prompt.cleanup);
+    }
+    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.GOOSE_CONFIG_DIR, "skills"), cleanups });
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {

@@ -1,8 +1,8 @@
-import { prepareTuiMcpFile } from "@hikoo-ext/cli-tui-core";
+import { prepareTuiMcpFile, prepareTuiPromptFile } from "@hikoo-ext/cli-tui-core";
 import { createRequire } from "node:module";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   HARNESS_ADAPTER_CAPABILITY,
   PLUGIN_MANIFEST_VERSION,
@@ -272,7 +272,10 @@ export class CopilotCliAdapter implements HarnessAdapter {
       ])),
     }));
     if (mcp) args.push("--additional-mcp-config=@" + mcp.file);
-    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env[PROFILE_ENV], "skills"), cleanups: mcp ? [mcp.cleanup] : [] });
+    const prompt = await prepareTuiPromptFile(prepareOptions).catch(async error => { await mcp?.cleanup(); throw error; });
+    if (prompt) env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS = [env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS, dirname(prompt.file)].filter(Boolean).join(",");
+    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env[PROFILE_ENV], "skills"),
+      cleanups: [mcp, prompt].flatMap(file => file ? [file.cleanup] : []) });
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {

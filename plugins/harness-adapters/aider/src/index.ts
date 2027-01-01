@@ -1,3 +1,4 @@
+import { prepareTuiPromptFile } from "@hikoo-ext/cli-tui-core";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFile, lstat } from "node:fs/promises";
@@ -482,7 +483,10 @@ export class AiderAdapter implements HarnessAdapter {
     const nativeSessionId = options.nativeSessionId?.trim().replace(/[^A-Za-z0-9._-]/g, "_") ?? `aider-${randomUUID()}`;
     args.push("--chat-history-file", join(sessionsDir, nativeSessionId + ".md"));
     if (options.nativeSessionId) args.push("--restore-chat-history");
-    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, nativeSessionId, ensureDirs: [sessionsDir] });
+    const prompt = await prepareTuiPromptFile(prepareOptions);
+    if (prompt) args.push("--read", prompt.file);
+    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, nativeSessionId, ensureDirs: [sessionsDir],
+      cleanups: prompt ? [prompt.cleanup] : [] });
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {

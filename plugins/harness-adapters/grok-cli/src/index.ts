@@ -336,15 +336,17 @@ export class GrokAdapter extends BaseHarnessAdapter implements HarnessAdapter {
     const model = options.modelEndpoint ? MODEL_ALIAS : options.model?.trim();
     const args = model ? ["--model", model] : [];
     if (options.nativeSessionId) args.push("--resume", options.nativeSessionId);
-    if (options.permissionMode === "read-only" || options.permissionMode === "full-access") {
-      const flags = options.permissionMode === "read-only"
-        ? ["--permission-mode", "dontAsk", "--sandbox", "read-only"] : ["--always-approve"];
+    const rules = options.action === "new" && !options.nativeSessionId && !prepareOptions.connection && options.systemPrompt?.trim();
+    const flags = options.permissionMode === "read-only" ? ["--permission-mode", "dontAsk", "--sandbox", "read-only"]
+      : options.permissionMode === "full-access" ? ["--always-approve"] : [];
+    if (flags.length || rules) {
       const help = await runProcess(resolve(options.entryPath), ["--help"], { env, timeoutMs: 4_000 }).catch(() => undefined);
-      const supported = new Set(help && (help.stdout + "\n" + help.stderr).match(/--[\w-]+/g));
-      if (!help || help.code !== 0 || help.timedOut || flags.some(flag => flag.startsWith("--") && !supported.has(flag))) {
+      const supported = new Set(help?.code === 0 && !help.timedOut ? (help.stdout + "\n" + help.stderr).match(/--[\w-]+/g) : []);
+      if (flags.some(flag => flag.startsWith("--") && !supported.has(flag))) {
         throw failedPrecondition("无法确认 Grok CLI 支持所选工具权限模式，请升级 CLI 或更改权限模式后重试。");
       }
       args.push(...flags);
+      if (rules && supported.has("--rules")) args.push("--rules", rules);
     }
     const prepared = await prepareStandardCliTuiLaunch({ prepareOptions, env, args });
     const cleanup = await prepareSessionResources(options, prepared.env, !prepareOptions.sandboxTempRoot);

@@ -218,6 +218,8 @@ export class QoderAdapter implements HarnessAdapter {
     const { options } = prepareOptions;
     const { env, args: [, ...args] } = await this.prepareLaunch(options);
     if (options.nativeSessionId) args.push("--resume", options.nativeSessionId);
+    else if (options.action === "new" && !prepareOptions.connection && options.systemPrompt?.trim())
+      args.push("--append-system-prompt", options.systemPrompt.trim());
     for (const dir of options.extraDirs ?? []) args.push("--add-dir", resolve(options.cwd, dir));
     const mcp = await prepareTuiMcpFile(prepareOptions);
     if (mcp) args.push("--mcp-config", mcp.file);

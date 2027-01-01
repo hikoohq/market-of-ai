@@ -1,3 +1,4 @@
+import { prepareTuiPromptFile } from "@hikoo-ext/cli-tui-core";
 import { lstat, open, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createRequire } from "node:module";
@@ -327,7 +328,10 @@ export class MiniMaxCodeAdapter implements HarnessAdapter {
     const args = !options.modelEndpoint && options.model?.trim() ? ["--model", options.model.trim()] : [];
     if (options.nativeSessionId) args.push("--session", options.nativeSessionId);
     const prepared = await prepareStandardCliTuiLaunch({ prepareOptions, env, args });
-    return { ...prepared, cleanup: await prepareSessionResources(options, prepared.env) };
+    const resources = await prepareSessionResources(options, prepared.env);
+    const prompt = await prepareTuiPromptFile(prepareOptions).catch(async error => { await resources?.(); throw error; });
+    if (prompt) prepared.args.push("--append-system-prompt-file", prompt.file);
+    return { ...prepared, cleanup: prompt ? composeTuiCleanups([prompt.cleanup, ...(resources ? [resources] : [])]) : resources };
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {

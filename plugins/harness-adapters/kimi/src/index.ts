@@ -1,4 +1,4 @@
-import { prepareTuiMcpProfile, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
+import { prepareTuiMcpProfile, prepareTuiPromptFile, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
 import { mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
@@ -328,6 +328,10 @@ export class KimiAdapter implements HarnessAdapter {
         model = gateway.model;
       }
       if (model) args.push("-m", model);
+      if (identity && env.KIMI_CODE_HOME && env.KIMI_CODE_HOME !== nativeKimiDir()) {
+        const prompt = await prepareTuiPromptFile(prepareOptions, join(env.KIMI_CODE_HOME, "AGENTS.md"));
+        if (prompt) cleanups.push(prompt.cleanup);
+      }
       if (options.mcpServers?.length) {
         const file = join(env.KIMI_CODE_HOME ?? nativeKimiDir(), "mcp.json");
         const cleanup = await prepareTuiMcpProfile(prepareOptions, file, "mcpServers", identity,

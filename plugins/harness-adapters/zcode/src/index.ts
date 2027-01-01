@@ -1,4 +1,4 @@
-import { tuiMcpServers, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
+import { prepareTuiPromptFile, tuiMcpServers, tuiMcpUnsupported } from "@hikoo-ext/cli-tui-core";
 import { lstat, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
@@ -348,6 +348,10 @@ export class ZcodeAdapter implements HarnessAdapter {
         }
       }
       const mode = zcodePermissionMode(options);
+      if (env.HOME !== homedir()) {
+        const prompt = await prepareTuiPromptFile(prepareOptions, join(env.HOME, ".zcode", "AGENTS.md"));
+        if (prompt) cleanups.push(prompt.cleanup);
+      }
       return await prepareStandardCliTuiLaunch({ prepareOptions, env, args: mode ? ["--mode", mode] : [],
         skillMountDir: join(storage, "skills"), cleanups });
     } catch (error) {

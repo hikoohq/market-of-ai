@@ -164,6 +164,42 @@ test("both Qoder manifests declare the host-only handover query", async t => {
   }
 });
 
+test("fresh TUI identity prompts use the CLI's documented input and release only owned files", async t => {
+  const systemPrompt = "Identity line 1\n身份说明";
+  const files = {
+    "minimax-code": p => flagArgument(p, "--append-system-prompt-file"), aider: p => flagArgument(p, "--read"),
+    "auggie-cli": p => flagArgument(p, "--append-system-prompt"),
+    "copilot-cli": p => join(p.env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS.split(",").at(-1), "AGENTS.md"),
+    kimi: p => join(p.env.KIMI_CODE_HOME, "AGENTS.md"), "droid-cli": p => join(p.env.HOME, ".factory", "AGENTS.md"),
+    zcode: p => join(p.env.HOME, ".zcode", "AGENTS.md"), "goose-cli": p => join(p.env.GOOSE_PATH_ROOT, "config", ".goosehints"),
+  };
+  for (const name of [...Object.keys(files), "qoder", "qoder-cn", "grok-cli"]) {
+    const f = await fixture(t, name);
+    if (name === "grok-cli") {
+      await mkdir(dirname(f.options.entryPath), { recursive: true });
+      await writeFile(f.options.entryPath, `#!${process.execPath}\nconsole.log("--rules")\n`, { mode: 0o755 });
+    }
+    const plan = await f.prepare({ systemPrompt });
+    const file = files[name]?.(plan);
+    if (files[name]) {
+      assert.ok(file, name);
+      assert.equal(await readFile(file, "utf8"), systemPrompt, name);
+      assert.equal((await lstat(file)).mode & 0o777, 0o600);
+    } else assert.equal(flagArgument(plan, name === "grok-cli" ? "--rules" : "--append-system-prompt"), systemPrompt, name);
+    if (plan.cleanupToken) await f.cleanup(plan);
+    if (file) await assert.rejects(lstat(file), { code: "ENOENT" });
+  }
+  const f = await fixture(t, "kimi"), file = join(f.configDir, "AGENTS.md");
+  await f.prepare({ systemPrompt, action: "resume", nativeSessionId: sessionId });
+  await assert.rejects(lstat(file), { code: "ENOENT" });
+  await writeFile(file, "original");
+  const existing = await f.prepare({ systemPrompt });
+  if (existing.cleanupToken) await f.cleanup(existing);
+  assert.equal(await readFile(file, "utf8"), "original");
+  const cursor = await fixture(t, "cursor-cli");
+  assert.deepEqual((await cursor.prepare({ systemPrompt })).args, (await cursor.prepare()).args);
+});
+
 const dirs = await readdir(adapters, { withFileTypes: true });
 for (const { name } of dirs.filter(entry => entry.isDirectory())) {
   const manifestUrl = new URL(name + "/plugin.json", adapters);

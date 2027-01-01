@@ -287,6 +287,9 @@ importers:
       '@hikoo-core/ai-tide-core':
         specifier: link:../../../../vortex-of-ai/packages/ai-tide-core
         version: link:../../../../vortex-of-ai/packages/ai-tide-core
+      '@hikoo-ext/cli-tui-core':
+        specifier: workspace:*
+        version: link:../cli-tui-core
     devDependencies:
       '@types/node':
         specifier: ^22.15.0
@@ -839,6 +842,9 @@ importers:
       '@hikoo-ext/cli-auth-core':
         specifier: workspace:*
         version: link:../cli-auth-core
+      '@hikoo-ext/cli-tui-core':
+        specifier: workspace:*
+        version: link:../cli-tui-core
     devDependencies:
       '@types/node':
         specifier: ^22.15.0

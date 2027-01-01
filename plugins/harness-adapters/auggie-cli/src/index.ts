@@ -1,4 +1,4 @@
-import { prepareTuiMcpFile } from "@hikoo-ext/cli-tui-core";
+import { prepareTuiMcpFile, prepareTuiPromptFile } from "@hikoo-ext/cli-tui-core";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -213,7 +213,10 @@ export class AuggieCliAdapter implements HarnessAdapter {
     const { env, args: [, ...args] } = await this.prepareLaunch(prepareOptions.options);
     const mcp = await prepareTuiMcpFile(prepareOptions);
     if (mcp) args.push("--mcp-config", mcp.file);
-    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.HOME, ".augment", "skills"), cleanups: mcp ? [mcp.cleanup] : [] });
+    const prompt = await prepareTuiPromptFile(prepareOptions).catch(async error => { await mcp?.cleanup(); throw error; });
+    if (prompt) args.push("--append-system-prompt", prompt.file);
+    return prepareStandardCliTuiLaunch({ prepareOptions, env, args, skillMountDir: join(env.HOME, ".augment", "skills"),
+      cleanups: [mcp, prompt].flatMap(file => file ? [file.cleanup] : []) });
   }
 
   async openSession(options: HarnessSessionOptions): Promise<HarnessSession> {

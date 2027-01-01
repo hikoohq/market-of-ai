@@ -65,6 +65,30 @@ export function mcpStdioWithWorkdir(server: StdioServer, sessionCwd: string) {
   };
 }
 
+export async function prepareTuiPromptFile({ options, connection, sandboxTempRoot }: HarnessTuiPrepareOptions, fixed?: string) {
+  const text = options.systemPrompt?.trim(), tempDir = options.environment?.tempDir;
+  if (options.action !== "new" || options.nativeSessionId || connection || !text) return;
+  if (fixed) {
+    if (!tempDir || !isPathWithin(dirname(tempDir), fixed)) return;
+    const root = await realpath(await ensureDir(dirname(tempDir)));
+    if (root === await realpath(homedir()) || !isPathWithin(root, await realpath(await ensureDir(dirname(fixed))))) return;
+  }
+  const base = sandboxTempRoot ?? tempDir;
+  const temp = fixed ? undefined : await createTuiTempDir(base ? await ensureDir(base) : undefined);
+  const file = fixed ?? join(temp!.dir, "AGENTS.md");
+  try {
+    await writeFile(file, text, { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    await temp?.cleanup();
+    if (fixed && (error as NodeJS.ErrnoException).code === "EEXIST") return;
+    throw error;
+  }
+  const cleanup = temp?.cleanup ?? (async () => {
+    if (await readFile(file, "utf8").catch(() => undefined) === text) await rm(file, { force: true });
+  });
+  return { file, cleanup };
+}
+
 export async function prepareTuiMcpFile(
   prepareOptions: HarnessTuiPrepareOptions,
   format: (servers: McpServers) => Config = mcpServers => ({ mcpServers }),
