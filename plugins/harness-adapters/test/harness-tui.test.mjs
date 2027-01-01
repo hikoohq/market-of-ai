@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { adapterInfoForPlatform } from "../agent-desktop-core/node_modules/@hikoo-core/ai-law-contracts/dist/index.js";
 import { serveHarnessAdapter } from "../agent-desktop-core/node_modules/@hikoo-core/ai-tide-core/dist/adapter.js";
 
@@ -389,7 +390,8 @@ test("OpenCode attaches to the live server and builds its isolated local resume 
   assert.equal(config.model, "vortex-gateway/example");
   assert.equal(config.provider["vortex-gateway"].options.baseURL, endpoint.baseUrl);
   assert.deepEqual(config.skills.paths, [f.root]);
-  assert.equal(config.mcp.fixture.command.at(-2), join(f.root, "tools"));
+  assert.deepEqual(config.mcp.fixture.command, [process.execPath, fileURLToPath(new URL("opencode/dist/mcp-stdio.js", adapters)),
+    join(f.root, "tools"), "[]", "fixture-mcp"]);
 });
 
 test("legacy transport entries are rejected without changing the executable", async t => {

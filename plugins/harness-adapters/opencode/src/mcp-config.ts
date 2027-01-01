@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { failedPrecondition, isSecretRef, type HarnessSessionOptions } from "@hikoo-core/ai-law-contracts";
 
@@ -18,7 +19,7 @@ export function buildOpenCodeMcpConfig(options: HarnessSessionOptions): Record<s
       // Every local tool must drop the parent config containing other tools' credentials.
       const ownKeys = Object.keys(environment ?? {});
       const command = [process.execPath, fileURLToPath(new URL("./mcp-stdio.js", import.meta.url)),
-        server.cwd ?? options.cwd, JSON.stringify(ownKeys), server.command, ...(server.args ?? [])];
+        resolve(options.cwd, server.cwd ?? "."), JSON.stringify(ownKeys), server.command, ...(server.args ?? [])];
       if (process.versions.electron) environment = { ...environment, ELECTRON_RUN_AS_NODE: "1" };
       mcp[server.name] = {
         type: "local", command,

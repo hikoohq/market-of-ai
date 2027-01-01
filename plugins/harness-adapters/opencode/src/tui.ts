@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
 import { failedPrecondition, type HarnessSessionOptions, type HarnessTuiPrepareOptions,
   type HarnessTuiPreparedLaunch } from "@hikoo-core/ai-law-contracts";
-import { prepareStandardCliTuiLaunch, resolveMcpPairs } from "@hikoo-core/ai-tide-core/adapter";
+import { prepareStandardCliTuiLaunch } from "@hikoo-core/ai-tide-core/adapter";
 import { openCodeGatewayModel, openCodeGatewayModels, openCodeV1Permission } from "./launch.js";
+import { buildOpenCodeMcpConfig } from "./mcp-config.js";
 import { configureOpenCodeV2, HIKOO_AGENT } from "./v2/launch.js";
 
 function configureOpenCode(options: HarnessSessionOptions, env: Record<string, string>, major: 1 | 2) {
@@ -36,13 +37,7 @@ function configureOpenCode(options: HarnessSessionOptions, env: Record<string, s
     env.VORTEX_OPENCODE_MODEL_KEY = endpoint.apiKey;
   } else if (options.model) content.model = options.model;
   if (options.skills?.length) content.skills = { paths: [...new Set(options.skills.map(skill => resolve(skill.dirPath)))] };
-  if (options.mcpServers?.length) content.mcp = Object.fromEntries(options.mcpServers.map(server => [
-    server.name, server.transport === "stdio"
-      ? { type: "local", command: ["/bin/sh", "-c",
-        'cd "$1" || exit; shift; unset OPENCODE_CONFIG_CONTENT VORTEX_OPENCODE_MODEL_KEY OPENCODE_SERVER_USERNAME OPENCODE_SERVER_PASSWORD; exec "$@"',
-        "hikoo-mcp", resolve(options.cwd, server.cwd ?? "."), server.command, ...(server.args ?? [])], environment: resolveMcpPairs(server.env) }
-      : { type: "remote", url: server.url, headers: resolveMcpPairs(server.headers) },
-  ]));
+  if (options.mcpServers?.length) content.mcp = buildOpenCodeMcpConfig(options);
   if (Object.keys(content).length) {
     const json = JSON.stringify(content);
     // OpenCode expands {env:...} and {file:...} before parsing JSON. Keep the prompt literal.
