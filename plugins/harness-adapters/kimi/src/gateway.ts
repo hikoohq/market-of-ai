@@ -38,8 +38,7 @@ export function kimiGatewayConfig(
   for (const row of modelRows) {
     if (row.id.trim()) byAlias.set(row.id.trim(), row);
   }
-  const defaultAlias = (requestedModel && byAlias.has(requestedModel) ? requestedModel : undefined)
-    ?? (endpoint.defaultModelId && byAlias.has(endpoint.defaultModelId) ? endpoint.defaultModelId : undefined)
+  const defaultAlias = [endpoint.selectedModelId, requestedModel, endpoint.defaultModelId].find(id => id && byAlias.has(id))
     ?? [...byAlias.keys()][0];
   if (!defaultAlias) throw failedPrecondition("The gateway did not provide a usable model.");
   const model = `${PROVIDER}/${defaultAlias}`;

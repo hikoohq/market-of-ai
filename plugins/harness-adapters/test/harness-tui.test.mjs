@@ -430,6 +430,18 @@ test("ZCode selects the native TUI model in its launch profile and preserves the
   assert.deepEqual(JSON.parse(await readFile(personal, "utf8")), catalog);
 });
 
+for (const name of ["kimi", "zcode"]) test(name + " TUI selects the gateway alias before its upstream name", async t => {
+  const f = await fixture(t, name);
+  const modelEndpoint = { baseUrl: "https://gateway.test/v1", apiKey: "fixture", protocol: "openai-chat",
+    defaultModelId: "fast", selectedModelId: "pro", models: [{ id: "fast" }, { id: "pro", requestModel: "pro-v2" }] };
+  const plan = await f.prepare({ model: "pro-v2", modelEndpoint, environment: { ...f.options.environment, homeDir: f.configDir } });
+  try {
+    const main = name === "kimi" ? flagArgument(plan, "-m")
+      : JSON.parse(await readFile(join(plan.env.ZCODE_STORAGE_DIR, "cli", "config.json"), "utf8")).model.main;
+    assert.equal(main, "hikoo-gateway/pro");
+  } finally { await f.cleanup(plan); }
+});
+
 test("W16-M06 CodeBuddy TUI resolves token limits from the selected alias of a shared request model", async t => {
   const f = await fixture(t, "codebuddy");
   const modelEndpoint = { baseUrl: "https://gateway.test/v1", apiKey: "fixture", selectedModelId: "alias", models: [

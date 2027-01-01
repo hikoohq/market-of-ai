@@ -27,8 +27,7 @@ function modelRows(endpoint: HarnessModelEndpoint, requested: string | undefined
     const id = row.id.trim();
     if (id) models.set(id, (row.requestModel ?? id).trim());
   }
-  const main = (requested && models.has(requested) ? requested : undefined)
-    ?? (endpoint.defaultModelId && models.has(endpoint.defaultModelId) ? endpoint.defaultModelId : undefined)
+  const main = [endpoint.selectedModelId, requested, endpoint.defaultModelId].find(id => id && models.has(id))
     ?? [...models.keys()][0];
   if (!main) throw failedPrecondition("The gateway did not provide a usable model.");
   return { models, main };
