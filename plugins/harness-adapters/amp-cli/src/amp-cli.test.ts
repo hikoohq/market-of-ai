@@ -1,5 +1,5 @@
 import * as assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -31,6 +31,14 @@ test("Amp TUI discovers a unique new local thread and reads its first turn", asy
   assert.deepEqual(first.messages.map(m => m.role), ["user"]);
   await add(4);
   assert.equal(await launch.discoverNativeSession!(), undefined);
+  const next = await adapter.prepareTuiLaunch!({ options, discoverNativeSession: true });
+  t.after(() => next.cleanup?.());
+  const alias = join(cwd, "alias"), id = "T-amp-thread-1";
+  await symlink(cwd, alias, "junction");
+  await writeFile(join(dir, id + ".json"), JSON.stringify({ id,
+    env: { initial: { trees: [dir, alias].map(root => ({ uri: pathToFileURL(root).href })) } },
+    messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }] }));
+  assert.equal(await next.discoverNativeSession?.(), id);
 });
 
 test("amp-cli version, help, multi-turn stream-json threads continue, and --mcp-config injection work end to end", async (t) => {

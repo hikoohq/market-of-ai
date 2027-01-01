@@ -1,7 +1,7 @@
 import { mcpStdioWithWorkdir, prepareTuiMcpProfile } from "@hikoo-ext/cli-tui-core";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -40,6 +40,7 @@ import {
   probeCliVersion,
   unwrapWorkspaceSandboxPlan,
   adapterMethods,
+  checkNativeSessionId,
   commonCliExtraDirs,
   composeTuiCleanups,
   createTuiTempDir,
@@ -158,18 +159,27 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-const ampThreadId = /^T-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const projectPath = (path: string) => realpath(path).catch(() => resolve(path));
 
 async function readAmpThread(dir: string, id: string, cwd?: string): Promise<HarnessMessage[]> {
-  if (!ampThreadId.test(id)) return [];
+  if (!id.startsWith("T-") || id.length === 2) return [];
+  try { checkNativeSessionId(id); } catch { return []; }
   const path = join(dir, id + ".json");
   try {
     if (!(await lstat(path)).isFile()) return [];
     const thread = JSON.parse(await readFile(path, "utf8"));
     if (thread?.id !== id || !Array.isArray(thread.messages)) return [];
     if (cwd) {
-      const uri = thread.env?.initial?.trees?.[0]?.uri;
-      if (typeof uri !== "string" || resolve(fileURLToPath(uri)) !== resolve(cwd)) return [];
+      const trees = thread.env?.initial?.trees;
+      if (!Array.isArray(trees)) return [];
+      let matched = false;
+      for (const tree of trees) {
+        if (typeof tree?.uri !== "string") continue;
+        try {
+          if (await projectPath(fileURLToPath(tree.uri)) === cwd) { matched = true; break; }
+        } catch { continue; }
+      }
+      if (!matched) return [];
     }
     const messages: HarnessMessage[] = [];
     for (const [index, row] of thread.messages.entries()) {
@@ -194,12 +204,13 @@ async function ampThreadProbe(dir: string, cwd: string) {
     throw error;
   });
   const previous = new Set(await names());
+  const project = await projectPath(cwd);
   return async () => {
     let match: string | undefined;
     for (const name of await names()) {
       if (previous.has(name) || !name.endsWith(".json")) continue;
       const id = name.slice(0, -5);
-      if (!(await readAmpThread(dir, id, cwd)).length) continue;
+      if (!(await readAmpThread(dir, id, project)).length) continue;
       if (match) return undefined;
       match = id;
     }
