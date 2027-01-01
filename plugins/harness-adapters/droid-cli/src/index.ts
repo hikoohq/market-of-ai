@@ -225,6 +225,7 @@ export class DroidCliAdapter implements HarnessAdapter {
       environment: {
         homeDir,
         configDir: homeDir,
+        ...(identityProfileDir && { sharedProfile: true }),
         ...(isolated ? { dataDir: homeDir, tempDir } : {}),
         env: { HOME: homeDir, ...(tempDir ? { TMPDIR: tempDir } : {}) },
       },

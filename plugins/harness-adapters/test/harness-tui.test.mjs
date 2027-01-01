@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -198,6 +198,37 @@ test("fresh TUI identity prompts use the CLI's documented input and release only
   assert.equal(await readFile(file, "utf8"), "original");
   const cursor = await fixture(t, "cursor-cli");
   assert.deepEqual((await cursor.prepare({ systemPrompt })).args, (await cursor.prepare()).args);
+});
+
+test("Droid identities sharing one account never publish a fixed prompt", async t => {
+  const f = await fixture(t, "droid-cli"), file = join(f.configDir, ".factory", "AGENTS.md");
+  const plans = [];
+  for (const name of ["first", "second"]) {
+    const { environment } = await f.instance.methods["adapter.location.resolve"]({
+      harnessDir: join(f.root, name), identityProfileDir: f.configDir,
+    }, chase);
+    const plan = await f.prepare({ environment, systemPrompt: name });
+    assert.equal(plan.env.HOME, f.configDir);
+    plans.push(plan);
+    await assert.rejects(lstat(file), { code: "ENOENT" });
+  }
+  for (const plan of plans) if (plan.cleanupToken) await f.cleanup(plan);
+});
+
+test("a failed fixed prompt write leaves the profile ready for retry", async t => {
+  const f = await fixture(t, "kimi"), file = join(f.configDir, "AGENTS.md");
+  const fs = require("node:fs/promises"), write = fs.writeFile;
+  const failure = t.mock.method(fs, "writeFile", async (target, _data, options) => {
+    await write(target, "partial", options);
+    throw Object.assign(new Error("full"), { code: "ENOSPC" });
+  });
+  syncBuiltinESMExports();
+  try { await assert.rejects(f.prepare({ systemPrompt: "complete" }), { code: "ENOSPC" }); }
+  finally { failure.mock.restore(); syncBuiltinESMExports(); }
+  await assert.rejects(lstat(file), { code: "ENOENT" });
+  const retry = await f.prepare({ systemPrompt: "complete" });
+  assert.equal(await readFile(file, "utf8"), "complete");
+  await f.cleanup(retry);
 });
 
 const dirs = await readdir(adapters, { withFileTypes: true });

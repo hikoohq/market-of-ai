@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, open, readFile, realpath, rename, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { registerErrorRefs, busy, failedPrecondition, notSupported, type HarnessTuiPrepareOptions } from "@hikoo-core/ai-law-contracts";
@@ -69,18 +69,20 @@ export async function prepareTuiPromptFile({ options, connection, sandboxTempRoo
   const text = options.systemPrompt?.trim(), tempDir = options.environment?.tempDir;
   if (options.action !== "new" || options.nativeSessionId || connection || !text) return;
   if (fixed) {
-    if (!tempDir || !isPathWithin(dirname(tempDir), fixed)) return;
+    if (options.environment?.sharedProfile || !tempDir || !isPathWithin(dirname(tempDir), fixed)) return;
     const root = await realpath(await ensureDir(dirname(tempDir)));
     if (root === await realpath(homedir()) || !isPathWithin(root, await realpath(await ensureDir(dirname(fixed))))) return;
   }
-  const base = sandboxTempRoot ?? tempDir;
-  const temp = fixed ? undefined : await createTuiTempDir(base ? await ensureDir(base) : undefined);
+  const base = sandboxTempRoot ?? tempDir, temp = fixed ? undefined : await createTuiTempDir(base ? await ensureDir(base) : undefined);
   const file = fixed ?? join(temp!.dir, "AGENTS.md");
+  let handle: FileHandle | undefined;
   try {
-    await writeFile(file, text, { flag: "wx", mode: 0o600 });
+    handle = await open(file, "wx", 0o600);
+    await writeFile(handle, text).finally(() => handle?.close());
   } catch (error) {
     await temp?.cleanup();
     if (fixed && (error as NodeJS.ErrnoException).code === "EEXIST") return;
+    if (fixed && handle) await rm(file, { force: true });
     throw error;
   }
   const cleanup = temp?.cleanup ?? (async () => {

@@ -201,6 +201,7 @@ export class GooseCliAdapter implements HarnessAdapter {
       environment: {
         homeDir: homedir(),
         configDir,
+        ...(identityProfileDir && { sharedProfile: true }),
         ...(dataDir ? { dataDir } : {}),
         ...(tempDir ? { tempDir } : {}),
         env: {
